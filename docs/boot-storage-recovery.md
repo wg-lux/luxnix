@@ -127,7 +127,7 @@ luxnix-root-preflight status
 | `mount-*`, `subvolume` | Mounts differ from the configuration | Align the layout and the configuration |
 | `recovery-credential` | No tested passphrase matches this header | Run `sudo luxnix-setup-boot-password` (repeatable) |
 | `esp-capacity`, `esp` | The EFI partition lacks space for this generation | Remove old generations |
-| `no-fallback-generation` | No other boot entry matches this disk | Boot a matching generation first, or keep recovery media ready and use an override |
+| `no-fallback-generation` | No other boot entry matches this disk | Remove profile generations that never received a boot entry (see [switching the live generation](deployment-guide.md#switching-the-live-generation-without-a-restart)), or keep recovery media ready and use an override. No restart is needed on a running encrypted host |
 
 ### gc-05: rebuild refused before conversion
 

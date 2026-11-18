@@ -811,6 +811,7 @@ native_commands:
       - Updates the persistent system profile and boot default and activates services.
       - The nho alias uses LUXNIX_FLAKE and LUXNIX_HOST; no intermediate test activation.
       - The root-storage preflight refuses a generation that does not match the physical disk, or lacks a verified passphrase receipt.
+      - The same requirements apply to test activation, so helpers that run test before boot (nh os switch) cannot leave a live generation without a boot entry.
 
   - id: rebuild-host-boot
     summary: Stage the reviewed configuration for the next boot without live activation.

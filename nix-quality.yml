@@ -10,6 +10,9 @@ scope:
     - .devenv
   exclude_files:
     - .devenv.flake.nix
+    # Preserved recovery evidence, not active configuration; keep bytes intact.
+    - logs/boot-risk-mitigation/baseline/**/*.nix
+    - logs/unencrypted-install/baseline/**/*.nix
   flake_source_roots:
     - flake.nix
     - modules

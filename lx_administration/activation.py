@@ -2,6 +2,16 @@
 
 No test activation, database restore, reboot or key changes. Run from a retained
 root-owned copy so both worker and watchdog survive the controller disconnecting.
+
+A switched generation may declare etc/luxnix/activation-acceptance.json. Its
+acceptance units must pass a sustained observation window before the activation
+can await acknowledgement; a failure returns to the bound previous generation at
+once instead of waiting for the watchdog. Invariants compare state captured
+before the switch with state after it and never restore data.
+
+Every failed worker or recovery run, and every watchdog rollback, leaves a
+secret-free report in the operator's desktop folder declared by
+etc/luxnix/activation-failure-reports.json. Command output stays withheld.
 """
 from __future__ import annotations
 import argparse
@@ -11,6 +21,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import stat
 import subprocess
@@ -23,6 +34,9 @@ PUBLIC = Path('/run/luxnix-activation-status')
 PROFILE = Path('/nix/var/nix/profiles/system')
 CURRENT = Path('/run/current-system')
 CLOSURE = re.compile(r'/nix/store/[a-z0-9]{32}-nixos-system-[^/]+')
+ACCEPTANCE = 'etc/luxnix/activation-acceptance.json'
+REPORTS = 'etc/luxnix/activation-failure-reports.json'
+UNIT = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.@-]{0,200}\.service')
 
 
 def run(*args, timeout=120):
@@ -107,6 +121,156 @@ def compatibility(previous, target, receipt=None):
     return 'named-compatibility-assessment'
 
 
+def acceptance_contract(system):
+    """Return the generation's validated acceptance contract, or None without one."""
+    path = Path(system) / ACCEPTANCE
+    if not path.is_file():
+        return None
+    contract = json.loads(path.read_text())
+
+    def unit(value):
+        return isinstance(value, str) and UNIT.fullmatch(value) is not None
+
+    def bounded(key, low, high):
+        return type(contract[key]) is int and low <= contract[key] <= high
+
+    def invariant(item):
+        return (
+            isinstance(item, dict) and set(item) == {'name', 'before', 'after'}
+            and isinstance(item['name'], str)
+            and re.fullmatch('[a-z0-9-]{1,64}', item['name']) is not None
+            and unit(item['before']) and unit(item['after'])
+        )
+
+    keys = {'version', 'units', 'invariants',
+            'settle_seconds', 'attempts', 'interval_seconds'}
+    valid = (
+        isinstance(contract, dict) and set(contract) == keys
+        and contract['version'] == 1
+        and isinstance(contract['units'], list)
+        and all(unit(item) for item in contract['units'])
+        and isinstance(contract['invariants'], list)
+        and all(invariant(item) for item in contract['invariants'])
+        and len({item['name'] for item in contract['invariants']})
+        == len(contract['invariants'])
+        and bounded('settle_seconds', 0, 300) and bounded('attempts', 1, 10)
+        and bounded('interval_seconds', 0, 120)
+    )
+    if not valid:
+        raise ValueError(
+            'Activation acceptance contract is malformed; rebuild the generation')
+    return contract
+
+
+def paired_invariants(previous, target):
+    """Split target invariants by whether the running generation can baseline them.
+
+    An invariant compares state across the switch, so it is only asserted when
+    the outgoing generation provides the matching capture unit. The others are
+    recorded as lacking a baseline instead of being reported as passed.
+    """
+    contract = acceptance_contract(target)
+    if contract is None:
+        return [], []
+    outgoing = acceptance_contract(previous) or {'invariants': []}
+    capture = {item['name']: item['before'] for item in outgoing['invariants']}
+    paired = [(item['name'], capture[item['name']], item['after'])
+              for item in contract['invariants'] if item['name'] in capture]
+    unpaired = [item['name'] for item in contract['invariants']
+                if item['name'] not in capture]
+    return paired, unpaired
+
+
+def observe(contract, paired):
+    """Require every acceptance and invariant unit to pass on each observation."""
+    time.sleep(contract['settle_seconds'])
+    for attempt in range(contract['attempts']):
+        if attempt:
+            time.sleep(contract['interval_seconds'])
+        for unit in [*contract['units'], *(after for _, _, after in paired)]:
+            try:
+                # restart re-runs oneshots that remain active after exit.
+                run('systemctl', 'restart', unit, timeout=600)
+            except (ValueError, subprocess.SubprocessError):
+                raise ValueError(
+                    f'Activation acceptance failed: {unit} did not pass '
+                    f'observation {attempt + 1} of {contract["attempts"]}; '
+                    f'inspect journalctl -u {unit}') from None
+
+
+def report_folder(settings):
+    """Open the report folder below the operator's home without following links."""
+    parts = Path(str(settings.get('directory', ''))).parts
+    if (set(settings) != {'version', 'user', 'directory'} or settings['version'] != 1
+            or not isinstance(settings['user'], str) or not parts
+            or parts[0] == '/' or '..' in parts):
+        raise ValueError('Activation failure report settings are malformed')
+    account = pwd.getpwnam(settings['user'])
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(account.pw_dir, flags)
+    for part in parts:
+        try:
+            try:
+                os.mkdir(part, 0o700, dir_fd=fd)
+                created = True
+            except FileExistsError:
+                created = False
+            child = os.open(part, flags, dir_fd=fd)
+        finally:
+            os.close(fd)
+        fd = child
+        if created:
+            os.fchown(fd, account.pw_uid, account.pw_gid)
+    return fd, account
+
+
+def report_failure(identifier, phase, error):
+    """Leave a secret-free failure report on the operator's desktop.
+
+    Reporting is evidence only: it never raises, so it cannot interrupt
+    recovery. The reason for a missing report goes to the unit journal.
+    """
+    try:
+        _, value = load(identifier)
+        declared = [Path(value[key]) / REPORTS for key in ('target', 'previous')]
+        source = next((path for path in declared if path.is_file()), None)
+        if source is None:
+            raise ValueError('neither generation declares a report folder')
+        fd, account = report_folder(json.loads(source.read_text()))
+        try:
+            stamp = time.strftime('%Y%m%d-%H%M%S')
+            name = f'activation-failed-{stamp}-{identifier}.log'
+            lines = [
+                'LuxNix activation failure report',
+                f'time: {time.strftime("%Y-%m-%d %H:%M:%S %z")}',
+                f'host: {os.uname().nodename}',
+                f'activation: {identifier}',
+                f'phase: {phase}',
+                f'final status: {value["status"]}',
+                f'action: {value["action"]}',
+                f'previous generation: {value["previous"]}',
+                f'target generation: {value["target"]}',
+                f'acceptance: {value.get("acceptance", "not-recorded")}',
+                'invariants: '
+                + json.dumps(value.get('invariants', {}), sort_keys=True),
+                f'error: {error}',
+                '',
+                'Command output is withheld to protect secrets. Inspect as root:',
+                f'  journalctl -u luxnix-activate-{identifier}.service',
+                f'  journalctl -u luxnix-rollback-{identifier}.service',
+                f'  {BASE / (identifier + ".json")}',
+            ]
+            out = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                          0o600, dir_fd=fd)
+            with os.fdopen(out, 'w') as stream:
+                stream.write('\n'.join(lines) + '\n')
+                os.fchown(stream.fileno(), account.pw_uid, account.pw_gid)
+        finally:
+            os.close(fd)
+    except (ValueError, OSError, KeyError) as problem:
+        print(f'Activation failure report was not written: {problem}', file=sys.stderr)
+
+
 def load(identifier):
     if not re.fullmatch('[a-f0-9]{24}', identifier):
         raise ValueError('Invalid activation identifier')
@@ -171,6 +335,8 @@ def start(target, action, receipt=None):
         storage_preflight(target, action, required=storage_guarded)
         storage_preflight(previous, action, required=storage_guarded)
         mode = compatibility(previous, target, receipt)
+        acceptance_contract(target)
+        acceptance_contract(previous)
         record = {'id': identifier, 'previous': previous, 'target': target, 'action': action,
                   'status': 'preparing', 'compatibility': mode, 'created': time.time()}
         save(path, record)
@@ -196,15 +362,37 @@ def worker(identifier):
         path, value = load(identifier)
         if value['status'] != 'pending':
             return
+        contract, paired = None, []
         try:
             storage_preflight(value['target'], value['action'], required=any(
                 (Path(system) / 'etc/luxnix/root-storage.json').is_file()
                 for system in (value['previous'], value['target'])
             ))
+            # A boot activation leaves the outgoing generation running: there is
+            # nothing to observe until the operator reboots.
+            if value['action'] == 'switch':
+                contract = acceptance_contract(value['target'])
+                paired, unpaired = paired_invariants(
+                    value['previous'], value['target'])
+                # Capture baselines from the still-running outgoing generation.
+                for _, before, _ in paired:
+                    run('systemctl', 'restart', before, timeout=600)
+                if contract is not None:
+                    value['invariants'] = {
+                        **{name: 'baselined' for name, _, _ in paired},
+                        **{name: 'no-baseline' for name in unpaired},
+                    }
         except (ValueError, OSError, subprocess.SubprocessError):
             value['status'] = 'rejected'
             save(path, value)
             raise
+        if contract is not None:
+            value['acceptance'] = 'pending'
+        elif (value['action'] == 'boot'
+              and (Path(value['target']) / ACCEPTANCE).is_file()):
+            value['acceptance'] = 'not-observed-until-boot'
+        else:
+            value['acceptance'] = 'not-declared'
         value['status'] = 'running'
         save(path, value)
     try:
@@ -212,8 +400,19 @@ def worker(identifier):
         run(value['target'] + '/bin/switch-to-configuration', value['action'], timeout=1800)
         if str(PROFILE.resolve()) != value['target'] or (value['action'] == 'switch' and str(CURRENT.resolve()) != value['target']):
             raise ValueError('Activation closure mismatch')
+        if contract is not None:
+            try:
+                observe(contract, paired)
+            except ValueError:
+                with locked(wait=True):
+                    path, value = load(identifier)
+                    value['acceptance'] = 'failed'
+                    save(path, value)
+                raise
         with locked(wait=True):
             path, value = load(identifier)
+            if contract is not None:
+                value['acceptance'] = 'passed'
             value['status'] = 'awaiting-ack'
             save(path, value)
     except BaseException:
@@ -273,6 +472,10 @@ def recover(identifier, stop_worker=True):
             raise ValueError('Rollback did not restore the approved closure; inspect its retained record')
         value['status'] = 'rolled-back'
         save(path, value)
+    if stop_worker:
+        report_failure(identifier, 'watchdog', (
+            'Activation was not acknowledged or its worker stopped; '
+            'returned to the previous generation'))
 
 
 def main():
@@ -298,6 +501,8 @@ def main():
                 raise ValueError('Invalid activation identifier')
             print((PUBLIC / (args.id + '.json')).read_text())
     except (ValueError, OSError, subprocess.SubprocessError) as error:
+        if args.command in {'worker', 'recover'}:
+            report_failure(args.id or '', args.command, error)
         parser.exit(1, f'Activation recovery: {error}\n')
 
 if __name__ == '__main__':

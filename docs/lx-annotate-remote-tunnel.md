@@ -69,6 +69,9 @@ lx-annotate.local:443`.
    the forward.
 4. Starts Firefox with a private profile under
    `~/.local/state/luxnix/lx-annotate-tunnel/<host>/`, one per host.
+   Firefox runs without the inherited `LD_LIBRARY_PATH`, so Devenv libraries
+   cannot override its packaged runtime. A nonzero browser exit is reported as
+   an error and the tunnel is closed.
 
 The wrapper itself changes nothing on the target. Annotations and hub-export
 marking are made by the signed-in user in the application and audited there.
@@ -112,6 +115,15 @@ works but nothing is sent until an administrator restores them.
 | `--dry-run` | Print the resolved host, URL, SSH command and profile path without connecting. |
 
 ## Troubleshooting
+
+LuxNix desktops default to locking the screen on lid closure, on AC power,
+battery, and low battery. Plasma uses `whenLaptopLidClosed = "lockScreen"`;
+the NixOS desktop role sets logind's three `HandleLidSwitch*` actions to `lock`
+for sessions where Plasma does not handle the lid. These defaults can be
+overridden per machine. Apply both system and Home Manager configuration to
+update an existing laptop. In Plasma's Power Management settings, the equivalent
+lid action is **Lock screen** for each power profile. Locking keeps the machine
+running; separate automatic sleep and critical-battery actions still apply.
 
 | Message | Meaning and next step |
 | --- | --- |

@@ -14,6 +14,12 @@ in
   };
 
   config = mkIf cfg.enable {
+    services.logind.settings.Login = {
+      HandleLidSwitch = mkDefault "lock";
+      HandleLidSwitchExternalPower = mkDefault "lock";
+      HandleLidSwitchDocked = mkDefault "lock";
+    };
+
     boot.binfmt.emulatedSystems = [ ];
 
     roles = {

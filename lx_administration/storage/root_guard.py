@@ -28,6 +28,10 @@ PLAINTEXT, ENCRYPTED = "plaintext", "encrypted"
 ENCRYPTING, UNKNOWN = "encrypting", "unknown"
 ROOT_FILESYSTEMS = {"btrfs", "ext4", "xfs"}
 MUTATING = {"boot", "switch"}
+# A test activation writes no boot entry, but helpers such as `nh os switch`
+# follow it with boot. It must meet the same requirements, or the generation
+# runs live without an entry and a restart returns to the previous one.
+PERSISTING = MUTATING | {"test"}
 ESP_MARGIN = 16 * 1024 * 1024
 OVERRIDE_SECONDS = 900
 RECEIPT = Path("var/lib/luxnix-boot-passphrase/cryptroot.json")
@@ -710,7 +714,7 @@ def assess(
     findings += layout
     if not layout:
         findings += mount_findings(spec, seen)
-    if action in MUTATING:
+    if action in PERSISTING:
         if spec["layout"] == "boot-luks" and not layout:
             # A fresh install has no receipt yet, but a stale one is never accepted.
             findings += receipt_findings(
@@ -734,8 +738,14 @@ def audit(event: dict) -> None:
     )
 
 
-def consume_override(system: str, findings: list[Finding], action: str) -> bool:
-    """Use a one-shot override bound to this exact closure; hard findings ignore it."""
+def consume_override(
+    system: str, findings: list[Finding], action: str, *, keep: bool = False
+) -> bool:
+    """Use a one-shot override bound to this exact closure; hard findings ignore it.
+
+    keep leaves a valid grant in place for the persisting action that follows a
+    test activation.
+    """
     if any(item.hard for item in findings):
         return False
     try:
@@ -745,8 +755,10 @@ def consume_override(system: str, findings: list[Finding], action: str) -> bool:
         grant = json.loads(OVERRIDE.read_text())
     except (OSError, ValueError):
         return False
-    OVERRIDE.unlink()
-    if grant.get("system") != system or grant.get("expires", 0) < time.time():
+    valid = grant.get("system") == system and grant.get("expires", 0) >= time.time()
+    if not (keep and valid):
+        OVERRIDE.unlink()
+    if not valid:
         return False
     audit(
         {
@@ -831,7 +843,9 @@ def check(spec: dict, *, system: str, action: str, root: Path = Path("/")) -> in
     )
     if not findings:
         return 0
-    if action in MUTATING and consume_override(system, findings, action):
+    if action in PERSISTING and consume_override(
+        system, findings, action, keep=action == "test"
+    ):
         print(
             "Root storage preflight overridden; the override was audited.",
             file=sys.stderr,
@@ -842,6 +856,15 @@ def check(spec: dict, *, system: str, action: str, root: Path = Path("/")) -> in
     if action in MUTATING:
         print(withdraw(system, root), file=sys.stderr)
     print("Disks and boot entries were not changed.", file=sys.stderr)
+    if action == "test":
+        print(
+            "Nothing was activated: this generation could not be made bootable, so "
+            "a restart would return to the previous one. After resolving the "
+            "findings, switch without a restart: "
+            "`sudo nixos-rebuild switch --flake <checkout>#<host>`; "
+            "docs/deployment-guide.md",
+            file=sys.stderr,
+        )
     print(
         "Next: `luxnix-root-preflight status`; docs/boot-storage-recovery.md",
         file=sys.stderr,

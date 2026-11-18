@@ -300,6 +300,9 @@ def run_session(target: Target, page: str, port: int, browser: bool) -> int:
             print(
                 f"Opening {url} on {target.host}; close the browser to end the tunnel."
             )
+            # Host Firefox must use its own Nix closure, not Devenv's libraries.
+            browser_env = os.environ.copy()
+            browser_env.pop("LD_LIBRARY_PATH", None)
             session = subprocess.Popen(
                 [
                     "firefox",
@@ -308,7 +311,8 @@ def run_session(target: Target, page: str, port: int, browser: bool) -> int:
                     "--profile",
                     str(profile),
                     url,
-                ]
+                ],
+                env=browser_env,
             )
         else:
             print(
@@ -324,6 +328,8 @@ def run_session(target: Target, page: str, port: int, browser: bool) -> int:
                 f"the SSH tunnel to {target.host} closed (status {tunnel.returncode}); "
                 "the browser window can no longer reach the host."
             )
+        if session is not None and session.returncode != 0:
+            raise TunnelError(f"Firefox exited with status {session.returncode}")
         return 0
     except KeyboardInterrupt:
         return 130

@@ -48,4 +48,9 @@ with ctx;
       ReadWritePaths = appReadWritePaths;
     };
   };
+
+  # Opt-in gate for luxnix-safe-activate; see lx_administration/activation.py.
+  system.boot.activationAcceptance.units = mkIf cfg.runtime.activationAcceptance.enable [
+    "lx-annotate-acceptance.service"
+  ];
 }

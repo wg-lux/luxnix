@@ -57,3 +57,15 @@ boot_storage:
         - path: /dev/disk/by-id/nvme-Phison_512GB_ESO512GHLCA1-21C-2MS_511231127249015467
           serial: '511231127249015467'
           size_bytes: 512110190592
+    gc-10:
+      hardware_uuid: 4ed4d6c5-dc87-ec11-80e3-088fc344df82
+      root_encryption: luks2
+      installation: in-place
+      source_retention: in-place
+      disks:
+        - path: /dev/disk/by-id/nvme-CT1000P1SSD8_2006E289C950
+          serial: '2006E289C950'
+          size_bytes: 1000204886016
+        - path: /dev/disk/by-id/nvme-Micron_3400_MTFDKBA1T0TFH_213330EC4FFF
+          serial: '213330EC4FFF'
+          size_bytes: 1024209543168

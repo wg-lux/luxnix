@@ -671,6 +671,24 @@ in
             default = { };
             description = "Cluster-readiness guardrails for lx-annotate.";
           };
+          activationAcceptance = mkOption {
+            type = types.submodule {
+              options = {
+                enable = mkOption {
+                  type = types.bool;
+                  default = false;
+                  description = ''
+                    Gate luxnix-safe-activate switch activations on lx-annotate-acceptance.service
+                    and, with hub.outboundTransfer enabled, on the outbound hub transfer invariant.
+                    A failed observation returns to the previous generation without restoring data.
+                    Enable per host after lx-annotate-acceptance.service passes there.
+                  '';
+                };
+              };
+            };
+            default = { };
+            description = "Automatic acceptance of activated lx-annotate generations.";
+          };
 
         };
       };

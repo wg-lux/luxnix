@@ -18,7 +18,7 @@ entrypoints:
     purpose: Preserve the audited EFF short wordlist with checksum validation and packaged provenance.
   - name: acknowledged-activation
     file: activation.py
-    purpose: Detached activation with compatibility-bound rollback and fresh authenticated acknowledgement.
+    purpose: Detached activation with compatibility-bound rollback, declared acceptance observation, cross-switch invariants, secret-free desktop failure reports and fresh authenticated acknowledgement.
   - name: secret-storage-boundary
     file: secret_storage.py
     purpose: Verify every mounted Btrfs member, encrypted device ancestry and protected swap before plaintext secret access.

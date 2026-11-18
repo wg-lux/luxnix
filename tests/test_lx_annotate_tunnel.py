@@ -6,6 +6,7 @@ import sys
 import threading
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import Mock
 
 import pytest
 
@@ -23,6 +24,43 @@ def _load() -> ModuleType:
 
 
 tunnel = _load()
+
+
+@pytest.mark.parametrize("browser_status", [0, 1])
+@pytest.mark.parametrize("library_path", [None, "/devenv/profile/lib"])
+def test_browser_environment_exit_status_and_tunnel_cleanup(
+    tmp_path: Path, monkeypatch, browser_status: int, library_path: str | None
+) -> None:
+    if library_path is None:
+        monkeypatch.delenv("LD_LIBRARY_PATH", raising=False)
+    else:
+        monkeypatch.setenv("LD_LIBRARY_PATH", library_path)
+    monkeypatch.setenv("DISPLAY", ":99")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    ssh = Mock()
+    ssh.poll.return_value = None
+    browser = Mock(returncode=browser_status)
+    browser.poll.return_value = browser_status
+    popen = Mock(side_effect=[ssh, browser])
+    monkeypatch.setattr(tunnel.subprocess, "Popen", popen)
+    monkeypatch.setattr(tunnel, "wait_for_tunnel", Mock())
+    monkeypatch.setattr(tunnel, "socks_connect_check", Mock())
+
+    target = tunnel.Target("node-a", "lx-annotate.local", "login.example.org")
+    if browser_status:
+        with pytest.raises(tunnel.TunnelError, match="Firefox exited with status 1"):
+            tunnel.run_session(target, "/", 4000, True)
+    else:
+        assert tunnel.run_session(target, "/", 4000, True) == 0
+
+    ssh_call, browser_call = popen.call_args_list
+    assert "env" not in ssh_call.kwargs
+    assert browser_call.args[0][0] == "firefox"
+    assert "LD_LIBRARY_PATH" not in browser_call.kwargs["env"]
+    assert browser_call.kwargs["env"]["DISPLAY"] == ":99"
+    assert tunnel.os.environ.get("LD_LIBRARY_PATH") == library_path
+    ssh.terminate.assert_called_once_with()
+    ssh.wait.assert_called_once_with(timeout=10)
 
 
 def _inventory(root: Path, host_services: str = "") -> Path:

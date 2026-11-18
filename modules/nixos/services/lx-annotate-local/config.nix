@@ -1607,6 +1607,8 @@ let
       ./subservices/lx-annotate-filewatcher.nix
       ./subservices/lx-annotate-hub-export-recovery.nix
       ./subservices/lx-annotate-hub-export-health.nix
+      ./subservices/lx-annotate-hub-transfer-baseline.nix
+      ./subservices/lx-annotate-hub-transfer-verify.nix
       ./subservices/lx-annotate-identity-salts.nix
       ./subservices/lx-annotate-identity-salt-migration.nix
       ./subservices/lx-annotate-sap-import.nix
@@ -1636,15 +1638,6 @@ in
       [
         {
           environment.systemPackages = [ lxAnnotateMigrateVideoStreamableStorageScript ];
-
-          # Operator tunnel: sshd forwards to this browser virtual host only.
-          services.ssh.forwarding.permitOpen = mkIf cfg.remoteAccess.sshTunnel.enable [
-            "${cfg.django.hostname}:443"
-          ];
-
-          services.luxnix.lxAnnotateLocal.django.identitySaltKeyringFile = mkIf (
-            cfg.django.enrollLegacyDefaultSalt && !cfg.django.identitySaltViaSecretSpec
-          ) (mkDefault "/etc/secrets/vault/lx_annotate_identity_keyring.yml");
 
           # sync-secrets and managed-secrets never write this name; sops-nix owns it.
           security.sops.operatorStorageKey.applicationSecrets.${sopsMasterKeyName} =
@@ -2125,8 +2118,15 @@ in
           };
 
           services = {
+            # Operator tunnel: sshd forwards to this browser virtual host only.
+            ssh.forwarding.permitOpen = mkIf cfg.remoteAccess.sshTunnel.enable [
+              "${cfg.django.hostname}:443"
+            ];
             luxnix = {
               lxAnnotateLocal = {
+                django.identitySaltKeyringFile = mkIf (
+                  cfg.django.enrollLegacyDefaultSalt && !cfg.django.identitySaltViaSecretSpec
+                ) (mkDefault "/etc/secrets/vault/lx_annotate_identity_keyring.yml");
                 hub = {
                   outboundTransfer = {
                     clientCertificateFile = mkIf vaultClientHubPkiEnabled (

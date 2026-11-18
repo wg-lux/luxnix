@@ -390,3 +390,205 @@ def test_guard_verify_cli_never_mutates_profile_or_consumes_override(
         ])
     assert result.value.code == int(refused)
     assert decisions and decisions[0]['action'] == 'boot'
+
+
+def _contract(root, units=('app-acceptance.service',), invariants=(), **overrides):
+    value = {'version': 1, 'units': list(units), 'invariants': list(invariants),
+             'settle_seconds': 0, 'attempts': 2, 'interval_seconds': 0, **overrides}
+    path = root / a.ACCEPTANCE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value))
+    return value
+
+
+def _generations(state, tmp_path, monkeypatch):
+    """Rebind the pending record to real directories that can carry contracts."""
+    value, current, profile = state
+    old, new = tmp_path / 'old', tmp_path / 'new'
+    old.mkdir()
+    new.mkdir()
+    value.update(previous=str(old), target=str(new))
+    a.save(a.BASE / (value['id'] + '.json'), value)
+    current.unlink()
+    current.symlink_to(old)
+    profile.unlink()
+    profile.symlink_to(new)
+    monkeypatch.setattr(a.time, 'sleep', lambda seconds: None)
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(args)
+        for generation in (old, new):
+            if args[0] == str(generation) + '/bin/switch-to-configuration':
+                current.unlink()
+                current.symlink_to(generation)
+        if args[0] == 'nix-env':
+            profile.unlink()
+            profile.symlink_to(args[-1])
+        return ''
+    return old, new, calls, run
+
+
+@pytest.mark.parametrize('change', [
+    {'version': 2}, {'attempts': 0}, {'attempts': 11}, {'attempts': True},
+    {'settle_seconds': 301}, {'interval_seconds': -1}, {'units': ['--force']},
+    {'units': ['not-a-service.timer']}, {'extra': 1},
+    {'invariants': [{'name': 'x', 'before': 'a.service'}]},
+    {'invariants': [{'name': 'x', 'before': 'a.service', 'after': 'b.service'}] * 2},
+])
+def test_malformed_acceptance_contract_is_refused(tmp_path, change):
+    _contract(tmp_path, **change)
+    with pytest.raises(ValueError, match='malformed'):
+        a.acceptance_contract(str(tmp_path))
+
+
+def test_generation_without_acceptance_contract_declares_nothing(tmp_path):
+    assert a.acceptance_contract(str(tmp_path)) is None
+    assert a.paired_invariants(str(tmp_path), str(tmp_path)) == ([], [])
+
+
+HUB = {'name': 'hub-transfer', 'before': 'capture.service', 'after': 'verify.service'}
+NEW_ONLY = {'name': 'new-only', 'before': 'c.service', 'after': 'd.service'}
+
+
+def test_sustained_acceptance_precedes_acknowledgement(state, tmp_path, monkeypatch):
+    old, new, calls, run = _generations(state, tmp_path, monkeypatch)
+    _contract(old, invariants=[HUB])
+    _contract(new, invariants=[HUB, NEW_ONLY])
+    monkeypatch.setattr(a, 'run', run)
+    a.worker(state[0]['id'])
+    record = a.load(state[0]['id'])[1]
+    assert record['status'] == 'awaiting-ack'
+    assert record['acceptance'] == 'passed'
+    assert record['invariants'] == {
+        'hub-transfer': 'baselined', 'new-only': 'no-baseline'}
+    units = [args[2] for args in calls if args[:2] == ('systemctl', 'restart')]
+    switch = calls.index((str(new) + '/bin/switch-to-configuration', 'switch'))
+    restarts = [index for index, args in enumerate(calls)
+                if args[:2] == ('systemctl', 'restart')]
+    # The outgoing generation captures the baseline; the rest follows the switch.
+    observed = ['app-acceptance.service', 'verify.service']
+    assert units == ['capture.service'] + observed * 2
+    assert restarts[0] < switch < restarts[1]
+    assert 'd.service' not in units and 'c.service' not in units
+
+
+def test_failed_acceptance_returns_to_previous_generation_at_once(
+        state, tmp_path, monkeypatch):
+    old, new, calls, run = _generations(state, tmp_path, monkeypatch)
+    _contract(new)
+    attempts = []
+    def failing(*args, **kwargs):
+        if args[:2] == ('systemctl', 'restart'):
+            attempts.append(args[2])
+            if len(attempts) == 2:
+                raise ValueError('app-acceptance failed; command output withheld')
+        return run(*args, **kwargs)
+    monkeypatch.setattr(a, 'run', failing)
+    with pytest.raises(ValueError, match='acceptance failed'):
+        a.worker(state[0]['id'])
+    record = a.load(state[0]['id'])[1]
+    assert record['status'] == 'rolled-back'
+    assert record['acceptance'] == 'failed'
+    assert state[1].resolve() == old and state[2].resolve() == old
+    with pytest.raises(ValueError, match='not completed'):
+        a.acknowledge(state[0]['id'])
+
+
+def test_failed_baseline_rejects_before_any_change(state, tmp_path, monkeypatch):
+    old, new, calls, run = _generations(state, tmp_path, monkeypatch)
+    _contract(old, invariants=[HUB])
+    _contract(new, invariants=[HUB])
+    def failing(*args, **kwargs):
+        if args[:3] == ('systemctl', 'restart', 'capture.service'):
+            raise ValueError('capture failed; command output withheld')
+        return run(*args, **kwargs)
+    monkeypatch.setattr(a, 'run', failing)
+    with pytest.raises(ValueError, match='capture failed'):
+        a.worker(state[0]['id'])
+    assert a.load(state[0]['id'])[1]['status'] == 'rejected'
+    assert not calls
+
+
+def test_boot_activation_records_acceptance_as_not_observed(
+        state, tmp_path, monkeypatch):
+    old, new, calls, run = _generations(state, tmp_path, monkeypatch)
+    value = a.load(state[0]['id'])[1]
+    value['action'] = 'boot'
+    a.save(a.BASE / (value['id'] + '.json'), value)
+    _contract(new)
+    monkeypatch.setattr(a, 'run', run)
+    a.worker(value['id'])
+    record = a.load(value['id'])[1]
+    assert record['status'] == 'awaiting-ack'
+    assert record['acceptance'] == 'not-observed-until-boot'
+    assert not any(args[:2] == ('systemctl', 'restart') for args in calls)
+
+
+def _desktop(generation, tmp_path, monkeypatch,
+             directory='Desktop/LuxNix-Activation-Failures'):
+    import os
+    from types import SimpleNamespace
+    home = tmp_path / 'home'
+    home.mkdir(exist_ok=True)
+    path = generation / a.REPORTS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(
+        {'version': 1, 'user': 'operator', 'directory': directory}))
+    monkeypatch.setattr(a.pwd, 'getpwnam', lambda name: SimpleNamespace(
+        pw_dir=str(home), pw_uid=os.getuid(), pw_gid=os.getgid()))
+    return home / directory
+
+
+def test_failed_acceptance_leaves_a_desktop_report(state, tmp_path, monkeypatch):
+    old, new, calls, run = _generations(state, tmp_path, monkeypatch)
+    _contract(new)
+    folder = _desktop(new, tmp_path, monkeypatch)
+
+    def failing(*args, **kwargs):
+        if args[:2] == ('systemctl', 'restart'):
+            raise ValueError('systemctl failed (1); command output withheld')
+        return run(*args, **kwargs)
+    monkeypatch.setattr(a, 'run', failing)
+    monkeypatch.setattr(a.sys, 'argv', ['activation', 'worker', '--id', state[0]['id']])
+    with pytest.raises(SystemExit):
+        a.main()
+    [report] = folder.iterdir()
+    text = report.read_text()
+    assert report.name.endswith(state[0]['id'] + '.log')
+    assert report.stat().st_mode & 0o077 == 0
+    assert 'final status: rolled-back' in text
+    assert 'acceptance: failed' in text
+    assert 'app-acceptance.service did not pass observation 1 of 2' in text
+    assert 'journalctl -u luxnix-activate-' + state[0]['id'] in text
+    assert 'command output withheld' not in text
+
+
+def test_watchdog_rollback_leaves_a_desktop_report(state, tmp_path, monkeypatch):
+    old, new, calls, run = _generations(state, tmp_path, monkeypatch)
+    folder = _desktop(old, tmp_path, monkeypatch)
+    monkeypatch.setattr(a, 'run', run)
+    a.recover(state[0]['id'])
+    [report] = folder.iterdir()
+    assert 'phase: watchdog' in report.read_text()
+    assert 'final status: rolled-back' in report.read_text()
+
+
+def test_report_refuses_links_and_never_interrupts_recovery(
+        state, tmp_path, monkeypatch, capsys):
+    old, new, calls, run = _generations(state, tmp_path, monkeypatch)
+    folder = _desktop(old, tmp_path, monkeypatch)
+    elsewhere = tmp_path / 'elsewhere'
+    elsewhere.mkdir()
+    folder.parent.symlink_to(elsewhere)
+    monkeypatch.setattr(a, 'run', run)
+    a.recover(state[0]['id'])
+    assert a.load(state[0]['id'])[1]['status'] == 'rolled-back'
+    assert not list(elsewhere.iterdir())
+    assert 'report was not written' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('directory', ['/etc/cron.d', '../other', ''])
+def test_report_folder_must_stay_below_the_operator_home(directory):
+    with pytest.raises(ValueError, match='malformed'):
+        a.report_folder({'version': 1, 'user': 'operator', 'directory': directory})

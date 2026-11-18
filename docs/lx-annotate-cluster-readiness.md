@@ -1,6 +1,7 @@
 # lx-annotate Cluster Readiness Review
 
-Reviewed: 2026-05-06
+Reviewed: 2026-05-06. Updated: 2026-11-16 (accepted activation, hub transfer
+invariant, naming conditions).
 
 ## Verdict
 
@@ -48,7 +49,8 @@ to the same path as `runtime.clustered.sharedMasterKeyFile`.
 The first Kubernetes package lives at `kubernetes/lx-annotate` and includes:
 
 - `Deployment/lx-annotate-web`
-- `Deployment/lx-annotate-worker`
+- `Deployment/lx-annotate-worker-maintenance`, `-pipeline`, `-inference` and
+  `-training` (training starts with zero replicas)
 - `Service/lx-annotate-web`
 - `Ingress/lx-annotate`
 - `ConfigMap/lx-annotate-config`
@@ -91,14 +93,98 @@ without rerunning migrations and base-data loading for the new image.
 - The Kubernetes package references external Postgres and Redis endpoints but
   does not provide those services. That is acceptable for a cluster package, but
   the target environment must supply them before rollout.
-- Web and worker deployments currently start with one replica each. Multi-worker
-  correctness still needs to be proven by scaling workers and running real queue
-  workloads.
+- The web deployment and each active worker pool start with one replica.
+  Multi-worker correctness still needs to be proven by scaling a pool and running
+  real queue workloads.
 - CronJobs are `suspend: true` by default. That is a safe default, but operators
   must deliberately enable the intended singleton jobs after bootstrap.
 - Secrets in `secret.yaml` are placeholders. Production rollout needs a real
   secret-management path for Django, database, OIDC, and the shared workload
   master key.
+
+## Accepted Activation on NixOS Hosts
+
+`luxnix-safe-activate` (`lx_administration/activation.py`) already bound
+automatic rollback to a matching stateful footprint or a reviewed
+application/database pair. A switched generation can now also declare
+`/etc/luxnix/activation-acceptance.json`, rendered from
+`system.boot.activationAcceptance`:
+
+| Phase | Behavior |
+|---|---|
+| Admit | Storage and compatibility checks, then each paired invariant captures its baseline from the still-running generation. A failure rejects the activation before anything changes. |
+| Switch | Unchanged. |
+| Observe | After `settleSeconds`, every acceptance unit and every invariant check must pass on `attempts` consecutive observations, `intervalSeconds` apart. |
+| Decide | All observations pass: the record reaches `awaiting-ack` with `acceptance: passed`, and the operator acknowledgement stays mandatory. Any failure returns to the previous generation at once instead of leaving the failed release serving until the 35-minute watchdog. |
+
+The gate never restores a database or media. An invariant is asserted only when
+the outgoing generation declares the same name; otherwise the root-private
+record under `/var/lib/luxnix-activation` reports `no-baseline` for it instead
+of a pass. `boot` activations record `not-observed-until-boot`.
+
+Every failed worker or recovery run, and every watchdog rollback, also writes a
+report to `~/Desktop/LuxNix-Activation-Failures/` of the admin account on that
+host (`system.boot.activationFailureReports`), named
+`activation-failed-<time>-<id>.log`. It states the phase, final status, both
+generations, the acceptance and invariant results, the error (including the
+acceptance unit and observation that failed) and the `journalctl` commands to
+run. Raw command output stays out of it because it may contain secrets. The
+folder is created for the account, symbolic links are refused, and a report
+that cannot be written is logged to the unit journal without interrupting
+recovery. Refusals from `luxnix-safe-activate start` are printed to the calling
+terminal only.
+
+LX-Annotate opts in per host:
+
+```nix
+services.luxnix.lxAnnotateLocal.runtime.activationAcceptance.enable = true;
+```
+
+This gates on `lx-annotate-acceptance.service`. With
+`hub.outboundTransfer.enable` it also declares the `hub-transfer` invariant:
+`lx-annotate-hub-transfer-baseline.service` records the outbound job counts
+before the switch and `lx-annotate-hub-transfer-verify.service` fails when,
+compared with that baseline,
+
+- an outbound transfer job record disappeared,
+- the number of completed transfers decreased, or
+- configuration rejections, authorization denials, integrity inconsistencies or
+  unclassified failures increased.
+
+Exhausted transient retries do not fail the invariant; they follow network
+conditions and stay with the `lx-annotate-hub-export-health` timer.
+
+Rollout notes:
+
+- The option defaults to off. Enable it on one host after
+  `lx-annotate-acceptance.service` passes there; otherwise every switch through
+  `luxnix-safe-activate` returns to the previous generation.
+- Enabling it adds units, so the first activation changes the stateful footprint
+  and needs a compatibility receipt like any other unit change. Later changes to
+  the observation settings do not.
+- The first activation that introduces the invariant reports `no-baseline`; it
+  is asserted from the following activation on.
+- An activation of the wheel runtime still shares mutable state between
+  releases. Automatic return is therefore only as safe as the compatibility
+  decision that admitted the activation.
+
+## Conditions for the Name "LX-Annotate Cloud"
+
+The central multi-site service should carry this name only when every row is
+closed with retained evidence. Rows marked open are not satisfied by code in
+this repository.
+
+| Guarantee | State |
+|---|---|
+| A failed release stops serving without operator presence | Implemented for NixOS hosts by accepted activation; not yet exercised on a deployed host. |
+| Outbound hub transfers survive a release change | Implemented as the `hub-transfer` invariant; not yet exercised on a deployed host. |
+| Acceptance proves upload, processing and playback | Open. `lx-annotate-acceptance.service` checks Django, encrypted storage, required workers and static assets only. A synthetic-media acceptance command belongs in the upstream wheel. |
+| Readiness reflects database, Redis and storage | Open for Kubernetes. The probes are TCP checks because the application exposes no health endpoint; one is needed upstream. |
+| Rollback compatibility is known per release pair | Open. Guards exist; a tested matrix covering schema, dependencies, media formats, queued tasks and key generations does not. |
+| Previous runtime is retained independently | Open. The wheel runtime uses shared mutable state. |
+| Restore is rehearsed | Open. Coordinated backups exist; independent restore drills are outstanding. |
+| Monitoring is deployed | Open. See the operational monitoring feature record. |
+| The cluster gates below pass | Open. |
 
 ## Remaining Gates
 

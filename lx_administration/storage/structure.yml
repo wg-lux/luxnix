@@ -81,7 +81,7 @@ entrypoints:
     purpose: Stream inventory-scoped snapshots into authenticated age archives without deleting or restoring storage.
   - name: root-guard
     file: root_guard.py
-    purpose: Target-host preflight comparing one generation's root-storage contract with the physical disk; ships in the host closure.
+    purpose: Target-host preflight comparing one generation's root-storage contract with the physical disk; applies persistence requirements to boot, switch and test activation alike; ships in the host closure.
   - name: root-recovery
     file: root_recovery.py
     purpose: Classify a root partition from its own metadata and select a matching generation from recovery media without touching disk data.

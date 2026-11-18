@@ -187,6 +187,18 @@ in
       default = defaultPersistTun;
       description = "Persist tun for the VPN";
     };
+
+    restartOnSwitch = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Restart the VPN client at the end of every `nixos-rebuild switch`/`test`,
+        inside the same privileged activation, so a rebuild that resets
+        routes, firewall rules or DNS does not leave the host unreachable
+        over the VPN until someone runs `systemctl restart` manually.
+        Skipped during boot, where the regular unit start already applies.
+      '';
+    };
   };
 
   config = mkIf cfg.enable {
@@ -201,6 +213,32 @@ in
       # declares the operators that require OpenVPN configuration access.
       "d /etc/openvpn 0750 admin users -"
     ];
+
+    # switch-to-configuration re-starts every active target on each switch.
+    # A oneshot without RemainAfterExit is inactive after it ran, so starting
+    # multi-user.target runs it again at the end of every switch/test, under
+    # the same root activation as the rebuild itself.
+    systemd.services."openvpn-${cfg.networkName}-post-switch" =
+      mkIf (cfg.restartOnSwitch && cfg.autoStart)
+        {
+          description = "Restart OpenVPN ${cfg.networkName} after a configuration switch";
+          wantedBy = [ "multi-user.target" ];
+          after = [ "openvpn-${cfg.networkName}.service" ];
+          serviceConfig.Type = "oneshot";
+          script = ''
+            state="$(${pkgs.systemd}/bin/systemctl is-system-running || true)"
+            case "$state" in
+              initializing|starting)
+                echo "Boot in progress (system state: $state); not restarting openvpn-${cfg.networkName}.service"
+                exit 0
+                ;;
+            esac
+            echo "Configuration switch detected; restarting openvpn-${cfg.networkName}.service"
+            # --no-block: the unit is Type=notify with infinite resolv-retry, so a
+            # blocking restart could stall the switch while the VPN server is down.
+            ${pkgs.systemd}/bin/systemctl restart --no-block "openvpn-${cfg.networkName}.service"
+          '';
+        };
 
     services.openvpn =
       let

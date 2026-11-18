@@ -581,3 +581,50 @@ def test_target_store_closure_and_kernel_links_resolve_inside_root(tmp_path):
     assert guard.resolve_under(root, system / "kernel") == linux / "bzImage"
     esp = guard.probe_esp(root, "/boot", closure)
     assert esp is not None and esp["needed"] == 150
+
+
+def test_test_activation_meets_the_requirements_of_the_boot_that_follows():
+    """`nh os switch` runs test, then boot: both must meet the same requirements."""
+    observed = seen(guard.ENCRYPTED)
+    observed["receipt"] = None
+    observed["esp"] = {"free": 0, "needed": 1}
+    assert codes(spec("boot-luks"), observed, "test") == codes(
+        spec("boot-luks"), observed, "boot"
+    )
+    assert {"recovery-credential", "esp-capacity"} <= codes(
+        spec("boot-luks"), observed, "test"
+    )
+
+
+def test_refused_test_activation_explains_the_live_switch(monkeypatch, capsys):
+    observed = seen(guard.ENCRYPTED)
+    observed["receipt"] = None
+    monkeypatch.setattr(guard, "observe", lambda *a, **k: observed)
+    monkeypatch.setattr(guard, "withdraw", lambda *a: pytest.fail("withdrew"))
+    assert guard.check(spec("boot-luks"), system=SYSTEM, action="test") == 1
+    message = capsys.readouterr().err
+    assert "recovery-credential" in message
+    assert "Nothing was activated" in message
+    assert "sudo nixos-rebuild switch" in message
+
+
+def test_test_activation_keeps_the_override_for_the_boot_that_follows(
+    tmp_path, monkeypatch
+):
+    events.clear()
+    path = override_file(tmp_path, monkeypatch, operator="ops", reason="why")
+    observed = seen(guard.ENCRYPTED)
+    observed["receipt"] = None
+    monkeypatch.setattr(guard, "observe", lambda *a, **k: observed)
+    assert guard.check(spec("boot-luks"), system=SYSTEM, action="test") == 0
+    assert path.exists()
+    assert guard.check(spec("boot-luks"), system=SYSTEM, action="boot") == 0
+    assert not path.exists()
+    assert [event["action"] for event in events] == ["test", "boot"]
+
+
+def test_expired_override_is_removed_even_for_a_test_activation(tmp_path, monkeypatch):
+    path = override_file(tmp_path, monkeypatch, expires=0)
+    soft = [guard.Finding("esp-capacity", "x", False)]
+    assert guard.consume_override(SYSTEM, soft, "test", keep=True) is False
+    assert not path.exists()

@@ -196,6 +196,7 @@ in
 
       powerdevil = {
         AC = {
+          whenLaptopLidClosed = mkDefault "lockScreen";
           powerButtonAction = "lockScreen";
           autoSuspend = {
             action = "nothing"; # null or one of “hibernate”, “nothing”, “shutDown”, “sleep”
@@ -215,10 +216,10 @@ in
         battery = {
           powerButtonAction = "sleep";
           whenSleepingEnter = "standbyThenHibernate";
-          whenLaptopLidClosed = "hibernate";
+          whenLaptopLidClosed = mkDefault "lockScreen";
         };
         lowBattery = {
-          whenLaptopLidClosed = "hibernate";
+          whenLaptopLidClosed = mkDefault "lockScreen";
         };
       };
 

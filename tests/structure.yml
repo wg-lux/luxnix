@@ -100,7 +100,7 @@ entrypoints:
     purpose: Validate the shared CIDR type and role-derived follower and leader allowlists.
   - name: acknowledged-activation
     file: test_activation.py
-    purpose: Exercise detached activation acknowledgement, compatibility checks and watchdog recovery.
+    purpose: Exercise detached activation acknowledgement, compatibility checks, acceptance observation, cross-switch invariants and watchdog recovery.
   - name: independent-custody
     file: test_recovery_custody.py
     purpose: Exercise independent age custody, legacy preservation and authenticated two-recipient backups.

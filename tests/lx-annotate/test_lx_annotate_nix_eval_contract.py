@@ -559,6 +559,9 @@ def _gc_02_extended_contracts() -> dict[str, Any]:
                   clientKeyFile = "/tmp/hub-client.key";
                   sourceNodeSecretFile = "/tmp/hub-node-secret";
                 };
+                services.luxnix.lxAnnotateLocal.runtime.activationAcceptance = {
+                  enable = true;
+                };
               })
             ];
           }).config;
@@ -691,6 +694,24 @@ def _gc_02_extended_contracts() -> dict[str, Any]:
             execStart = hubOutboundCfg.systemd.services.lx-annotate-hub-export-health.serviceConfig.ExecStart;
             serviceAfter = hubOutboundCfg.systemd.services.lx-annotate-hub-export-health.after;
             timer = hubOutboundCfg.systemd.timers.lx-annotate-hub-export-health.timerConfig;
+          };
+          activationAcceptance = {
+            optIn = gc02.config.environment.etc ? "luxnix/activation-acceptance.json";
+            failureReports = builtins.fromJSON
+              gc02.config.environment.etc."luxnix/activation-failure-reports.json".text;
+            contract = builtins.fromJSON
+              hubOutboundCfg.environment.etc."luxnix/activation-acceptance.json".text;
+            footprintEtc = builtins.attrNames (builtins.fromJSON
+              hubOutboundCfg.environment.etc."luxnix/activation-compatibility.json".text).etc;
+            units = builtins.mapAttrs (_: unit: {
+              inherit (unit) wantedBy;
+              inherit (unit.serviceConfig) Type User;
+              inherit (unit.serviceConfig) RuntimeDirectory RuntimeDirectoryPreserve;
+              script = builtins.readFile unit.serviceConfig.ExecStart;
+            }) {
+              inherit (hubOutboundCfg.systemd.services)
+                lx-annotate-hub-transfer-baseline lx-annotate-hub-transfer-verify;
+            };
           };
           defaultCenter = {
             djangoDefaultCenterKey = defaultCenterCfg.services.luxnix.lxAnnotateLocal.django.extraSettings.DEFAULT_CENTER_KEY;
@@ -1614,6 +1635,47 @@ def test_hub_outbound_health_timer_classifies_and_alerts_on_transfer_failures() 
     assert "lx-annotate-celery-hub-transfer-worker.service" in evaluated["serviceAfter"]
     assert evaluated["timer"]["Persistent"] is True
     assert evaluated["timer"]["Unit"] == "lx-annotate-hub-export-health.service"
+
+
+def test_activation_acceptance_contract_includes_hub_transfer_invariant() -> None:
+    evaluated = _gc_02_extended_contracts()["activationAcceptance"]
+
+    # Fleet hosts stay unchanged until a host opts in.
+    assert evaluated["optIn"] is False
+    assert evaluated["contract"] == {
+        "version": 1,
+        "units": ["lx-annotate-acceptance.service"],
+        "invariants": [
+            {
+                "name": "hub-transfer",
+                "before": "lx-annotate-hub-transfer-baseline.service",
+                "after": "lx-annotate-hub-transfer-verify.service",
+            }
+        ],
+        "settle_seconds": 30,
+        "attempts": 3,
+        "interval_seconds": 20,
+    }
+    # Tuning the observation policy must not demand a compatibility receipt.
+    assert "luxnix/activation-acceptance.json" not in evaluated["footprintEtc"]
+    assert "luxnix/activation-failure-reports.json" not in evaluated["footprintEtc"]
+    assert evaluated["failureReports"] == {
+        "version": 1,
+        "user": "admin",
+        "directory": "Desktop/LuxNix-Activation-Failures",
+    }
+    for name, mode in (("baseline", "capture"), ("verify", "verify")):
+        unit = evaluated["units"][f"lx-annotate-hub-transfer-{name}"]
+        assert unit["wantedBy"] == []
+        assert unit["Type"] == "oneshot"
+        assert unit["User"] != "root"
+        assert unit["RuntimeDirectory"] == "lx-annotate-hub-transfer-guard"
+        assert unit["RuntimeDirectoryPreserve"] is True
+        assert f"[ {mode} = capture ]" in unit["script"]
+        assert "check_hub_export_health --no-fail-on-attention" in unit["script"]
+        # Promotion gate only: the guard never dispatches, repairs or restores.
+        assert "dispatch_hub_export_recovery" not in unit["script"]
+        assert "pg_restore" not in unit["script"]
 
 
 def test_endoreg_client_default_center_key_flows_to_lx_annotate_runtime_env() -> None:

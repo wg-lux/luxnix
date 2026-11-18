@@ -87,6 +87,11 @@ sudo systemctl restart openvpn-aglnet.service
 sudo systemctl status openvpn-aglnet.service
 ```
 
+`nixos-rebuild switch`/`test` restarts the VPN client automatically through
+`openvpn-aglnet-post-switch.service` (option
+`roles.aglnet.client.restartOnSwitch`, default on), so a manual restart is
+only needed outside a rebuild.
+
 ## Autoconf / generated configs
 
 Validate centralized options without writing generated files:

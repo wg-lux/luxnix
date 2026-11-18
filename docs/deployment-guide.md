@@ -113,6 +113,52 @@ application is already running. Use the native command above for this service's
 canonical deployment path. It installs the version selected by the reviewed
 checkout and lockfile; it does not fetch a newer application release.
 
+### Switching the live generation without a restart
+
+A host whose root is already encrypted and unlocked switches live; no restart
+is part of the procedure. On the host, from the reviewed checkout:
+
+```bash
+sudo luxnix-root-preflight status
+sudo nixos-rebuild switch --flake '<checkout>#<host>'    # alias: nho
+readlink -e /run/current-system /nix/var/nix/profiles/system
+ls /boot/loader/entries
+```
+
+The two `readlink` paths must be equal, and the boot entries must include the
+generation number that `/nix/var/nix/profiles/system` points at. Only then does
+a later restart start the same generation.
+
+`nh os switch` works differently: it activates with `test`, sets the system
+profile and then runs `boot`. The root-storage preflight used to apply its
+persistence requirements (verified disk-passphrase receipt, EFI capacity,
+fallback entry) only to `boot` and `switch`. A host missing one of them therefore
+activated the new generation, was then refused its boot entry, and returned to
+the previous generation on every restart. The preflight now applies the same
+requirements to `test` and refuses before anything is activated, so `nh os
+switch` either completes both steps or changes nothing.
+
+If a host is already in that state (`/run/current-system` differs from the
+newest boot entry), repair it live:
+
+1. Run `sudo luxnix-root-preflight status` and resolve each finding using the
+   [boot storage recovery table](boot-storage-recovery.md). The common one,
+   `recovery-credential`, is fixed by `sudo luxnix-setup-boot-password`, which
+   is safe to repeat and needs no restart.
+2. Repeated failed attempts leave generations in the system profile that have
+   no boot entry. They occupy retention slots and can cause
+   `no-fallback-generation`. Compare `ls /nix/var/nix/profiles` with
+   `ls /boot/loader/entries`; after confirming a number has no boot entry and is
+   not the running generation, remove it with
+   `sudo nix-env --profile /nix/var/nix/profiles/system --delete-generations <number>`.
+3. Run `sudo nixos-rebuild switch --flake '<checkout>#<host>'` again. Switching
+   to the generation that is already running is harmless and writes its boot
+   entry.
+
+A restart is still required for changes that cannot be applied to a running
+kernel: a new kernel or initrd, and an NVIDIA driver version change (see below).
+Converting a plaintext root to encryption is a separate migration, not a rebuild.
+
 Require a successful rebuild and equal active/system-profile paths before
 declaring deployment successful. Equality alone does not prove the firmware's
 boot selection: check the bootloader default and any one-shot override, then

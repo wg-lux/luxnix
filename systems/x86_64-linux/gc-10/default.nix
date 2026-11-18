@@ -525,7 +525,7 @@ lib.foldl' lib.recursiveUpdate
             }
           )
         );
-        layout = "legacy-containers";
+        layout = "boot-luks";
 
         migration = {
           accountHashes =

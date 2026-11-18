@@ -178,6 +178,64 @@ in
     enable = mkBoolOpt false "Whether or not to enable booting.";
     secureBoot = mkBoolOpt false "Whether or not to enable lanzaboote secure boot signed by the controller-held fleet key.";
     spaceManagement = mkBoolOpt true "Whether or not to enable boot space management and monitoring.";
+    activationFailureReports = {
+      user = lib.mkOption {
+        type = lib.types.str;
+        default = config.user.admin.name;
+        defaultText = lib.literalExpression "config.user.admin.name";
+        description = "Account whose home receives secret-free reports of failed luxnix-safe-activate runs.";
+      };
+      directory = lib.mkOption {
+        type = lib.types.strMatching "[^/.][^.]*";
+        default = "Desktop/LuxNix-Activation-Failures";
+        description = "Report folder relative to that home. Missing components are created for the account; symbolic links are refused.";
+      };
+    };
+    # Consumed by lx_administration/activation.py after a switch activation.
+    activationAcceptance = {
+      units = lib.mkOption {
+        type = lib.types.listOf (lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service");
+        default = [ ];
+        description = "Oneshot units that must succeed on every observation before a switched generation may await acknowledgement.";
+      };
+      invariants = lib.mkOption {
+        type = lib.types.listOf (
+          lib.types.submodule {
+            options = {
+              name = lib.mkOption {
+                type = lib.types.strMatching "[a-z0-9-]{1,64}";
+                description = "Stable invariant name; asserted only when the outgoing generation declares the same name.";
+              };
+              before = lib.mkOption {
+                type = lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service";
+                description = "Oneshot unit of this generation that captures the baseline before a later switch away from it.";
+              };
+              after = lib.mkOption {
+                type = lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service";
+                description = "Oneshot unit that fails when the captured baseline no longer holds.";
+              };
+            };
+          }
+        );
+        default = [ ];
+        description = "State comparisons across a switch. They gate promotion and never restore data.";
+      };
+      settleSeconds = lib.mkOption {
+        type = lib.types.ints.between 0 300;
+        default = 30;
+        description = "Delay between a completed switch and the first observation.";
+      };
+      attempts = lib.mkOption {
+        type = lib.types.ints.between 1 10;
+        default = 3;
+        description = "Consecutive observations that must all pass.";
+      };
+      intervalSeconds = lib.mkOption {
+        type = lib.types.ints.between 0 120;
+        default = 20;
+        description = "Delay between observations.";
+      };
+    };
   };
 
   config = mkIf cfg.enable {
@@ -220,6 +278,10 @@ in
 
     environment.etc = lib.mkMerge [
       {
+        "luxnix/activation-failure-reports.json".text = builtins.toJSON {
+          version = 1;
+          inherit (cfg.activationFailureReports) user directory;
+        };
         "luxnix/activation-compatibility.json".text = builtins.toJSON {
           version = 1;
           activation =
@@ -253,6 +315,9 @@ in
               name: _:
               !(builtins.elem name [
                 "luxnix/activation-compatibility.json"
+                "luxnix/activation-failure-reports.json"
+                # Observation policy only; the units it names stay in the footprint.
+                "luxnix/activation-acceptance.json"
                 "nix/registry.json"
                 "os-release"
                 "lsb-release"
@@ -271,6 +336,15 @@ in
           );
         };
       }
+      (mkIf (cfg.activationAcceptance.units != [ ] || cfg.activationAcceptance.invariants != [ ]) {
+        "luxnix/activation-acceptance.json".text = builtins.toJSON {
+          version = 1;
+          inherit (cfg.activationAcceptance) units invariants;
+          settle_seconds = cfg.activationAcceptance.settleSeconds;
+          attempts = cfg.activationAcceptance.attempts;
+          interval_seconds = cfg.activationAcceptance.intervalSeconds;
+        };
+      })
       (mkIf (cfg.secureBoot && provisioned) (
         lib.genAttrs
           [

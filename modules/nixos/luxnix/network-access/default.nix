@@ -48,9 +48,9 @@ let
     let
       entry = hostEntry name;
     in
-    optional (
-      ownCluster != null && entry.network-cluster == ownCluster && entry.ip-local != null
-    ) (access.hostCidr entry.ip-local);
+    optional (ownCluster != null && entry.network-cluster == ownCluster && entry.ip-local != null) (
+      access.hostCidr entry.ip-local
+    );
 
   # Followers accept administration from leaders; leaders only from operators.
   trustedHosts = cfg.operatorHosts ++ optionals (cfg.tier == "follower") cfg.leaderHosts;

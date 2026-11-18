@@ -270,63 +270,65 @@ let
             # The kexec command appends /luxnix-kexec to the initrd: the SSH host key it
             # pinned and a rule keeping the management interface's name. systemd moves
             # /run into the running system, where sshd and udev use them.
-            initrd.systemd.services.luxnix-kexec-identity = lib.mkIf hostKexec {
-              wantedBy = [ "initrd.target" ];
-              before = [ "initrd-switch-root.target" ];
-              unitConfig.DefaultDependencies = false;
-              serviceConfig.Type = "oneshot";
-              script = ''
-                if [ -d /luxnix-kexec ]; then
-                  mkdir -p -m 0700 /run/luxnix-kexec /run/systemd/network
-                  cp -p /luxnix-kexec/ssh_host_ed25519_key /luxnix-kexec/ssh_host_ed25519_key.pub \
-                    /luxnix-kexec/identity.json /run/luxnix-kexec/
-                  chmod 0600 /run/luxnix-kexec/ssh_host_ed25519_key
-                  cp /luxnix-kexec/10-luxnix-management.link /run/systemd/network/
-                fi
-              '';
-            };
-            # A kexec start has no firmware or loader to authenticate the image, and
-            # memory damaged during the switch has left the store unreadable. Compare
-            # it with the digest in the bundle's command line before anything runs
-            # from it; a mismatch returns to the installed system instead of hanging.
-            initrd.systemd.services.luxnix-kexec-integrity = lib.mkIf hostKexec {
-              requiredBy = [ "initrd.target" ];
-              before = [ "initrd.target" ];
-              unitConfig.DefaultDependencies = false;
-              serviceConfig = {
-                Type = "oneshot";
-                StandardOutput = "journal+console";
-                StandardError = "journal+console";
+            initrd = {
+              systemd.services.luxnix-kexec-identity = lib.mkIf hostKexec {
+                wantedBy = [ "initrd.target" ];
+                before = [ "initrd-switch-root.target" ];
+                unitConfig.DefaultDependencies = false;
+                serviceConfig.Type = "oneshot";
+                script = ''
+                  if [ -d /luxnix-kexec ]; then
+                    mkdir -p -m 0700 /run/luxnix-kexec /run/systemd/network
+                    cp -p /luxnix-kexec/ssh_host_ed25519_key /luxnix-kexec/ssh_host_ed25519_key.pub \
+                      /luxnix-kexec/identity.json /run/luxnix-kexec/
+                    chmod 0600 /run/luxnix-kexec/ssh_host_ed25519_key
+                    cp /luxnix-kexec/10-luxnix-management.link /run/systemd/network/
+                  fi
+                '';
               };
-              script = ''
-                expected=
-                for word in $(cat /proc/cmdline); do
-                  case "$word" in
-                    luxnix.store_sha256=*) expected="''${word#*=}" ;;
-                  esac
-                done
-                actual="$(sha256sum /nix-store.squashfs | cut -d ' ' -f 1)"
-                if [ -n "$expected" ] && [ "$actual" = "$expected" ]; then
-                  exit 0
-                fi
-                echo "LuxNix RAM image does not match its build (damaged in memory)."
-                echo "No disk was changed. Restarting the installed system in 15 seconds;"
-                echo "then start the RAM environment again."
-                sleep 15
-                echo b > /proc/sysrq-trigger
-              '';
+              # A kexec start has no firmware or loader to authenticate the image, and
+              # memory damaged during the switch has left the store unreadable. Compare
+              # it with the digest in the bundle's command line before anything runs
+              # from it; a mismatch returns to the installed system instead of hanging.
+              systemd.services.luxnix-kexec-integrity = lib.mkIf hostKexec {
+                requiredBy = [ "initrd.target" ];
+                before = [ "initrd.target" ];
+                unitConfig.DefaultDependencies = false;
+                serviceConfig = {
+                  Type = "oneshot";
+                  StandardOutput = "journal+console";
+                  StandardError = "journal+console";
+                };
+                script = ''
+                  expected=
+                  for word in $(cat /proc/cmdline); do
+                    case "$word" in
+                      luxnix.store_sha256=*) expected="''${word#*=}" ;;
+                    esac
+                  done
+                  actual="$(sha256sum /nix-store.squashfs | cut -d ' ' -f 1)"
+                  if [ -n "$expected" ] && [ "$actual" = "$expected" ]; then
+                    exit 0
+                  fi
+                  echo "LuxNix RAM image does not match its build (damaged in memory)."
+                  echo "No disk was changed. Restarting the installed system in 15 seconds;"
+                  echo "then start the RAM environment again."
+                  sleep 15
+                  echo b > /proc/sysrq-trigger
+                '';
+              };
+              availableKernelModules = [
+                "nvme"
+                "ahci"
+                "sd_mod"
+                "usb_storage"
+                # USB SSDs and NVMe enclosures attach through UAS; without it the
+                # staged loader never sees a recovery drive of that kind.
+                "uas"
+                "xhci_pci"
+                "usbhid"
+              ];
             };
-            initrd.availableKernelModules = [
-              "nvme"
-              "ahci"
-              "sd_mod"
-              "usb_storage"
-              # USB SSDs and NVMe enclosures attach through UAS; without it the
-              # staged loader never sees a recovery drive of that kind.
-              "uas"
-              "xhci_pci"
-              "usbhid"
-            ];
             supportedFilesystems = [
               "btrfs"
               "ext4"

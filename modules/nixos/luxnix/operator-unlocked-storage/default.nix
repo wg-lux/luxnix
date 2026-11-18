@@ -416,7 +416,8 @@ in
             !knownVolumes
             || (lib.toposort (
               before: after: builtins.elem before ((volumeMounts // bindMounts).${after}.depends ++ parents after)
-            ) mountPaths) ? result;
+            ) mountPaths)
+              ? result;
           message = "Operator-unlocked storage mount dependencies must not contain cycles.";
         }
         {
