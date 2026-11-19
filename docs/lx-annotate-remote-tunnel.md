@@ -72,6 +72,12 @@ lx-annotate.local:443`.
    Firefox runs without the inherited `LD_LIBRARY_PATH`, so Devenv libraries
    cannot override its packaged runtime. A nonzero browser exit is reported as
    an error and the tunnel is closed.
+5. Hard-reloads that window once it is visible (`xdotool`, Ctrl+Shift+R),
+   matched by Firefox's PID so no other Firefox window is touched. Because
+   `xdotool` reaches only X11 windows, the tunnel Firefox runs under XWayland
+   (`MOZ_ENABLE_WAYLAND=0`); `DISPLAY` defaults to `:0`. If the reload fails,
+   the wrapper prints a warning and keeps the tunnel open; press Ctrl+Shift+R
+   yourself.
 
 The wrapper itself changes nothing on the target. Annotations and hub-export
 marking are made by the signed-in user in the application and audited there.

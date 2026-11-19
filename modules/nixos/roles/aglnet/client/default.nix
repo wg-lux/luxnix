@@ -214,31 +214,19 @@ in
       "d /etc/openvpn 0750 admin users -"
     ];
 
-    # switch-to-configuration re-starts every active target on each switch.
-    # A oneshot without RemainAfterExit is inactive after it ran, so starting
-    # multi-user.target runs it again at the end of every switch/test, under
-    # the same root activation as the rebuild itself.
-    systemd.services."openvpn-${cfg.networkName}-post-switch" =
-      mkIf (cfg.restartOnSwitch && cfg.autoStart)
-        {
-          description = "Restart OpenVPN ${cfg.networkName} after a configuration switch";
-          wantedBy = [ "multi-user.target" ];
-          after = [ "openvpn-${cfg.networkName}.service" ];
-          serviceConfig.Type = "oneshot";
-          script = ''
-            state="$(${pkgs.systemd}/bin/systemctl is-system-running || true)"
-            case "$state" in
-              initializing|starting)
-                echo "Boot in progress (system state: $state); not restarting openvpn-${cfg.networkName}.service"
-                exit 0
-                ;;
-            esac
-            echo "Configuration switch detected; restarting openvpn-${cfg.networkName}.service"
-            # --no-block: the unit is Type=notify with infinite resolv-retry, so a
-            # blocking restart could stall the switch while the VPN server is down.
-            ${pkgs.systemd}/bin/systemctl restart --no-block "openvpn-${cfg.networkName}.service"
-          '';
-        };
+    systemd.services."openvpn-${cfg.networkName}".after =
+      optional config.networking.networkmanager.enable "NetworkManager.service";
+
+    # Queue through NixOS so unchanged generations also restart the client.
+    system.activationScripts.restartOpenVpn = mkIf (cfg.restartOnSwitch && cfg.autoStart) {
+      supportsDryActivation = true;
+      text = ''
+        case "$NIXOS_ACTION" in
+          switch|test) echo ${escapeShellArg "openvpn-${cfg.networkName}.service"} >> /run/nixos/activation-restart-list ;;
+          dry-activate) echo ${escapeShellArg "openvpn-${cfg.networkName}.service"} >> /run/nixos/dry-activation-restart-list ;;
+        esac
+      '';
+    };
 
     services.openvpn =
       let

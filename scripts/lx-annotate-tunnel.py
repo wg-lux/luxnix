@@ -33,6 +33,8 @@ HUB_UNITS = (
     "lx-annotate-hub-node-provisioning.service",
 )
 CERTIFICATE_MARKER = "---lx-annotate-tunnel-certificate---"
+DEFAULT_DISPLAY = ":0"
+BROWSER_RELOAD_TIMEOUT = 30.0
 HOSTNAME_PATTERN = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?")
 PAGE_PATTERN = re.compile(r"/[A-Za-z0-9/_.~-]*")
 SOCKS_FAILURES = {
@@ -286,6 +288,48 @@ def report_preflight(
         )
 
 
+def browser_reload_command(pid: int) -> list[str]:
+    # Match by PID so only this tunnel's window is reloaded, never another Firefox.
+    return [
+        "xdotool",
+        "search",
+        "--sync",
+        "--onlyvisible",
+        "--pid",
+        str(pid),
+        "windowactivate",
+        "--sync",
+        "key",
+        "ctrl+shift+r",
+    ]
+
+
+def reload_browser_window(pid: int, environment: dict[str, str]) -> None:
+    """Hard-reload the tunnel's Firefox window once it is visible (Ctrl+Shift+R)."""
+    try:
+        result = subprocess.run(
+            browser_reload_command(pid),
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=BROWSER_RELOAD_TIMEOUT,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        detail = f"no visible window for PID {pid} after {BROWSER_RELOAD_TIMEOUT:.0f}s"
+    else:
+        if result.returncode == 0:
+            print("Hard-reloaded the tunnel browser window (Ctrl+Shift+R).")
+            return
+        detail = result.stderr.strip() or f"xdotool exited with {result.returncode}"
+    # The tunnel stays usable; the operator can press Ctrl+Shift+R manually.
+    print(
+        f"WARNING: automatic hard reload failed ({detail}); press Ctrl+Shift+R "
+        "in the tunnel browser window.",
+        file=sys.stderr,
+    )
+
+
 def run_session(target: Target, page: str, port: int, browser: bool) -> int:
     tunnel = subprocess.Popen(
         ssh_tunnel_command(target.host, port), stdin=subprocess.DEVNULL
@@ -303,6 +347,9 @@ def run_session(target: Target, page: str, port: int, browser: bool) -> int:
             # Host Firefox must use its own Nix closure, not Devenv's libraries.
             browser_env = os.environ.copy()
             browser_env.pop("LD_LIBRARY_PATH", None)
+            browser_env.setdefault("DISPLAY", DEFAULT_DISPLAY)
+            # xdotool reaches X11 windows only; a native Wayland window is invisible.
+            browser_env["MOZ_ENABLE_WAYLAND"] = "0"
             session = subprocess.Popen(
                 [
                     "firefox",
@@ -314,6 +361,7 @@ def run_session(target: Target, page: str, port: int, browser: bool) -> int:
                 ],
                 env=browser_env,
             )
+            reload_browser_window(session.pid, browser_env)
         else:
             print(
                 f"SOCKS5 tunnel to {target.host} on 127.0.0.1:{port} (remote DNS).\n"
@@ -392,6 +440,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if not arguments.no_browser and shutil.which("firefox") is None:
             raise TunnelError("firefox is not on PATH; install it or use --no-browser")
+        if not arguments.no_browser and shutil.which("xdotool") is None:
+            raise TunnelError(
+                "xdotool is not on PATH; run through `devenv shell lx-annotate-tunnel`"
+            )
         print(f"Checking {target.host} over SSH (read-only):")
         report_preflight(target, *remote_preflight(target))
         return run_session(target, arguments.page, port, not arguments.no_browser)

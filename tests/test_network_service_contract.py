@@ -277,3 +277,72 @@ def test_postgres_listener_overrides_keep_firewall_and_policy_consistent() -> No
         assert case["setupPort"] == "5545"
     assert cases["shared"]["sharedPortValid"] is False
     assert cases["independent"]["sharedPortValid"] is True
+
+
+@pytest.mark.skipif(shutil.which("nix") is None, reason="Nix evaluation required")
+def test_network_restart_activation_and_boot_policy(tmp_path: Path) -> None:
+    expression = r"""
+      let
+        f = builtins.getFlake ("git+file://" + builtins.toString ./.);
+        evaluate = overrides: let
+          c = (f.nixosConfigurations.gc-02.extendModules {
+            modules = [ overrides ];
+          }).config;
+          vpn = "openvpn-${c.roles.aglnet.client.networkName}";
+        in {
+          nmBoot = c.systemd.services.NetworkManager.wantedBy;
+          vpnBoot = c.systemd.services.${vpn}.wantedBy;
+          after = c.systemd.services.${vpn}.after;
+          nmScript = c.system.activationScripts.restartNetworkManager.text;
+          vpnScript = c.system.activationScripts.restartOpenVpn.text or "";
+          obsoleteHook = builtins.hasAttr "${vpn}-post-switch" c.systemd.services;
+          phantomDefault = vpn != "openvpn-aglnet"
+            && builtins.hasAttr "openvpn-aglnet" c.systemd.services;
+        };
+      in {
+        default = evaluate {};
+        renamed = evaluate { roles.aglnet.client.networkName = "custom"; };
+        manual = evaluate { roles.aglnet.client.autoStart = false; };
+        noRestart = evaluate { roles.aglnet.client.restartOnSwitch = false; };
+      }
+    """
+    result = subprocess.run(
+        ["nix", "eval", "--json", "--impure", "--expr", expression],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=180, check=True,
+    )
+    cases = json.loads(result.stdout)
+    for name, case in cases.items():
+        assert "multi-user.target" in case["nmBoot"]
+        assert "NetworkManager.service" in case["after"]
+        assert not case["obsoleteHook"]
+        assert not case["phantomDefault"]
+        assert ("multi-user.target" in case["vpnBoot"]) == (name != "manual")
+        assert bool(case["vpnScript"]) == (name not in ("manual", "noRestart"))
+        for action in ("switch", "test", "dry-activate", "boot"):
+            directory = tmp_path / name / action
+            directory.mkdir(parents=True)
+            # Execute the evaluated scripts with only their queue destination
+            # redirected; no systemctl command or live activation is involved.
+            script = (case["nmScript"] + case["vpnScript"]).replace(
+                "/run/nixos/", f"{directory}/"
+            )
+            for _ in range(2):
+                subprocess.run(
+                    [shutil.which("bash"), "-eu", "-c", script],
+                    env={"NIXOS_ACTION": action}, check=True,
+                )
+            if action == "boot":
+                assert list(directory.iterdir()) == []
+                continue
+            queue = directory / (
+                "dry-activation-restart-list" if action == "dry-activate"
+                else "activation-restart-list"
+            )
+            expected = ["NetworkManager.service"]
+            if case["vpnScript"]:
+                expected.append(
+                    "openvpn-custom.service" if name == "renamed"
+                    else "openvpn-aglnet.service"
+                )
+            assert queue.read_text().splitlines() == expected * 2
+            assert len(list(directory.iterdir())) == 1

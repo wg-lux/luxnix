@@ -101,6 +101,12 @@ entrypoints:
   - name: acknowledged-activation
     file: test_activation.py
     purpose: Exercise detached activation acknowledgement, compatibility checks, acceptance observation, cross-switch invariants and watchdog recovery.
+  - name: connectivity-guard
+    file: test_connectivity_guard.py
+    purpose: Decide live-switch admission from unit and restart-list changes, safe-activation records and single-use console approvals.
+  - name: safe-remote-activation
+    file: test_safe_switch.py
+    purpose: Exercise the controller safe-switch flow, fresh-login acknowledgement, rollback reporting and refusal paths with mocked SSH and Nix.
   - name: independent-custody
     file: test_recovery_custody.py
     purpose: Exercise independent age custody, legacy preservation and authenticated two-recipient backups.

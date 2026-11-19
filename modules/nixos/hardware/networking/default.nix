@@ -30,6 +30,15 @@ in
       ];
     };
     networking.networkmanager.enable = true;
+    system.activationScripts.restartNetworkManager = {
+      supportsDryActivation = true;
+      text = ''
+        case "$NIXOS_ACTION" in
+          switch|test) echo NetworkManager.service >> /run/nixos/activation-restart-list ;;
+          dry-activate) echo NetworkManager.service >> /run/nixos/dry-activation-restart-list ;;
+        esac
+      '';
+    };
     # environment.persistence."/persist".directories = [
     #   "/etc/NetworkManager"
     # ];

@@ -9,6 +9,9 @@ exclude_paths:
     - release-artifacts/
     # Rewritten by the scripts/python-quality.py ratchet with yaml.safe_dump.
     - python-quality.yml
+    # Git-ignored local facts and operator plans; never committed or linted.
+    - cmdb/
+    - ansible/cmdb/
 
 skip_list:
     - yaml[line-length]

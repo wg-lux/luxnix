@@ -43,6 +43,8 @@ def test_browser_environment_exit_status_and_tunnel_cleanup(
     browser.poll.return_value = browser_status
     popen = Mock(side_effect=[ssh, browser])
     monkeypatch.setattr(tunnel.subprocess, "Popen", popen)
+    reload = Mock(return_value=Mock(returncode=0, stderr=""))
+    monkeypatch.setattr(tunnel.subprocess, "run", reload)
     monkeypatch.setattr(tunnel, "wait_for_tunnel", Mock())
     monkeypatch.setattr(tunnel, "socks_connect_check", Mock())
 
@@ -58,9 +60,31 @@ def test_browser_environment_exit_status_and_tunnel_cleanup(
     assert browser_call.args[0][0] == "firefox"
     assert "LD_LIBRARY_PATH" not in browser_call.kwargs["env"]
     assert browser_call.kwargs["env"]["DISPLAY"] == ":99"
+    assert browser_call.kwargs["env"]["MOZ_ENABLE_WAYLAND"] == "0"
     assert tunnel.os.environ.get("LD_LIBRARY_PATH") == library_path
+    reload.assert_called_once()
+    assert reload.call_args.args[0] == tunnel.browser_reload_command(browser.pid)
+    assert reload.call_args.kwargs["env"] is browser_call.kwargs["env"]
     ssh.terminate.assert_called_once_with()
     ssh.wait.assert_called_once_with(timeout=10)
+
+
+def test_reload_targets_only_the_tunnel_browser_pid() -> None:
+    command = tunnel.browser_reload_command(4242)
+    assert command[0] == "xdotool"
+    assert command[command.index("--pid") + 1] == "4242"
+    assert "--class" not in command
+    assert command[-2:] == ["key", "ctrl+shift+r"]
+
+
+def test_failed_reload_warns_without_closing_the_tunnel(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        tunnel.subprocess,
+        "run",
+        Mock(side_effect=tunnel.subprocess.TimeoutExpired("xdotool", 30)),
+    )
+    tunnel.reload_browser_window(4242, {})
+    assert "press Ctrl+Shift+R" in capsys.readouterr().err
 
 
 def _inventory(root: Path, host_services: str = "") -> Path:

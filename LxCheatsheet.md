@@ -7,7 +7,19 @@ task, including risk and confirmation metadata. Use the machine-readable
 Run repository commands from the LuxNix root unless a section explicitly says
 that it is a host-local command.
 
-## System switch
+## Remote host activation (safe route)
+
+Never switch a remote host over SSH by hand. From the controller checkout:
+
+```bash
+devenv shell check-connectivity <host>
+devenv shell safe-switch <host>        # detached switch, rollback unless a fresh SSH login acknowledges
+```
+
+A plain switch that would restart SSH, network, VPN or firewall units is
+refused on the host. See docs/deployment-guide.md#safe-remote-activation.
+
+## System switch (this machine, at the console)
 
 Canonical:
 
@@ -87,10 +99,11 @@ sudo systemctl restart openvpn-aglnet.service
 sudo systemctl status openvpn-aglnet.service
 ```
 
-`nixos-rebuild switch`/`test` restarts the VPN client automatically through
-`openvpn-aglnet-post-switch.service` (option
+`nixos-rebuild switch` restarts the VPN client automatically (option
 `roles.aglnet.client.restartOnSwitch`, default on), so a manual restart is
-only needed outside a rebuild.
+only needed outside a rebuild. Because this restarts the VPN, the connectivity
+guard treats every live switch as access-affecting: use `safe-switch` for
+remote hosts, or `sudo luxnix-allow-connectivity-switch` at the console.
 
 ## Autoconf / generated configs
 

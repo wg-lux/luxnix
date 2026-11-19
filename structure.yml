@@ -37,9 +37,6 @@ entrypoints:
   - name: shells
     file: shells/default/default.nix
     purpose: Inspect shells ownership and interfaces.
-  - name: topology
-    file: topology/default.nix
-    purpose: Inspect topology ownership and interfaces.
   - name: tmux
     file: tmux/config.yml
     purpose: Inspect tmux ownership and interfaces.

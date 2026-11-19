@@ -19,6 +19,12 @@ entrypoints:
   - name: acknowledged-activation
     file: activation.py
     purpose: Detached activation with compatibility-bound rollback, declared acceptance observation, cross-switch invariants, secret-free desktop failure reports and fresh authenticated acknowledgement.
+  - name: connectivity-guard
+    file: connectivity_guard.py
+    purpose: Pre-switch check that refuses live switches restarting SSH, network, VPN or firewall units unless luxnix-safe-activate runs them or a console operator approved one switch.
+  - name: safe-remote-activation
+    file: safe_switch.py
+    purpose: Controller command (devenv shell safe-switch) that builds, copies and activates a remote host through luxnix-safe-activate and acknowledges only via a fresh SSH login.
   - name: secret-storage-boundary
     file: secret_storage.py
     purpose: Verify every mounted Btrfs member, encrypted device ancestry and protected swap before plaintext secret access.

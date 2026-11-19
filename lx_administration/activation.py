@@ -9,6 +9,9 @@ can await acknowledgement; a failure returns to the bound previous generation at
 once instead of waiting for the watchdog. Invariants compare state captured
 before the switch with state after it and never restore data.
 
+Without identical footprints or a receipt, --accept-data-rollback records the
+operator policy that a rollback is acceptable and data is reconciled over SSH.
+
 Every failed worker or recovery run, and every watchdog rollback, leaves a
 secret-free report in the operator's desktop folder declared by
 etc/luxnix/activation-failure-reports.json. Command output stays withheld.
@@ -39,11 +42,17 @@ REPORTS = 'etc/luxnix/activation-failure-reports.json'
 UNIT = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.@-]{0,200}\.service')
 
 
-def run(*args, timeout=120):
-    result = subprocess.run(args, text=True, capture_output=True, timeout=timeout)
+def run(*args, timeout=120, env=None):
+    result = subprocess.run(
+        args, text=True, capture_output=True, timeout=timeout, env=env)
     if result.returncode:
         raise ValueError(f'{Path(args[0]).name} failed ({result.returncode}); command output withheld to protect secrets; inspect the retained operation status and service journal')
     return result.stdout.strip()
+
+
+def guarded(identifier):
+    """Environment that lets the incoming connectivity guard admit this run."""
+    return {**os.environ, 'LUXNIX_SAFE_ACTIVATION': identifier}
 
 
 def private(path):
@@ -98,7 +107,14 @@ def locked(wait=False):
         os.close(fd)
 
 
-def compatibility(previous, target, receipt=None):
+DATA_DIVERGENCE = 'operator-accepted-data-divergence'
+RECONCILE = (
+    'Rollback does not restore the database or the shared virtualenv; reconcile over '
+    'SSH: inspect systemctl --failed and journalctl -u lx-annotate.service, then roll '
+    'forward a fixed generation with devenv shell safe-switch <host>.')
+
+
+def compatibility(previous, target, receipt=None, accept_data_rollback=False):
     name = 'etc/luxnix/activation-compatibility.json'
     left, right = Path(previous) / name, Path(target) / name
     if left.is_file() and right.is_file():
@@ -106,7 +122,14 @@ def compatibility(previous, target, receipt=None):
         if a == b and set(a) == {'version', 'activation', 'units', 'etc', 'filesystems'} and a['version'] == 1:
             return 'identical-stateful-footprint'
     if receipt is None:
-        raise ValueError('Stateful footprints differ or are absent; provide a reviewed exact-closure compatibility receipt before enabling automatic rollback')
+        if accept_data_rollback:
+            # Operator policy: losing remote access costs more than reconciling
+            # data after a rollback. Recorded and named in failure reports.
+            return DATA_DIVERGENCE
+        raise ValueError(
+            'Stateful footprints differ or are absent; provide a reviewed '
+            'exact-closure compatibility receipt, or pass --accept-data-rollback '
+            'to accept reconciling data over SSH after a rollback')
     private(receipt)
     record = json.loads(receipt.read_text())
     if (set(record) != {'version', 'previous', 'target', 'assessor', 'safe_without_data_restore', 'evidence', 'sha256'}
@@ -251,10 +274,14 @@ def report_failure(identifier, phase, error):
                 f'previous generation: {value["previous"]}',
                 f'target generation: {value["target"]}',
                 f'acceptance: {value.get("acceptance", "not-recorded")}',
+                f'compatibility: {value.get("compatibility", "not-recorded")}',
+                f'rollback units: {value.get("rollback_units", "not-recorded")}',
                 'invariants: '
                 + json.dumps(value.get('invariants', {}), sort_keys=True),
                 f'error: {error}',
                 '',
+                *([RECONCILE, '']
+                  if value.get('compatibility') == DATA_DIVERGENCE else []),
                 'Command output is withheld to protect secrets. Inspect as root:',
                 f'  journalctl -u luxnix-activate-{identifier}.service',
                 f'  journalctl -u luxnix-rollback-{identifier}.service',
@@ -307,7 +334,7 @@ def storage_preflight(target, action, *, required=False):
     return True
 
 
-def start(target, action, receipt=None):
+def start(target, action, receipt=None, accept_data_rollback=False):
     if not CLOSURE.fullmatch(target) or action not in {'boot', 'switch'}:
         raise ValueError('Select a built system closure and boot or switch')
     script = retained_helper()
@@ -334,7 +361,7 @@ def start(target, action, receipt=None):
         )
         storage_preflight(target, action, required=storage_guarded)
         storage_preflight(previous, action, required=storage_guarded)
-        mode = compatibility(previous, target, receipt)
+        mode = compatibility(previous, target, receipt, accept_data_rollback)
         acceptance_contract(target)
         acceptance_contract(previous)
         record = {'id': identifier, 'previous': previous, 'target': target, 'action': action,
@@ -397,7 +424,8 @@ def worker(identifier):
         save(path, value)
     try:
         run('nix-env', '--profile', str(PROFILE), '--set', value['target'])
-        run(value['target'] + '/bin/switch-to-configuration', value['action'], timeout=1800)
+        run(value['target'] + '/bin/switch-to-configuration', value['action'],
+            timeout=1800, env=guarded(identifier))
         if str(PROFILE.resolve()) != value['target'] or (value['action'] == 'switch' and str(CURRENT.resolve()) != value['target']):
             raise ValueError('Activation closure mismatch')
         if contract is not None:
@@ -467,8 +495,19 @@ def recover(identifier, stop_worker=True):
         storage_preflight(value['previous'], value['action'], required=(
             Path(value['target']) / 'etc/luxnix/root-storage.json').is_file())
         run('nix-env', '--profile', str(PROFILE), '--set', value['previous'])
-        run(value['previous'] + '/bin/switch-to-configuration', value['action'], timeout=1800)
-        if str(PROFILE.resolve()) != value['previous'] or (value['action'] == 'switch' and str(CURRENT.resolve()) != value['previous']):
+        try:
+            run(value['previous'] + '/bin/switch-to-configuration', value['action'],
+                timeout=1800, env=guarded(identifier))
+            value['rollback_units'] = 'started'
+        except ValueError:
+            # Units that fail to start (for example an application refusing a
+            # database migrated by the target) do not undo the rollback: the
+            # previous network and SSH configuration is active again.
+            value['rollback_units'] = 'failed; reconcile over SSH'
+        restored = str(PROFILE.resolve()) == value['previous'] and (
+            value['action'] != 'switch' or str(CURRENT.resolve()) == value['previous'])
+        if not restored:
+            save(path, value)
             raise ValueError('Rollback did not restore the approved closure; inspect its retained record')
         value['status'] = 'rolled-back'
         save(path, value)
@@ -484,12 +523,16 @@ def main():
     parser.add_argument('--system')
     parser.add_argument('--action', choices=['boot', 'switch'])
     parser.add_argument('--receipt', type=Path)
+    parser.add_argument(
+        '--accept-data-rollback', action='store_true',
+        help='arm automatic rollback although the stateful footprint differs')
     parser.add_argument('--id')
     args = parser.parse_args()
     os.umask(0o077)
     try:
         if args.command == 'start':
-            print(start(args.system or '', args.action or '', args.receipt))
+            print(start(args.system or '', args.action or '', args.receipt,
+                        args.accept_data_rollback))
         elif args.command == 'worker':
             worker(args.id)
         elif args.command == 'ack':

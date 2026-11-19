@@ -592,3 +592,91 @@ def test_report_refuses_links_and_never_interrupts_recovery(
 def test_report_folder_must_stay_below_the_operator_home(directory):
     with pytest.raises(ValueError, match='malformed'):
         a.report_folder({'version': 1, 'user': 'operator', 'directory': directory})
+
+
+def test_worker_and_rollback_switches_carry_the_connectivity_marker(state, monkeypatch):
+    value, current, profile = state
+    seen = []
+
+    def run(*args, **kwargs):
+        if args[0].endswith('/switch-to-configuration'):
+            seen.append((args[0], kwargs.get('env', {}).get('LUXNIX_SAFE_ACTIVATION')))
+            if args[0].startswith('/nix/store/new'):
+                raise ValueError('synthetic activation failure')
+            current.unlink()
+            current.symlink_to('/nix/store/old')
+        if args[0] == 'nix-env':
+            profile.unlink()
+            profile.symlink_to(args[-1])
+        return ''
+
+    monkeypatch.setattr(a, 'run', run)
+    monkeypatch.setattr(a, 'report_failure', lambda *args: None)
+    with pytest.raises(ValueError, match='synthetic'):
+        a.worker(value['id'])
+    assert seen == [
+        ('/nix/store/new/bin/switch-to-configuration', value['id']),
+        ('/nix/store/old/bin/switch-to-configuration', value['id']),
+    ]
+    assert a.load(value['id'])[1]['status'] == 'rolled-back'
+
+
+def test_differing_footprints_need_receipt_or_explicit_data_rollback_policy(tmp_path):
+    roots = [tmp_path / 'old', tmp_path / 'new']
+    for index, root in enumerate(roots):
+        path = root / 'etc/luxnix/activation-compatibility.json'
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({
+            'version': 1, 'activation': {}, 'units': {'db': str(index)},
+            'etc': {}, 'filesystems': 'hash'}))
+    previous, target = (str(root) for root in roots)
+    with pytest.raises(ValueError, match='--accept-data-rollback'):
+        a.compatibility(previous, target)
+    assert a.compatibility(previous, target, accept_data_rollback=True) == (
+        a.DATA_DIVERGENCE)
+
+
+def test_rollback_with_failing_application_units_still_restores_access(
+        state, monkeypatch):
+    value, current, profile = state
+    value['status'] = 'awaiting-ack'
+    value['compatibility'] = a.DATA_DIVERGENCE
+    a.save(a.BASE / (value['id'] + '.json'), value)
+    reports = []
+
+    def run(*args, **kwargs):
+        if args[0] == 'nix-env':
+            profile.unlink()
+            profile.symlink_to(args[-1])
+        if args[0] == '/nix/store/old/bin/switch-to-configuration':
+            current.unlink()
+            current.symlink_to('/nix/store/old')
+            raise ValueError('switch-to-configuration failed (4)')
+        return ''
+
+    monkeypatch.setattr(a, 'run', run)
+    monkeypatch.setattr(a, 'stop_activation_worker', lambda identifier: None)
+    monkeypatch.setattr(a, 'report_failure', lambda *args: reports.append(args))
+    a.recover(value['id'])
+    record = a.load(value['id'])[1]
+    assert record['status'] == 'rolled-back'
+    assert record['rollback_units'].startswith('failed')
+    assert reports and reports[0][1] == 'watchdog'
+
+
+def test_rollback_that_never_reaches_previous_generation_stays_unresolved(
+        state, monkeypatch):
+    value, current, profile = state
+    value['status'] = 'awaiting-ack'
+    a.save(a.BASE / (value['id'] + '.json'), value)
+
+    def run(*args, **kwargs):
+        if args[0].endswith('/switch-to-configuration'):
+            raise ValueError('pre-switch check refused')
+        return ''
+
+    monkeypatch.setattr(a, 'run', run)
+    monkeypatch.setattr(a, 'stop_activation_worker', lambda identifier: None)
+    with pytest.raises(ValueError, match='did not restore'):
+        a.recover(value['id'])
+    assert a.load(value['id'])[1]['status'] == 'recovering'

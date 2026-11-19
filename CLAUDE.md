@@ -148,6 +148,12 @@ Review the command catalog and documentation first; do not substitute ad-hoc
 Classify commands using the risk levels in `luxnix.yml`. Read-only evaluation
 and local builds are not equivalent to activation or remote deployment.
 
+- Activate remote hosts only with `devenv shell safe-switch <host>` (rollback
+  watchdog, fresh-SSH acknowledgement). Never suggest `nixos-rebuild switch`,
+  `nh os switch` or `nho` over SSH, `tmux` included, for a remote host. Never
+  run or suggest `luxnix-allow-connectivity-switch` for a host without
+  confirmed console or out-of-band access. See
+  `docs/deployment-guide.md#safe-remote-activation`.
 - Confirm the exact host, address, flake revision, locked inputs, and intended
   scope before any remote-state command.
 - Run `devenv shell check-connectivity <host-or-group>` before remote changes.

@@ -998,9 +998,12 @@ application release. Missing commands or histories from a newer/incompatible
 release fail explicitly. Keep the modules and application wheel coherent.
 Rolling back NixOS does not roll back this shared virtualenv or the database.
 Previously built generations lack these guards and remain unsafe rollback
-targets until separately reviewed. There is no automatic downgrade exemption;
-rollback requires an independently provisioned compatible application/database
-pair and an explicit recovery procedure.
+targets until separately reviewed. There is no automatic downgrade exemption.
+`safe-switch` still rolls a remote host back when the new generation loses
+access or fails acceptance: by fleet policy remote access outranks data
+continuity. The application then stays stopped until the operator reconciles
+the database and virtualenv over SSH and rolls forward a fixed generation
+(docs/deployment-guide.md#safe-remote-activation).
 
 ## How To Apply
 

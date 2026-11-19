@@ -18,7 +18,7 @@ let
       ""
     else
       let
-        wheelFileName = builtins.baseNameOf (toString wheelPath);
+        wheelFileName = baseNameOf (toString wheelPath);
         versionMatch = builtins.match ".*lx_annotate-([^-]+)-.*[.]whl" wheelFileName;
       in
       if versionMatch == null then "" else elemAt versionMatch 0;
@@ -244,12 +244,12 @@ in
           };
           # TODO Update lx-annotate to the version you would like, generate the hash with e.g. (multiline command, copy as is and remove #):
           # nix hash convert --hash-algo sha256 --to sri \
-          #  $(nix-prefetch-url https://files.pythonhosted.org/packages/ee/eb/6c8f0d28762f0b261dfcb0a80fc75d29962abcb97c0a6d1f03c80b3e2d69/lx_annotate-1.4.7-py3-none-any.whl)
+          #  $(nix-prefetch-url https://files.pythonhosted.org/packages/ee/eb/6c8f0d28762f0b261dfcb0a80fc75d29962abcb97c0a6d1f03c80b3e2d69/lx_annotate-vour.version.number-py3-none-any.whl)
           wheelPath = mkOption {
             type = types.nullOr types.path;
             default = pkgs.fetchurl {
-              url = "https://files.pythonhosted.org/packages/3c/64/cbb6737943ae969625f2bc2550646fd6f9d2859ba0e1349ff196e785f6e8/lx_annotate-1.8.1-py3-none-any.whl";
-              hash = "sha256-MetTmVBhlBQmGVtFxIRZwa4A+xJ+SHBmVTpSn85Jduo=";
+              url = "https://files.pythonhosted.org/packages/59/53/0d5445d3a3934261a11fff8750b6c9c76d9dc319b4463c1b73037360f383/lx_annotate-1.8.2-py3-none-any.whl";
+              hash = "sha256-yhAAGSLXzLCikIyDrmhLRRSia3cdFXP9TSxyl+7tssw=";
             };
             description = "Path to the lx-annotate wheel artifact used in wheel mode.";
           };

@@ -21,6 +21,8 @@ with pkgs;
   openssl
   sops
   tesseract
+  # Hard-reloads the lx-annotate tunnel browser window (scripts/lx-annotate-tunnel.py).
+  xdotool
   # Encrypted host backup on the recovery drive (lx_administration/storage/host_backup.py).
   rsync
   e2fsprogs

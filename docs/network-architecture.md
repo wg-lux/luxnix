@@ -52,6 +52,30 @@ into database hosts, broker URLs or bind addresses. Explicit host policy retains
 precedence: for example, gs-02's local database and local broker stay local.
 The separate application-managed Redis instance is not the shared Redis service.
 
+## Network service lifecycle
+
+With `hardware.networking.enable`, every `nixos-rebuild switch` or `test`
+requests a NetworkManager restart, including an unchanged generation.
+The enabled AGLNet client similarly restarts `openvpn-<networkName>` when
+`autoStart` and `restartOnSwitch` are true (both default to true).
+NixOS processes these activation requests through its normal service transaction;
+dry activation reports them without restarting services.
+This uses the activation restart queue supported by the pinned NixOS 26.05;
+upstream deprecates that interface for 26.11, so review this policy before
+upgrading the NixOS input.
+
+On reboot, the upstream units start automatically through `multi-user.target`.
+OpenVPN starts after NetworkManager when enabled; this ordering does not mean
+the VPN peer is reachable. The boot module does not create a hard-coded VPN
+unit or override a client's `autoStart = false` policy.
+
+Each live switch briefly interrupts networking and VPN access. Use console
+access or an independently supervised activation when switching over SSH/VPN.
+After a switch or reboot, verify `systemctl status NetworkManager` and
+`systemctl status openvpn-aglnet` (substitute the configured network name),
+then confirm VPN reachability. An unavailable VPN peer can delay the switch
+while OpenVPN retries; service startup alone is not proof of tunnel readiness.
+
 ## Flake topology visualization
 
 The `topology` flake output passes the exported `nixosConfigurations` into

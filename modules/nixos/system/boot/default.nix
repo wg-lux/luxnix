@@ -11,6 +11,19 @@ let
   lanzaboote = config.boot.lanzaboote;
   esp = config.boot.loader.efi.efiSysMountPoint;
 
+  # Refuses live switches that restart remote-access units outside the
+  # luxnix-safe-activate rollback watchdog (docs/deployment-guide.md).
+  connectivityGuard = pkgs.writeShellApplication {
+    name = "luxnix-connectivity-guard";
+    runtimeInputs = [ pkgs.python3 ];
+    text = ''exec python3 ${../../../../lx_administration/connectivity_guard.py} "$@"'';
+  };
+  allowConnectivitySwitch = pkgs.writeShellApplication {
+    name = "luxnix-allow-connectivity-switch";
+    runtimeInputs = [ connectivityGuard ];
+    text = ''exec luxnix-connectivity-guard allow "$@"'';
+  };
+
   # Only public material reaches hosts. The fleet PKI stays in controller custody
   # (lx_administration/secure_boot.py, docs/secure-boot.md).
   publicDir = ../../../../conf/secure-boot;
@@ -178,6 +191,11 @@ in
     enable = mkBoolOpt false "Whether or not to enable booting.";
     secureBoot = mkBoolOpt false "Whether or not to enable lanzaboote secure boot signed by the controller-held fleet key.";
     spaceManagement = mkBoolOpt true "Whether or not to enable boot space management and monitoring.";
+    connectivityGuard.enable = mkBoolOpt true ''
+      Refuse a live switch or test that restarts SSH, network, VPN or firewall
+      units unless it runs under luxnix-safe-activate (rollback watchdog) or an
+      operator approved it from the console with luxnix-allow-connectivity-switch.
+    '';
     activationFailureReports = {
       user = lib.mkOption {
         type = lib.types.str;
@@ -240,12 +258,9 @@ in
 
   config = mkIf cfg.enable {
 
-    # Start networking independently of network.target (nixpkgs#368791).
-    systemd.services = {
-      NetworkManager.wantedBy = lib.mkForce [ "multi-user.target" ];
-      NetworkManager-dispatcher.wantedBy = lib.mkForce [ "multi-user.target" ];
-      openvpn-aglnet.wantedBy = lib.mkForce [ "multi-user.target" ];
-    };
+    system.preSwitchChecks.connectivityGuard = mkIf cfg.connectivityGuard.enable ''
+      ${lib.getExe connectivityGuard} check --incoming "$1" --action "$2"
+    '';
 
     # Never replace a firmware-enforced boot chain with an unsigned configuration.
     system.preSwitchChecks.secureBootPolicy = lib.mkIf (!cfg.secureBoot) ''
@@ -295,6 +310,9 @@ in
                     "binsh"
                     "specialfs"
                     "script"
+                    # SSH identity guard: access state; its message embeds the
+                    # repository store path, which changes with every commit.
+                    "luxnixSshHostKeyGuard"
                   ])
                 ) config.system.activationScripts
               );
@@ -308,6 +326,8 @@ in
                 "systemd-networkd.service"
                 "NetworkManager.service"
               ])
+              # Network-only changes must stay eligible for automatic rollback.
+              && !(lib.hasPrefix "openvpn-" name)
             ) config.systemd.units
           );
           etc = lib.mapAttrs (_: value: builtins.hashString "sha256" (builtins.toString value.source)) (
@@ -326,6 +346,8 @@ in
                 "ssh/"
                 "systemd/"
                 "NetworkManager/"
+                # Flake source pointers change with every commit, not with data.
+                "nix/inputs/"
               ])
             ) config.environment.etc
           );
@@ -375,6 +397,8 @@ in
           ];
           text = ''exec python3 ${../../../../lx_administration/activation.py} "$@"'';
         })
+        connectivityGuard
+        allowConnectivitySwitch
       ]
       ++ lib.optionals cfg.secureBoot [
         sbctl

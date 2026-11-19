@@ -382,6 +382,24 @@ commands:
     implementation: scripts/lx-annotate-streamable-migration.sh
     documentation: modules/nixos/services/lx-annotate-local/README.md
 
+  - id: safe-switch
+    summary: SAFE ROUTE for remote hosts - build on the controller, activate detached with a rollback watchdog, acknowledge only through a fresh SSH login.
+    risk: remote-state
+    operator_confirmation_required: true
+    usage: devenv shell safe-switch <host> [--action switch|boot] [--receipt <host-path> | --require-compatibility] [--allow-dirty]
+    implementation: lx_administration/safe_switch.py
+    documentation: docs/deployment-guide.md
+    prerequisites:
+      - devenv shell check-connectivity <host> succeeds; host key pinned in known_hosts.
+      - Committed reviewed checkout, or --allow-dirty to deploy the working tree knowingly.
+      - The target generation contains luxnix-safe-activate and luxnix-connectivity-guard (system.boot.enable).
+    effects:
+      - Builds the host closure on the controller and copies it with nix copy over pinned SSH.
+      - Lists the SSH, network, VPN and firewall units a live switch restarts; refuses a live kernel change.
+      - Starts luxnix-safe-activate start; the switch runs in a detached systemd unit and survives SSH loss.
+      - Acknowledges through a new SSH login; without it the host returns to the previous generation 35 minutes after start.
+      - By policy the rollback is armed even when the release migrates data (--accept-data-rollback); after a rollback the application may stay stopped and is reconciled over SSH. --receipt or --require-compatibility replace that policy.
+
   - id: lx-annotate-tunnel
     summary: Open one host's lx-annotate browser UI through a scoped SSH tunnel for annotation and hub export.
     risk: remote-read-only
@@ -395,6 +413,7 @@ commands:
     effects:
       - Reads service states and the public TLS certificate over SSH, then holds a local SOCKS tunnel until the browser closes.
       - Starts Firefox with a private per-host profile that has no direct route to the lx-annotate name; a closed tunnel fails instead of reaching another instance.
+      - Runs that Firefox under XWayland (MOZ_ENABLE_WAYLAND=0) and hard-reloads only its window (xdotool, Ctrl+Shift+R, matched by PID) once it is visible; a failed reload warns and keeps the tunnel open.
       - The wrapper changes no remote state; annotations and hub-export marking are made by the signed-in user in the application and audited there.
 
   - id: run-ansible
@@ -807,6 +826,7 @@ native_commands:
     prerequisites:
       - Explicit checkout and host; reviewed revision and locked inputs; successful build and connectivity checks.
       - Retain SSH session and verify fresh access after activation; console recovery for access-affecting changes.
+      - Remote hosts use safe-switch instead. The connectivity guard refuses this command when it would restart SSH, network, VPN or firewall units, unless an operator at the console ran sudo luxnix-allow-connectivity-switch.
     effects:
       - Updates the persistent system profile and boot default and activates services.
       - The nho alias uses LUXNIX_FLAKE and LUXNIX_HOST; no intermediate test activation.

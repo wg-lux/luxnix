@@ -9,6 +9,83 @@ Before restarting or shutting down an LX-Annotate host, follow the central
 Shutdown waits for workers to stop within their configured grace periods,
 including the longer FFmpeg allowance; plan maintenance around active tasks.
 
+## Safe remote activation
+
+> **Remote hosts: activate only with `devenv shell safe-switch <host>` from the
+> controller checkout.** A lost SSH connection to a remote host costs on-site
+> staff days. Do not run `nixos-rebuild switch`, `nh os switch` or `nho` over
+> SSH on a remote host.
+
+```bash
+devenv shell check-connectivity gc-05
+devenv shell safe-switch gc-05                 # live switch with rollback watchdog
+devenv shell safe-switch gc-05 --action boot   # stage for the next reboot only
+```
+
+`safe-switch` builds the host on the controller, copies the closure over
+pinned SSH, lists the SSH, network, VPN and firewall units a live switch would
+restart, refuses a live kernel change, and asks you to type the host name. It
+then starts `luxnix-safe-activate` on the host:
+
+- The switch runs in a detached systemd unit, so a dropped SSH session cannot
+  interrupt it.
+- A watchdog returns the host to its previous generation 35 minutes after the
+  start unless the new generation is acknowledged.
+- `safe-switch` acknowledges only through a **new** SSH login after the
+  switch. If the network does not come back, nothing can acknowledge and the
+  host rolls back on its own. Do not intervene while it waits.
+- Declared acceptance units must pass first; a failure rolls back at once.
+
+**Policy: remote access outranks data continuity.** Automatic rollback does
+not undo database or shared-virtualenv changes. A rollback after a release that
+migrated its database is accepted as the necessary evil, because the data can
+be reconciled over SSH, while a lost connection cannot. `safe-switch`
+therefore passes `--accept-data-rollback` when the stateful footprint
+(`/etc/luxnix/activation-compatibility.json`) differs. The record stores
+`compatibility: operator-accepted-data-divergence`, and its failure report
+repeats the reconciliation steps.
+
+After such a rollback the host is reachable, but LX-Annotate may stay stopped:
+the older generation's wheel installer refuses to downgrade the virtualenv and
+its migration check rejects the newer database. Reconcile over SSH:
+
+```bash
+ssh <host> systemctl --failed
+ssh <host> journalctl -u lx-annotate.service -b
+# fix the cause in the checkout, then roll forward again
+devenv shell safe-switch <host>
+```
+
+A rollback that reaches the previous generation counts as `rolled-back` even
+when application units fail to start (`rollback units: failed`); only a
+rollback that cannot select the previous generation stays `recovering`.
+
+Pass `--receipt <host-path>` to bind the rollback to a reviewed compatible
+application/database pair instead, or `--require-compatibility` to refuse
+unless the footprint is unchanged.
+
+### Connectivity guard
+
+Every generation with `system.boot.enable` carries a pre-switch check
+(`system.boot.connectivityGuard.enable`, default on). A live `switch` or
+`test` is refused before anything changes when it would restart any of:
+`sshd`, `NetworkManager`, `wpa_supplicant`, `iwd`, `systemd-networkd`,
+`systemd-resolved`, `firewall`, `nftables`, `dhcpcd`, `network-*`,
+`openvpn-*`, `wireguard-*` or `tailscaled`. It counts changed, added and removed
+units, and units the activation script restarts on every switch.
+
+The refusal names the units and the safe route. It admits only:
+
+- switches run by `luxnix-safe-activate` (the worker and its rollback), and
+- one live switch within 15 minutes after an operator **at the console or with
+  other out-of-band access** ran `sudo luxnix-allow-connectivity-switch` and
+  typed the host name. The approval is bound to this boot and single use.
+
+`boot` and `dry-activate` always pass. The managed Ansible handler runs
+`nixos-rebuild switch` on the host and is refused the same way; use
+`safe-switch` for those hosts. The guard ships in the incoming generation, so
+it protects every switch from the first generation that contains it.
+
 ## Scope
 
 - Example host names: `gc-02`, `s-02`, etc.
@@ -206,6 +283,9 @@ receipt, tested independent recovery media, or post-boot hardware acceptance.
 
 ### SSH access during updates
 
+For remote hosts use [safe remote activation](#safe-remote-activation); the
+rest of this section applies when you activate without it.
+
 Run `devenv shell check-connectivity gc-10` from the controller before changing
 gc-10. Keep the original SSH session open, then verify a second fresh connection
 with host-key verification enabled after activation. The managed Ansible handler
@@ -221,9 +301,11 @@ No rebuild command guarantees SSH after arbitrary failures. For changes to SSH,
 VPN, firewall, kernel, or boot configuration, stage with `nhb` and arrange console
 or out-of-band recovery before the separately authorized reboot. Staging leaves
 the current running SSH configuration in place; it does not prove the next boot
-will be reachable. Do not attach an automatic generation rollback to these
-stateful application deployments: it cannot roll back database or shared-runtime
-mutations. A failed activation requires inspection, not an automatic reboot.
+will be reachable. The automatic rollback of `safe-switch` cannot roll back
+database or shared-runtime mutations; by policy it is still armed, and the data
+is reconciled over SSH afterwards (see
+[safe remote activation](#safe-remote-activation)). A failed activation
+requires inspection, not an automatic reboot.
 
 On gc-10, an October 8, 2026 `test` activation installed LX-Annotate 1.4.9,
 while the persisted generation retained 1.3.12. The October 12 reboot exposed

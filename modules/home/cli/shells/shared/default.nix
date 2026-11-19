@@ -35,7 +35,8 @@ in
 
       # nix
       nhh = "nh home switch";
-      nho = rebuild "switch";
+      # Over SSH, point to the watchdog route before building anything.
+      nho = ''{ [ -z "''${SSH_CONNECTION:-}" ] || { echo "nho: this shell is an SSH session. Activate remote hosts from the controller with: devenv shell safe-switch <host> (docs/deployment-guide.md#safe-remote-activation)" >&2; false; }; } && ${rebuild "switch"}'';
       nhb = rebuild "boot";
       nhu = ''nix flake update --flake "''${LUXNIX_FLAKE:?Set LUXNIX_FLAKE to the reviewed checkout}"'';
 
