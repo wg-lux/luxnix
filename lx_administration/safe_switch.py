@@ -109,9 +109,26 @@ def build(flake: Path, host: str) -> str:
 
 
 def copy_closure(ssh: list[str], toplevel: str) -> None:
-    print("Copying the closure to the host ...")
+    """Copy the unsigned controller build to a host that trusts this SSH user.
+
+    Hosts keep require-sigs = true for substituters. Controller builds carry no
+    signature, so the copy skips signature checks; that is only accepted by a
+    daemon that already trusts the connecting user (nix.settings.trusted-users).
+    Authenticity rests on the pinned SSH host key and the operator's SSH key.
+    """
+    store = f"ssh-ng://{ssh[-1]}"
     environment = {**os.environ, "NIX_SSHOPTS": shlex.join(ssh[:-1])}
-    run("nix", "copy", "--to", f"ssh-ng://{ssh[-1]}", toplevel, env=environment)
+    info = json.loads(
+        run("nix", "store", "info", "--json", "--store", store, env=environment)
+    )
+    if info.get("trusted") is not True:
+        raise SafeSwitchError(
+            f"The Nix daemon on {ssh[-1]} does not trust this SSH user, so it "
+            "refuses unsigned controller builds. Add the user to "
+            "nix.settings.trusted-users on that host first."
+        )
+    print("Copying the closure to the host (unsigned build, trusted user) ...")
+    run("nix", "copy", "--no-check-sigs", "--to", store, toplevel, env=environment)
 
 
 def describe(impact: dict) -> list[str]:

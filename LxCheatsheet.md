@@ -17,27 +17,22 @@ devenv shell safe-switch <host>        # detached switch, rollback unless a fres
 ```
 
 A plain switch that would restart SSH, network, VPN or firewall units is
-refused on the host. See docs/deployment-guide.md#safe-remote-activation.
+refused when it comes over SSH or from inside tmux/screen. `nh os switch` in a
+terminal on the machine itself passes. See
+docs/deployment-guide.md#safe-remote-activation.
 
 ## System switch (this machine, at the console)
 
-Canonical:
+Canonical (passes the connectivity guard from a local terminal):
 
 ```bash
-sudo nixos-rebuild switch --flake .
+nh os switch . --accept-flake-config
 ```
 
-Alias:
-
-```bash
-nho
-```
-
-Fallback:
-
-```bash
-sudo nixos-rebuild switch --flake .#<host>
-```
+`sudo nixos-rebuild switch --flake .#<host>` and the `nho` alias activate
+through `systemd-run`. The guard cannot see the local terminal through that,
+so it refuses them when network, VPN or SSH units restart. Use `nh` above, or
+`sudo luxnix-allow-connectivity-switch` first.
 
 ## Home switch
 

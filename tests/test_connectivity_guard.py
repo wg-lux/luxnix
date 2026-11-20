@@ -23,7 +23,9 @@ def _generation(root: Path, units: dict[str, str], activate: str = "") -> Path:
 
 
 @pytest.fixture
-def systems(tmp_path):
+def systems(tmp_path, monkeypatch):
+    # Decide as a remote operator unless a test builds a process chain.
+    monkeypatch.setattr(g, "local_operator", lambda pid=None: None)
     base = {
         "sshd.service": "a",
         "lx-annotate.service": "a",
@@ -180,3 +182,83 @@ def test_kernel_change_is_reported(tmp_path):
     os.unlink(incoming / "kernel")
     (incoming / "kernel").symlink_to(tmp_path / "k1")
     assert not g.kernel_changed(current, incoming)
+
+
+def _process(proc, pid, ppid, command, tty=0, environment=()):
+    base = proc / str(pid)
+    base.mkdir(parents=True)
+    (base / "stat").write_text(f"{pid} ({command}) S {ppid} {pid} {pid} {tty} 0 0\n")
+    (base / "comm").write_text(command + "\n")
+    (base / "environ").write_bytes(b"\0".join(environment) + b"\0")
+
+
+def _chain(tmp_path, monkeypatch, *processes):
+    proc = tmp_path / "proc"
+    monkeypatch.setattr(g, "PROC", proc)
+    pid = 100
+    for index, (command, tty, environment) in enumerate(processes):
+        parent = pid + 1 if index + 1 < len(processes) else 1
+        _process(proc, pid, parent, command, tty, environment)
+        pid += 1
+    return 100
+
+
+LOCAL = [
+    ("bash", 0, [b"PATH=/bin"]),
+    ("switch-to-confi", 0, [b"PATH=/bin"]),
+    ("sudo", 34816, [b"USER=admin"]),
+    ("nh", 34816, [b"USER=admin"]),
+    ("zsh", 34816, [b"USER=admin"]),
+    ("konsole", 0, [b"DISPLAY=:0"]),
+]
+
+
+def test_local_terminal_without_ssh_is_recognised(tmp_path, monkeypatch):
+    pid = _chain(tmp_path, monkeypatch, *LOCAL)
+    assert g.local_operator(pid) == (
+        "bash <- switch-to-confi <- sudo <- nh <- zsh <- konsole"
+    )
+
+
+@pytest.mark.parametrize(
+    "position,replacement",
+    [
+        (5, ("sshd-session", 0, [])),
+        (4, ("zsh", 34816, [b"SSH_CONNECTION=10.0.0.2 51000 10.0.0.1 22"])),
+        (2, ("sudo", 34816, [b"SSH_TTY=/dev/pts/3"])),
+        (5, ("tmux: server", 0, [b"USER=admin"])),
+    ],
+)
+def test_ssh_traces_or_multiplexers_keep_the_guard(
+    tmp_path, monkeypatch, position, replacement
+):
+    processes = list(LOCAL)
+    processes[position] = replacement
+    pid = _chain(tmp_path, monkeypatch, *processes)
+    assert g.local_operator(pid) is None
+
+
+def test_service_without_terminal_keeps_the_guard(tmp_path, monkeypatch):
+    pid = _chain(
+        tmp_path,
+        monkeypatch,
+        ("bash", 0, []),
+        ("switch-to-confi", 0, []),
+        ("python3", 0, []),
+    )
+    assert g.local_operator(pid) is None
+
+
+def test_unreadable_process_data_keeps_the_guard(tmp_path, monkeypatch):
+    monkeypatch.setattr(g, "PROC", tmp_path / "missing")
+    assert g.local_operator(4242) is None
+
+
+def test_local_operator_passes_a_live_switch(tmp_path, monkeypatch):
+    base = {"sshd.service": "a"}
+    current = _generation(tmp_path / "current", base)
+    incoming = _generation(tmp_path / "new", {"sshd.service": "b"})
+    monkeypatch.setattr(g, "OVERRIDE", tmp_path / "absent")
+    monkeypatch.delenv(g.MARKER, raising=False)
+    monkeypatch.setattr(g, "local_operator", lambda pid=None: "zsh <- konsole")
+    g.check(incoming, "test", current)

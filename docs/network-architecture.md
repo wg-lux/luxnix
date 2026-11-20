@@ -69,6 +69,26 @@ OpenVPN starts after NetworkManager when enabled; this ordering does not mean
 the VPN peer is reachable. The boot module does not create a hard-coded VPN
 unit or override a client's `autoStart = false` policy.
 
+### Reconnecting after a lost uplink
+
+Remote hosts must come back without help after a Wi-Fi or cable outage:
+
+- NetworkManager retries every profile forever
+  (`[main] autoconnect-retries-default=0` from `hardware.networking`). The
+  upstream default tries four times and then blocks autoconnect for five
+  minutes. A profile with an explicit `connection.autoconnect-retries` keeps
+  its own value.
+- The AGLNet client uses its own `keepalive` (`roles.aglnet.client.keepalive`,
+  default `10 60`): it pings every 10 seconds and reconnects after 60 seconds
+  without traffic. `pull-filter ignore "ping"` drops the server's pushed
+  `10 1200`, which would leave a client on a dropped uplink offline for 20
+  minutes. OpenVPN itself runs with `Restart=always` and infinite
+  `resolv-retry`.
+- A NetworkManager dispatcher hook runs
+  `systemctl try-restart openvpn-<networkName>` whenever a non-tunnel interface
+  comes `up`, so the tunnel reconnects at once on the restored uplink instead
+  of waiting for the keepalive timeout.
+
 Each live switch briefly interrupts networking and VPN access. Use console
 access or an independently supervised activation when switching over SSH/VPN.
 After a switch or reboot, verify `systemctl status NetworkManager` and

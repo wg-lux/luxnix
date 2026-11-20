@@ -26,7 +26,7 @@ def test_vpn_routes_dns_and_client_filters_follow_shared_inputs() -> None:
               options = builtins.listToAttrs (map (name: {
                 inherit name;
                 value = lib.mkOption { type = lib.types.attrs; };
-              }) [ "networking" "services" "environment" "systemd" ]);
+              }) [ "networking" "services" "environment" "systemd" "system" ]);
               config = {
                 networking.hostName = "client";
                 roles.aglnet.${role}.enable = true;

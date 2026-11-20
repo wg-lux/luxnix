@@ -826,7 +826,7 @@ native_commands:
     prerequisites:
       - Explicit checkout and host; reviewed revision and locked inputs; successful build and connectivity checks.
       - Retain SSH session and verify fresh access after activation; console recovery for access-affecting changes.
-      - Remote hosts use safe-switch instead. The connectivity guard refuses this command when it would restart SSH, network, VPN or firewall units, unless an operator at the console ran sudo luxnix-allow-connectivity-switch.
+      - Remote hosts use safe-switch instead. The connectivity guard refuses this command when it would restart SSH, network, VPN or firewall units, unless it was started from a terminal on the host itself without SSH or tmux/screen (nh os switch; nixos-rebuild uses systemd-run and stays guarded) or an operator at the console ran sudo luxnix-allow-connectivity-switch.
     effects:
       - Updates the persistent system profile and boot default and activates services.
       - The nho alias uses LUXNIX_FLAKE and LUXNIX_HOST; no intermediate test activation.

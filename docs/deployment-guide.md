@@ -76,7 +76,15 @@ units, and units the activation script restarts on every switch.
 
 The refusal names the units and the safe route. It admits only:
 
-- switches run by `luxnix-safe-activate` (the worker and its rollback), and
+- switches run by `luxnix-safe-activate` (the worker and its rollback),
+- switches started from a terminal on the machine itself, for example
+  `nh os switch` in Konsole or the VS Code terminal on gc-02. The guard walks
+  every process from itself to PID 1 and admits the run only if one has a
+  terminal, none is `sshd`, `tmux`, `screen`, `zellij`, `dtach`, `abduco` or
+  `mosh-server`, and none carries `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`.
+  Unreadable process data counts as remote. `nixos-rebuild` activates through
+  `systemd-run`, which breaks that chain, so it stays guarded; services and
+  timers have no terminal and stay guarded, and
 - one live switch within 15 minutes after an operator **at the console or with
   other out-of-band access** ran `sudo luxnix-allow-connectivity-switch` and
   typed the host name. The approval is bound to this boot and single use.

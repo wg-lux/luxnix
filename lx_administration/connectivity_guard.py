@@ -9,6 +9,12 @@ proceed only when one of the following holds:
 * it runs inside ``luxnix-safe-activate`` (detached worker with a rollback
   watchdog that needs a fresh authenticated SSH acknowledgement), which the
   controller command ``devenv shell safe-switch <host>`` drives; or
+* a person at this machine started it: every process from the guard up to
+  PID 1 lacks SSH (no sshd ancestor, no SSH_CONNECTION/SSH_CLIENT/SSH_TTY),
+  none is a detachable multiplexer (tmux, screen, ...) that may be attached
+  over SSH, and one has a controlling terminal. ``nh os switch`` and ``sudo``
+  keep that chain; ``nixos-rebuild`` (systemd-run), services and timers do
+  not, so they stay guarded; or
 * an operator with console or other out-of-band access ran
   ``sudo luxnix-allow-connectivity-switch`` on this boot within the last
   minutes. The approval is single use.
@@ -34,6 +40,7 @@ CURRENT = Path("/run/current-system")
 ACTIVATION_STATE = Path("/var/lib/luxnix-activation")
 OVERRIDE = Path("/run/luxnix-connectivity-override.json")
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+PROC = Path("/proc")
 OVERRIDE_MINUTES = 15
 MARKER = "LUXNIX_SAFE_ACTIVATION"
 LIVE_ACTIONS = {"switch", "test"}
@@ -57,6 +64,11 @@ CONNECTIVITY_UNITS = re.compile(
     r"|tailscaled\.service)"
 )
 UNIT_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]*\.(service|socket)")
+# Processes that mean the operator may be remote, directly or via re-attach.
+REMOTE_PROCESSES = re.compile(
+    r"sshd.*|mosh-server|tmux.*|screen|SCREEN|zellij|dtach|abduco"
+)
+SSH_VARIABLES = (b"SSH_CONNECTION=", b"SSH_CLIENT=", b"SSH_TTY=")
 
 
 class GuardError(RuntimeError):
@@ -219,13 +231,49 @@ def refusal(action: str, impact: dict[str, list[str]]) -> str:
         "Apply at the next reboot instead (no live restart):",
         "    sudo nixos-rebuild boot --flake '<checkout>#<host>'",
         "",
-        "Only with console or other out-of-band access to THIS machine:",
+        "At THIS machine's own terminal (no SSH, outside tmux/screen),",
+        "`nh os switch` passes. Otherwise, only with console access:",
         "    sudo luxnix-allow-connectivity-switch   # then repeat the rebuild",
         "",
         "Guide: docs/deployment-guide.md#safe-remote-activation",
         "=" * 72,
     ]
     return "\n".join(lines)
+
+
+def invoking_chain(pid: int | None = None) -> list[tuple[str, int, list[bytes]]]:
+    """Return (command, tty, environment) for each ancestor up to PID 1."""
+    pid = os.getppid() if pid is None else pid
+    chain, seen = [], set()
+    while pid > 1 and pid not in seen:
+        seen.add(pid)
+        base = PROC / str(pid)
+        fields = (base / "stat").read_text().rsplit(")", 1)[1].split()
+        command = (base / "comm").read_text().strip()
+        environment = (base / "environ").read_bytes().split(b"\0")
+        chain.append((command, int(fields[4]), environment))
+        pid = int(fields[1])
+    return chain
+
+
+def local_operator(pid: int | None = None) -> str | None:
+    """Describe the local terminal that started this run, or None if unsure.
+
+    Unreadable process data, a missing terminal, any SSH trace or a detachable
+    multiplexer all count as possibly remote, so the guard stays in force.
+    """
+    try:
+        chain = invoking_chain(pid)
+    except (OSError, ValueError, IndexError):
+        return None
+    if not chain or not any(tty for _, tty, _ in chain):
+        return None
+    for command, _, environment in chain:
+        if REMOTE_PROCESSES.fullmatch(command):
+            return None
+        if any(entry.startswith(SSH_VARIABLES) for entry in environment):
+            return None
+    return " <- ".join(command for command, _, _ in chain)
 
 
 def check(incoming: Path, action: str, current: Path = CURRENT) -> None:
@@ -241,6 +289,14 @@ def check(incoming: Path, action: str, current: Path = CURRENT) -> None:
             "Connectivity guard: restarts of "
             + ", ".join(units)
             + f" run under luxnix-safe-activate {identifier} (rollback watchdog armed)."
+        )
+        return
+    operator = local_operator()
+    if operator:
+        print(
+            "Connectivity guard: started from a local terminal without SSH "
+            f"({operator}); allowing restarts of " + ", ".join(units),
+            file=sys.stderr,
         )
         return
     if consume_override():

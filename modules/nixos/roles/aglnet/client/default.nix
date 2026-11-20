@@ -22,7 +22,9 @@ let
   defaultDev = "tun";
 
   # defaultSubnetSuffix = "32";
-  defaultKeepalive = "10 1200";
+  # Ping every 10 s; reconnect after 60 s without traffic. The server pushes
+  # "10 1200", which leaves a client on a dropped uplink offline for 20 minutes.
+  defaultKeepalive = "10 60";
   defaultCipher = "AES-256-GCM";
   defaultVerbosity = "3";
   defaultNoBind = true;
@@ -137,7 +139,7 @@ in
     keepalive = mkOption {
       type = types.str;
       default = defaultKeepalive;
-      description = "Keepalive for the VPN";
+      description = "Client keepalive (ping interval, restart timeout in seconds); overrides the server's pushed values.";
     };
 
     cipher = mkOption {
@@ -217,6 +219,21 @@ in
     systemd.services."openvpn-${cfg.networkName}".after =
       optional config.networking.networkmanager.enable "NetworkManager.service";
 
+    # Reconnect at once when an uplink comes back instead of waiting for the
+    # keepalive timeout on a socket bound to the vanished network.
+    networking.networkmanager.dispatcherScripts =
+      mkIf (config.networking.networkmanager.enable && cfg.autoStart)
+        [
+          {
+            type = "basic";
+            source = pkgs.writeShellScript "aglnet-reconnect-on-uplink" ''
+              case "$1" in tun* | tap* | lo | "") exit 0 ;; esac
+              [ "$2" = up ] || exit 0
+              exec ${pkgs.systemd}/bin/systemctl try-restart --no-block ${escapeShellArg "openvpn-${cfg.networkName}.service"}
+            '';
+          }
+        ];
+
     # Queue through NixOS so unchanged generations also restart the client.
     system.activationScripts.restartOpenVpn = mkIf (cfg.restartOnSwitch && cfg.autoStart) {
       supportsDryActivation = true;
@@ -250,6 +267,10 @@ in
           # Route only VPN subnet through tunnel
           route-nopull
           route ${cfg.subnet} ${cfg.subnetIntern}
+
+          # Keep the client's own reconnect timing; ignore pushed ping/ping-restart.
+          keepalive ${cfg.keepalive}
+          pull-filter ignore "ping"
 
           # Allow server to push specific routes and DNS settings
           pull-filter accept "route ${cfg.subnet}"

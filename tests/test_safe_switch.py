@@ -28,6 +28,7 @@ def host(monkeypatch, tmp_path):
         "kernel_changed": False,
     }
     current = {"system": "/nix/store/old"}
+    trust = {"value": True}
 
     def run(*args, **kwargs):
         calls.append(tuple(str(a) for a in args))
@@ -36,6 +37,8 @@ def host(monkeypatch, tmp_path):
             return "abc1234\n" if "rev-parse" in command else ""
         if args[0] == "nix" and args[1] == "build":
             return TOPLEVEL + "\n"
+        if args[:3] == ("nix", "store", "info"):
+            return json.dumps({"trusted": trust["value"]})
         if args[0] == "nix":
             return ""
         if "impact" in command:
@@ -60,7 +63,9 @@ def host(monkeypatch, tmp_path):
     monkeypatch.setattr(s.subprocess, "run", subprocess_run)
     monkeypatch.setattr(s.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(s, "confirm", lambda host, prompt: None)
-    return SimpleNamespace(calls=calls, interactive=interactive, impact=impact)
+    return SimpleNamespace(
+        calls=calls, interactive=interactive, impact=impact, trust=trust
+    )
 
 
 def test_switch_runs_detached_and_acknowledges_through_a_fresh_login(host, capsys):
@@ -75,6 +80,7 @@ def test_switch_runs_detached_and_acknowledges_through_a_fresh_login(host, capsy
     assert "openvpn-aglnet.service" in output
     assert "restarted on every switch" in output
     copy = next(call for call in host.calls if call[:2] == ("nix", "copy"))
+    assert copy[2] == "--no-check-sigs"
     assert copy[-2:] == ("ssh-ng://admin@10.0.0.1", TOPLEVEL)
 
 
@@ -174,3 +180,11 @@ def test_receipt_or_strict_mode_drop_the_data_rollback_policy(host):
 def test_strict_mode_omits_the_policy_flag(host):
     s.safe_switch("node-a", Path("/srv/luxnix"), accept_data_rollback=False)
     assert "--accept-data-rollback" not in host.interactive[0][-1]
+
+
+def test_untrusted_host_daemon_is_refused_before_copying(host):
+    host.trust["value"] = False
+    with pytest.raises(s.SafeSwitchError, match="trusted-users"):
+        s.safe_switch("node-a", Path("/srv/luxnix"))
+    assert not any(call[:2] == ("nix", "copy") for call in host.calls)
+    assert host.interactive == []
