@@ -11,6 +11,9 @@ boundaries:
 - Percentages are not release approval
 - Do not mark readiness complete without verified criteria and an assessor
 entrypoints:
+- name: cloud-workload-mobility
+  file: lx_annotate_cloud_workload_mobility.yaml
+  purpose: Track remote annotation delivery, partner isolation, and multi-node staging acceptance separately from production approval.
 - name: tracker
   file: tracker.py
   purpose: Inspect tracker ownership and interfaces.

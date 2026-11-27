@@ -8,12 +8,9 @@ with ctx;
       (mkLxAnnotateAppService {
         description = "Bootstrap an authorized LX-Annotate center administrator";
         after = [
-          "lx-annotate-load-base-data.service"
           "lx-annotate-master-key-check.service"
         ];
-        wants = [ "lx-annotate-load-base-data.service" ];
         requires = [
-          "lx-annotate-load-base-data.service"
           "lx-annotate-master-key-check.service"
         ];
         before = [ "lx-annotate.service" ];

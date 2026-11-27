@@ -3,6 +3,9 @@
 Use this guide to prepare and install a LuxNix host. You can also inspect an
 existing configuration locally before deciding whether to deploy it.
 
+From the repository root, run `devenv shell luxnix setup` for the machine setup
+workflows and the commands available on an installed boot-LUKS host.
+
 Before installation, complete the [Machine Setup Secrets Checklist](machine-secrets-checklist.md)
 to identify credentials to deliver and secrets provisioned by the selected roles.
 

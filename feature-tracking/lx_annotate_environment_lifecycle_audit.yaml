@@ -20,6 +20,70 @@ source_documents:
   disposition: reference
   note: Repository-level contribution and package ownership policy.
 definition_of_done:
+- id: lx_annotate_runtime_release_authority
+  category: functionality
+  title: Derive the runtime version from the selected application artifact
+  acceptance:
+  - Selecting a wheel through runtime.wheelPath changes the version used by the wheel preparer, web service,
+    master-key check, and workers in the generated configuration.
+  - Evaluation rejects manual packageVersion settings and version overrides through extraEnvironment.
+  - The repo runtime derives its reported version from runtime.package.
+  required: true
+  verification:
+    kind: command
+    command:
+    - .devenv/state/venv/bin/pytest
+    - -q
+    - tests/lx-annotate/test_lx_annotate_nix_eval_contract.py
+    - tests/lx-annotate/test_lx_annotate_wheel_runtime_install.py
+    - -k
+    - wheel_pin_version or candidate_wheel or repo_mode_derives_version or unversioned_wheel or version_in_extra_environment
+      or release_version_cannot
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: Seven release authority cases passed, including a wheel-only override, repo-mode version
+        derivation, invalid wheel names, and rejected settings and environment overrides.
+    - kind: command
+      reference: 'Broader LuxNix run: 134 passed and eight failed. All eight reproduced against the pre-change
+        Git index snapshot because the shared live-host evaluation helper cannot serialize the Vault fetchSecretScript
+        function to JSON.'
+    note: Verification covers evaluated LuxNix configurations and wheel startup tests. No live activation
+      was performed.
+    assessed_by: codex-luxnix-startup-7e41
+    assessed_at: '2026-11-27T12:03:29.387660Z'
+- id: lx_annotate_switch_unit_shadowing
+  category: operations
+  title: Reject switches that would leave an older LX-Annotate unit in effect
+  acceptance:
+  - A live switch stops before changing units when a complete control-directory service file shadows a
+    service generated for the incoming LX-Annotate deployment.
+  - Diagnostics identify each conflicting path. Resource-control drop-ins remain supported.
+  - Boot staging checks persistent overrides because runtime overrides disappear on reboot.
+  required: true
+  verification:
+    kind: command
+    command:
+    - .devenv/state/venv/bin/pytest
+    - -q
+    - tests/lx-annotate/test_lx_annotate_switch_lifecycle.py
+    timeout_seconds: 300
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: test
+      reference: tests/lx-annotate/test_lx_annotate_switch_lifecycle.py covers runtime and persistent
+        overrides, dangling symlinks, boot staging, and resource-control drop-ins.
+    - kind: command
+      reference: 'LX-Annotate switch lifecycle, wheel downgrade guard, and documentation contract suites:
+        78 passed. gc-02 system derivation evaluation, Pyright, Ruff, nixfmt, and structure validation
+        passed.'
+    note: The pre-switch check identified all 15 complete runtime control-directory overrides on gc-02
+      and exited 1 in a read-only invocation. Live cleanup, activation, and service recovery remain unverified.
+    assessed_by: codex-luxnix-startup-7e41
+    assessed_at: '2026-11-27T11:51:19.784967Z'
 - id: gc10_local_backup_exports
   category: operations
   title: gc-10 exports use the explicitly authorized local Backup disk

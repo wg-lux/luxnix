@@ -109,4 +109,4 @@ Generated `conf/ansible.cfg` supplies inventory and registered PSK identities to
 the supported wrappers. Keep its paths consistent with the selected vault.
 Never inject plaintext admin mappings into ad-hoc Ansible extra variables.
 
-See [OpenBao volume-release backend](openbao.md) for the isolated backend selected for the revised fleet encryption requirements. Existing Vault replacement is a separate migration.
+The hub secrets server product (HashiCorp Vault or OpenBao) is a configuration option; see [Secrets Server Backend](openbao.md).

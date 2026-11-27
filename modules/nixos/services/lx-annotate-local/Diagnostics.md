@@ -110,7 +110,6 @@ Manually rerun one-shot checks:
 sudo systemctl restart lx-annotate-runtime-env.service
 sudo systemctl restart lx-annotate-wheel-runtime.service
 sudo systemctl restart lx-annotate-migrate.service
-sudo systemctl restart lx-annotate-load-base-data.service
 sudo systemctl restart lx-annotate-master-key-check.service
 sudo systemctl restart lx-annotate-terminology-bootstrap.service
 sudo systemctl start lx-annotate-acceptance.service
@@ -138,17 +137,15 @@ secrets, `lx-annotate-runtime-env`, the wheel runtime, `lx-dtypes-kb-bootstrap`
 `lx-annotate-master-key-check`. A failure there keeps the application down on
 purpose: it would otherwise run on an unmigrated schema or an unverified key.
 
-`lx-annotate-load-base-data.service` is ordered before those units and pulled
-in with them, but it is not a start gate. If the load fails, for example on a
-malformed terminology value, the unit stays `failed` and visible while the web
-service and workers start on the reference data already in the database.
-Intake and maintenance jobs (file watcher, SAP import, preflight, storage
-migration, hub node provisioning) still require a successful load. After
-correcting the data, rerun it:
+The file mover, watcher, SAP importer and other runtime services use the
+reference rows already present in the database. Catalogue reconciliation is
+an explicit maintenance job after migrations. Its failures stay visible on
+its unit. To reconcile a fresh installation or a reviewed catalogue upgrade,
+run the unit explicitly:
 
 ```bash
-sudo systemctl restart lx-annotate-load-base-data.service
-sudo journalctl --namespace=lx-annotate -b --no-pager | grep -A4 CommandError
+sudo systemctl start lx-annotate-load-base-data.service
+sudo journalctl --namespace=lx-annotate -b -u lx-annotate-load-base-data.service --no-pager
 ```
 
 ### Start retry after a failed boot dependency
@@ -178,9 +175,30 @@ sudo systemctl start lx-annotate-start-retry.timer
 
 ### Switch lifecycle
 
+A complete unit file in `/run/systemd/system.control` or
+`/etc/systemd/system.control` takes precedence over the generated NixOS unit.
+This can leave the web service, workers, or master-key check pointing at an
+older wheel after the runtime has upgraded. The downgrade guard then stops
+startup. LuxNix checks for these files before switching and reports each
+conflicting path. When staging a boot, the check covers persistent overrides.
+
+Compare the loaded and generated unit paths without printing their environment:
+
+```bash
+systemctl show lx-annotate.service lx-annotate-master-key-check.service \
+  -p Id -p FragmentPath -p DropInPaths
+readlink -f /etc/systemd/system/lx-annotate{,-master-key-check}.service
+```
+
+An authorized operator should archive the reported complete unit overrides
+outside systemd's search paths, keeping any intended settings in LuxNix.
+After `sudo systemctl daemon-reload`, check that the generated fragments are
+loaded, then rerun the reviewed switch or follow the startup sequence above.
+Keep resource-control drop-ins used by the service throttles.
+
 The startup-preparation units `lx-annotate-runtime-env`,
 `lx-annotate-wheel-runtime`, `lx-annotate-migrate`,
-`lx-annotate-load-base-data`, `lx-annotate-master-key-check`,
+`lx-annotate-master-key-check`,
 `lx-dtypes-kb-bootstrap`, `lx-annotate-hub-node-provisioning` and
 `lx-annotate-hub-envelope-key-preflight` use `stopIfChanged = false`. A NixOS
 switch restarts them after `daemon-reload` instead of stopping them before
@@ -475,7 +493,6 @@ sudo systemctl status \
   postgres-endoreg-setup.service \
   lx-annotate-runtime-env.service \
   lx-annotate-migrate.service \
-  lx-annotate-load-base-data.service \
   lx-annotate-master-key-check.service \
   lx-annotate.service
 sudo journalctl --namespace=lx-annotate -b -p warning..alert --no-pager
@@ -510,7 +527,6 @@ ordered gates instead of invoking Django from an unrelated checkout shell:
 ```bash
 sudo systemctl restart lx-annotate-runtime-env.service
 sudo systemctl restart lx-annotate-migrate.service
-sudo systemctl restart lx-annotate-load-base-data.service
 sudo systemctl restart lx-annotate-master-key-check.service
 sudo systemctl restart lx-annotate.service
 sudo systemctl start lx-annotate-acceptance.service
@@ -764,7 +780,6 @@ Restart order for ordinary application recovery:
 ```bash
 sudo systemctl restart lx-annotate-runtime-env.service
 sudo systemctl restart lx-annotate-migrate.service
-sudo systemctl restart lx-annotate-load-base-data.service
 sudo systemctl restart lx-annotate-master-key-check.service
 sudo systemctl restart lx-annotate.service
 sudo systemctl restart lx-annotate-celery-worker.service lx-annotate-celery-pipeline-worker.service lx-annotate-celery-ffmpeg-worker.service

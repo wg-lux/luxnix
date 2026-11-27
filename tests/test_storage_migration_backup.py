@@ -108,6 +108,8 @@ def snapshot_host(tmp_path, monkeypatch):
     failures = {}
 
     def mount(path, optional=False):
+        if path in snapshot.INNER and not failures.get("shared_filesystem"):
+            return {"source": "/dev/mapper/container", "fstype": "ext4", "uuid": path, "fsroot": "/"}
         return {
             "source": "/dev/mapper/root",
             "fstype": "btrfs",
@@ -182,6 +184,14 @@ def snapshot_host(tmp_path, monkeypatch):
             (snapshot.BASE / name / "plan.json").read_text()
         ),
     )
+
+
+def test_shared_inner_filesystem_rejected_before_stopping_writers(snapshot_host):
+    snapshot_host.failures["shared_filesystem"] = True
+    with pytest.raises(ValueError, match="would freeze a source filesystem"):
+        snapshot.snapshot("gc-09", "reviewed-01")
+    assert not snapshot_host.plan().exists()
+    assert not any(args[0] in {"systemctl", "fsfreeze"} for args in snapshot_host.calls)
 
 
 def test_snapshot_failure_unfreezes_and_restores_only_previous_writers(snapshot_host):

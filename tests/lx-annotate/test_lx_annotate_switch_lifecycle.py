@@ -7,6 +7,12 @@ it then failed the new release check and failed every start job the switch had
 merged into it, leaving the web service down after the switch.
 """
 
+from pathlib import Path
+import shlex
+import subprocess
+
+import pytest
+
 from nix_eval_helpers import eval_json
 
 
@@ -19,7 +25,6 @@ EXPECTED_PREPARATION_UNITS = {
     "lx-annotate-runtime-env.service",
     "lx-annotate-wheel-runtime.service",
     "lx-annotate-migrate.service",
-    "lx-annotate-load-base-data.service",
     "lx-annotate-master-key-check.service",
     "lx-dtypes-kb-bootstrap.service",
     "lx-annotate-hub-node-provisioning.service",
@@ -102,3 +107,62 @@ def test_application_units_restart_with_wheel_preparation() -> None:
     for name in application:
         closure = _required_closure(units, [name])
         assert "lx-annotate-wheel-runtime.service" in closure, name
+
+
+@pytest.mark.parametrize(
+    ("action", "override_dirs", "blocked_dirs"),
+    [
+        ("switch", (), ()),
+        ("switch", ("etc", "run"), ("etc", "run")),
+        ("test", ("run",), ("run",)),
+        ("boot", ("run",), ()),
+        ("boot", ("etc",), ("etc",)),
+    ],
+)
+def test_switch_rejects_complete_unit_overrides(
+    tmp_path: Path,
+    action: str,
+    override_dirs: tuple[str, ...],
+    blocked_dirs: tuple[str, ...],
+) -> None:
+    script: str = eval_json(
+        """
+        (builtins.getFlake "__LUXNIX_FLAKE_URI__").nixosConfigurations.gc-02
+          .config.system.preSwitchChecks.lxAnnotateUnitOverrides
+        """
+    )
+    incoming = tmp_path / "incoming"
+    generated_units = incoming / "etc/systemd/system"
+    generated_units.mkdir(parents=True)
+    service = "lx-annotate-master-key-check.service"
+    (generated_units / service).touch()
+
+    for prefix in ("etc", "run"):
+        control_dir = tmp_path / prefix / "systemd/system.control"
+        control_dir.mkdir(parents=True)
+        script = script.replace(
+            f"/{prefix}/systemd/system.control", shlex.quote(str(control_dir))
+        )
+        if prefix in override_dirs:
+            if prefix == "etc":
+                (control_dir / service).symlink_to("/nonexistent")
+            else:
+                (control_dir / service).touch()
+        drop_in_dir = control_dir / f"{service}.d"
+        drop_in_dir.mkdir()
+        (drop_in_dir / "50-CPUQuota.conf").touch()
+        (control_dir / "lx-annotate-unused.service").touch()
+
+    result = subprocess.run(
+        ["bash", "-ec", script, "lxAnnotateUnitOverrides", str(incoming), action],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == int(bool(blocked_dirs)), result.stderr
+    reported_paths = [line.split()[3] for line in result.stderr.splitlines()]
+    expected_paths = [
+        str(tmp_path / prefix / "systemd/system.control" / service)
+        for prefix in blocked_dirs
+    ]
+    assert reported_paths == expected_paths

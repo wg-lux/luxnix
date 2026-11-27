@@ -14,6 +14,13 @@ let
   ];
   permissions = name: "luxnix-storage-permissions-${name}";
   mountUnit = path: "${utils.escapeSystemdPath path}.mount";
+  # Owner stays root; only an explicit non-root rootGroup gains read/traverse.
+  restrictRoot = v: ''
+    ${pkgs.coreutils}/bin/chown root:${lib.escapeShellArg v.rootGroup} ${lib.escapeShellArg v.mountPoint}
+    ${pkgs.coreutils}/bin/chmod ${
+      if v.rootGroup == "root" then "0700" else "0750"
+    } ${lib.escapeShellArg v.mountPoint}
+  '';
 in
 {
   config = lib.mkIf (storage.enable && containerLayout) {
@@ -24,8 +31,7 @@ in
       text = lib.concatMapStringsSep "\n" (v: ''
         test ! -L ${lib.escapeShellArg v.mountPoint} || exit 1
         ${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArg v.mountPoint}
-        ${pkgs.coreutils}/bin/chown root:root ${lib.escapeShellArg v.mountPoint}
-        ${pkgs.coreutils}/bin/chmod 0700 ${lib.escapeShellArg v.mountPoint}
+        ${restrictRoot v}
       '') (builtins.attrValues storage.volumes);
     };
     fileSystems = lib.mkMerge [
@@ -63,8 +69,7 @@ in
           };
           script = ''
             ${pkgs.util-linux}/bin/mountpoint -q ${lib.escapeShellArg volume.mountPoint}
-            ${pkgs.coreutils}/bin/chown root:root ${lib.escapeShellArg volume.mountPoint}
-            ${pkgs.coreutils}/bin/chmod 0700 ${lib.escapeShellArg volume.mountPoint}
+            ${restrictRoot volume}
             ${lib.optionalString (volume.container != null) ''
               test ! -L ${lib.escapeShellArg volume.container}
               ${pkgs.coreutils}/bin/chown root:root ${lib.escapeShellArg volume.container}

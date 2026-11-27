@@ -9,7 +9,6 @@ with ctx;
     wants = [
       "nginx.service"
       "lx-annotate-runtime-env.service"
-      "lx-annotate-load-base-data.service"
     ]
     ++ dataRecoveryServiceUnits
     ++ localRedisServiceUnits
@@ -27,7 +26,6 @@ with ctx;
     ++ managedSecretsSetupUnits;
     after = [
       "lx-annotate-runtime-env.service"
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
       "endoreg-django-setup.service"
       "systemd-tmpfiles-setup.service"

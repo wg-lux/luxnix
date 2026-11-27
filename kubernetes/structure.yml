@@ -10,6 +10,9 @@ boundaries:
   - Do not apply resources as part of validation
   - Do not store production secret values in manifests
 entrypoints:
+  - name: browser-media-proxy
+    file: lx-annotate/media-proxy.yml
+    purpose: Serve per-pod release assets and application-authorized video ranges without exposing media directories.
   - name: kustomization
     file: lx-annotate/kustomization.yaml
     purpose: Inspect kustomization ownership and interfaces.
@@ -22,6 +25,8 @@ dependencies:
     - LX-Annotate
 submodules: []
 contracts:
+  - name: cloud-workload-mobility
+    doc: ../docs/lx-annotate-cluster-readiness.md
   - name: deployment-interfaces
     doc: ../docs/deploying-services-lx-annotate-style.md
 tests:

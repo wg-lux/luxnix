@@ -9,16 +9,13 @@ with ctx;
         description = "Dispatch local encrypted HLS materialization for LX-Annotate videos";
         wantedBy = [ ];
         after = [
-          "lx-annotate-load-base-data.service"
           "lx-annotate-master-key-check.service"
           ffmpegStreamThrottleWorkerUnit
         ];
         wants = [
-          "lx-annotate-load-base-data.service"
           ffmpegStreamThrottleWorkerUnit
         ];
         requires = [
-          "lx-annotate-load-base-data.service"
           "lx-annotate-master-key-check.service"
         ];
         serviceConfig = {

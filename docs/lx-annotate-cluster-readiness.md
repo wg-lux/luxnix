@@ -1,7 +1,6 @@
 # lx-annotate Cluster Readiness Review
 
-Reviewed: 2026-05-06. Updated: 2026-11-16 (accepted activation, hub transfer
-invariant, naming conditions).
+Reviewed: 2026-05-06. Updated: 2026-11-20 (Kubernetes browser media delivery).
 
 ## Verdict
 
@@ -87,9 +86,10 @@ without rerunning migrations and base-data loading for the new image.
 
 ## Review Findings
 
-- Kubernetes readiness is currently a TCP socket check. It verifies that the web
-  port accepts connections, but it does not prove database, Redis, or shared
-  storage availability.
+- Kubernetes application readiness is currently a loopback TCP check executed
+  inside the web container. The media-proxy container additionally requires the
+  collected Vite manifest over HTTP. Neither proves database, Redis, shared
+  storage availability, or successful annotation.
 - The Kubernetes package references external Postgres and Redis endpoints but
   does not provide those services. That is acceptable for a cluster package, but
   the target environment must supply them before rollout.
@@ -202,3 +202,75 @@ Call this cluster-ready only after these checks pass:
    races.
 7. Kubernetes rollout and rollback are tested with changed image tags and
    changed `LX_ANNOTATE_RELEASE_ID` values.
+
+## Remote annotation and workload movement
+
+The target is approximately 20 users annotating through LX-Annotate from remote
+connections, with web and selected worker workloads movable between servers.
+Keep the existing hub as the data owner during staged migration. Nextcloud is
+not required for this workflow. The authoritative acceptance record is
+`feature-tracking/lx_annotate_cloud_workload_mobility.yaml` in the repository root.
+
+### Browser delivery implementation
+
+The web pod runs Daphne on loopback and a digest-pinned Nginx sidecar on port
+8080. The existing Service's named `http` port now selects Nginx. Before Daphne
+starts, `python -m django prepare_web_assets` populates a pod-local static volume
+from the same installed application release and validates its Vite manifest.
+The command lives in the LX-Annotate repository; ordinary `collectstatic` alone
+does not establish that the packaged Vite bundle is available.
+
+Nginx mounts static and protected data read-only and receives no database
+credentials or master key. Django remains responsible for authorization and
+encrypted-media handling. The internal `/protected_media/` alias implements
+the application's `X-Accel-Redirect` contract, supports range requests for
+seeking, rejects symlinks, and forbids direct browser access. `/media/` is denied.
+Authenticated HLS requests continue through the application; this proxy does
+not decrypt `LXENC01` files or authorize access on its own. Machine hub-transfer
+routes are denied here: the existing dedicated mTLS receiver remains separate.
+Only a trusted HTTPS ingress may supply forwarded-protocol headers; validate
+ingress isolation and encrypted inter-node transport before deployment.
+
+The static volume is intentionally per pod; the data PVC must still be shared
+and encrypted. Provision storage permissions so UID/GID 101 can read only the
+artifacts authorized for Nginx delivery. Do not make protected storage globally
+readable to satisfy the sidecar. Validate this on the selected storage backend.
+
+**Release prerequisite:** the historical application image `0.5.1` is still a
+scaffolding reference, not a release containing `prepare_web_assets`. Build and
+verify an application image containing the command and packaged frontend, then
+select its immutable digest consistently for web, workers and bootstrap and
+use a fresh release ID. No application image was published by this change.
+Missing commands/assets must stop startup; do not bypass asset verification.
+
+### Local verification
+
+From the LuxNix root, these tests use synthetic bytes, a loopback application
+stub and rootless Podman. They do not use clinical data, contact hosts or apply
+Kubernetes resources. The explicit pull downloads only the pinned test image:
+
+```bash
+podman pull docker.io/library/nginx@sha256:4d1d4ce08432dc7dfe4af762cb224ce6b5273ae878f41e020ea2425d02ea91a4
+LX_RUN_CONTAINER_TESTS=1 python -m pytest -q tests/lx-annotate/test_lx_annotate_kubernetes_contract.py tests/lx-annotate/test_kubernetes_media_proxy.py
+```
+
+The proxy test verifies denied requests, authorized internal delivery, byte
+ranges, manifest serving and symlink escape rejection. It does not test real
+Django authorization, decryption, browser playback or storage permissions.
+
+### Staging acceptance before production
+
+Use an explicitly selected isolated staging cluster, synthetic media, separate
+database/broker/credentials, and a verified application artifact. First prove
+login, video opening, seeking and annotation save/reload. Then move a web pod
+and one selected worker queue between two nodes, including interruption during
+a task; verify saved annotations, recovery and no duplicate publication.
+Keep the production database and storage outside this experiment.
+
+Record client network conditions and concurrent sessions alongside p50/p95
+time to first frame, seek completion, annotation-save response, playback stalls,
+queue delay and server/storage saturation. Twenty registered users is not a
+concurrency measurement. Agree acceptance thresholds from representative
+hospital and partner connections before calling remote annotation fast.
+Repeat after node movement and perform a separate backup restore rehearsal.
+Until these results exist, this is a delivery foundation, not an accepted cloud.

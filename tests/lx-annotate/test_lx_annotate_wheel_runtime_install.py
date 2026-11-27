@@ -775,7 +775,7 @@ def test_installer_repairs_collected_python_only_in_preparation_unit(tmp_path: P
 
 
 @pytest.mark.parametrize("version", ["1.5.7", "1.5.4"])
-def test_release_version_must_match_selected_wheel(version: str):
+def test_release_version_cannot_be_set_independently(version: str) -> None:
     from nix_eval_helpers import eval_result
 
     result = eval_result('''
@@ -791,12 +791,9 @@ def test_release_version_must_match_selected_wheel(version: str):
         }).config;
       in c.services.luxnix.lxAnnotateLocal.runtime.packageVersion
     ''' % version)
-    if version == "1.5.7":
-        assert result.returncode == 0, result.stderr
-        assert '"1.5.7"' in result.stdout
-    else:
-        assert result.returncode != 0
-        assert "runtime.packageVersion must match runtime.wheelPath" in result.stderr
+    assert result.returncode != 0
+    assert "runtime.packageVersion" in result.stderr
+    assert "read-only" in result.stderr
 
 
 @pytest.mark.parametrize("failure", ["none", "ensure", "static"])

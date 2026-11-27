@@ -33,10 +33,50 @@ migration must preserve the existing key.
 
 ## Selecting a release
 
+### Image staging target
+
+The application now provides one Nix image release workflow, documented in its
+`container/README.md`: `nix run .#image-release -- /absolute/new-release`.
+It builds from a clean Git revision and emits `release.json` only after image
+acceptance passes. The archive SHA-256 and image configuration ID are distinct
+pins; neither is a registry manifest digest.
+
+[image-staging.nix](image-staging.nix) is a separately imported, disabled-by-default
+NixOS target for that CPU image. It does not change `runtime.mode` or a host pin.
+It requires an existing numeric service identity, isolated encrypted staging
+storage, a host-owned storage preflight executable, a systemd environment file,
+explicit variable names to forward, and read-only secret mounts. Never import a
+production environment file into staging without reviewing its database, broker
+and storage destinations. The module refuses coexistence with the existing
+application service and unsupported hub/GPU profiles.
+
+Root supervises Podman; the application runs with the configured non-root UID,
+GID and supplementary secret groups. Separate image-load and preparation units
+verify the archive, migrate, verify storage and publish static assets before the
+loopback-only web unit starts. Host TLS/Nginx, PostgreSQL, Redis, encrypted mounts
+and secret delivery remain external responsibilities. This staging target does
+not yet replace workers, recovery, the hub authentication bridge or GPU services.
+Evaluation tests cannot establish these runtime or migration/rollback contracts;
+they remain gates before selecting and activating a named staging host.
+
+Run `python -m pytest -q tests/lx-annotate/test_image_staging_contract.py` for
+module evaluation. Setting `LX_NIX_IMAGE` to a loaded full image ID also enables
+the rootless UID/GID, supplementary-group and read-only secret-mount probe.
+The explicit `tests/lx-annotate/image-staging-vm.nix` test takes `archive`,
+`archiveSha256` and `imageId` arguments from the reviewed release bundle. It
+exercises disposable encrypted storage, PostgreSQL, preparation, web startup
+and shutdown; it never selects a fleet host. VM execution remains unverified:
+the local attempt stopped with filesystem exhaustion during Nix staging.
+
+For another long-running application, the [protected application template](../../../../docs/deploying-services-lx-annotate-style.md#run-an-application-on-encrypted-raid-storage) reuses the host storage guard and NixOS OCI service lifecycle.
+
+### Existing wheel hosts
+
 The release is selected only through `runtime.wheelPath` in
-[options/runtime.nix](options/runtime.nix); `runtime.packageVersion` is derived
-from the wheel filename and evaluation fails if the two disagree. To change the
-release:
+[options/runtime.nix](options/runtime.nix). The wheel filename supplies the
+read-only `runtime.packageVersion` used by the installer and shared service
+environment. In repo mode, the version comes from `runtime.package`. To change
+the wheel release:
 
 1. Take the wheel's exact download URL from the package index (for PyPI, the
    "Download files" page or `https://pypi.org/pypi/lx-annotate/<version>/json`).

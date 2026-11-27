@@ -2,6 +2,14 @@
 
 This module manages the local `lx-annotate` deployment on LuxNix hosts.
 
+`runtime.requireVideoTimelineBackfill` defaults to `true`. An explicitly configured
+`false` permits startup after successful schema migration when video timeline
+recovery fails, logging that recovery was deferred. A post-schema exit code of 3
+does not trigger history repair or another immediate backfill. Schema failures
+remain fatal after the existing guarded repair attempt. Existing periodic timeline
+tasks can retry later; affected videos retain their own timeline and integrity
+checks and must not be treated as usable until recovery succeeds.
+
 ## Automatic media cleanup
 
 `runtime.automaticMediaCleanup` defaults to `true` for every enabled host. The
@@ -394,10 +402,10 @@ environment writer runs as root; disk mounts belong to the LuxNix storage module
 | `lx-annotate-preflight.service`                    | explicit diagnostic oneshot           | Runs comprehensive checks when requested directly or through live acceptance. It does not block normal web, worker, or HLS startup and does not cache a previous successful diagnostic run.                                                                                                                                     |
 | `lx-annotate-migrate.service`                      | oneshot, remains active               | Runs `lx-annotate-manage migrate --noinput`, then explicitly runs the backend `backfill_video_timelines --apply`, including no-op upgrades and wheels predating the application hook. The backend is idempotent if the application already recovered timestamps. Backfill failures stop startup without schema-history repair. Other migration failures use the reviewed legacy-history repair and retry once. Ordered before base-data loading, encrypted-storage validation, and web startup. |
 | `lx-annotate-terminology-bootstrap.service`        | best-effort oneshot in wheel mode     | After the web service starts, independently registers the packaged `dgvs_reporting`, `mst_3_0`, and `star_upper_gi` bundles. A new registry activates `star_upper_gi`; an existing active selection is preserved. No LX-Annotate startup unit wants, requires, or waits for this attempt.                                       |
-| `lx-annotate-load-base-data.service`               | oneshot, remains active               | Runs `lx-annotate-load-base-data --reconcile-legacy` after successful migrations. Fresh imports and bounded legacy reconciliation are idempotent; failures block dependent startup. Requires a backend release supporting the flag. See [startup contract](../../../../docs/guides/lx-annotate-wheel-startup.md).              |
+| `lx-annotate-load-base-data.service`               | manual oneshot                        | Runs `lx-annotate-load-base-data --reconcile-legacy` after successful migrations. Explicit catalogue reconciliation exposes conflicts through its unit status. Requires a backend release supporting the flag. See [startup contract](../../../../docs/guides/lx-annotate-wheel-startup.md).              |
 | `lx-annotate-master-key-check.service`             | oneshot, remains active               | Runs `lx-annotate-manage verify_encrypted_storage` with the deployed environment. The web service and workers require this check so a wrong or missing application master key fails closed before user traffic or background processing starts.                                                                                 |
-| `lx-annotate-center-admin-bootstrap.service`       | temporary oneshot                     | When `centerAdminBootstrap.username` is set, runs the audited `bootstrap_center_admin` command after migrations, base-data loading, and encrypted-storage validation. It refuses users without the exact synchronized `center_scope:admin` group. Clear the option after a successful bootstrap deployment.                     |
-| `lx-annotate.service` / `lx-annotate-boot.service` | long-running web service              | Starts the ASGI/web entrypoint on `127.0.0.1:${django.port}`. It requires the runtime env, base data, master-key check, managed secrets, encrypted data, and local Redis/PostgreSQL units when those local services are in use.                                                                                                 |
+| `lx-annotate-center-admin-bootstrap.service`       | temporary oneshot                     | When `centerAdminBootstrap.username` is set, runs the audited `bootstrap_center_admin` command after migrations and encrypted-storage validation. It refuses users without the exact synchronized `center_scope:admin` group. Clear the option after a successful bootstrap deployment.                     |
+| `lx-annotate.service` / `lx-annotate-boot.service` | long-running web service              | Starts the ASGI/web entrypoint on `127.0.0.1:${django.port}`. It requires the runtime env, master-key check, managed secrets, encrypted data, and local Redis/PostgreSQL units when those local services are in use.                                                                                                 |
 
 In wheel mode, the effective runtime package is a wrapper around
 `runtime.wheelPath`. The first command that needs it creates or updates the
@@ -446,7 +454,7 @@ the maintenance worker; inspect both `lx-annotate-celery-beat.service` and
 | Unit                                    | Type / trigger         | Runtime role                                                                                                                                                                                                                      |
 | --------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `lx-annotate-filewatcher.path`          | path unit              | Watches the standard video, report, and preanonymized directories derived from `runtime.intakeDirs.importRoot`.                                                                                                                   |
-| `lx-annotate-filewatcher.service`       | path-triggered oneshot | Runs `lx-annotate-watch --once` after migrations/base data and the master-key check. It drains files already present in the watched intake directories instead of running a permanent watcher process.                            |
+| `lx-annotate-filewatcher.service`       | path-triggered oneshot | Runs `lx-annotate-watch --once` after migrations and the master-key check. It drains files already present in the watched intake directories instead of running a permanent watcher process.                            |
 | `lx-annotate-sap-import.path`           | path unit              | Watches the derived `sap_import` directory for `*.zip` drops.                                                                                                                                                                     |
 | `lx-annotate-sap-import.service`        | path-triggered oneshot | Waits for each SAP IS-H zip to become stable, converts it with `lx-annotate-import-sap`, writes preanonymized watcher payload into the preanonymized intake directory, and moves the original zip to processed or failed storage. |
 | `lx-annotate-export-frames.service`     | manual oneshot         | Runs `lx-annotate-export-frames` and writes frame export output below the protected runtime storage tree. It is not started by a boot target.                                                                                     |
@@ -461,7 +469,7 @@ application receives only the canonical `LX_RUNTIME_ROOT` environment variable.
 
 ### Celery Worker Units
 
-All worker services wait for base data and the master-key check. Workers in
+All worker services wait for the master-key check after database migrations. Workers in
 `mode = "always"` are wanted by `multi-user.target` and restart on failure.
 Timer-scheduled workers are started by their matching timer, and workers in
 `mode = "manual"` are available for explicit operator starts only.
@@ -885,15 +893,15 @@ vault-auth-setup.service
   -> managed-secrets-setup.service
       -> lx-annotate-runtime-env.service
         -> lx-annotate-migrate.service
-          -> lx-annotate-load-base-data.service
-            -> lx-annotate-master-key-check.service
-              -> lx-annotate.service
+          -> lx-annotate-master-key-check.service
+            -> lx-annotate.service
 ```
 
 `lx-annotate-boot.service` is an alias for `lx-annotate.service`. Path units,
 worker units, and timer units are activated independently by systemd, but their
-services still require the same runtime environment, base-data, master-key, and
-LuxNix storage gates before doing application work.
+services use the same runtime environment, migrated schema, master-key and
+LuxNix storage gates. Reconcile the reference catalogue explicitly for fresh
+installations and reviewed catalogue upgrades.
 
 That is the intended fail-closed behavior. If Vault lookup, secret delivery,
 LUKS unlock, feature-registry attestation, or encrypted-storage validation
@@ -1025,7 +1033,7 @@ The expected startup order is:
 2. `managed-secrets-setup.service`
 3. LuxNix storage guard for the configured layout
 4. `lx-annotate-migrate.service`
-5. `lx-annotate-load-base-data.service`
+5. `lx-annotate-master-key-check.service`
 6. `lx-annotate-boot.service`
 7. `lx-annotate-celery-worker.service`
 8. `lx-annotate-celery-pipeline-worker.service`

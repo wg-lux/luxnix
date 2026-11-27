@@ -37,27 +37,23 @@ Migration acceptance and container retirement remain explicit operator work.
 
 **Service:** `lx-annotate-load-base-data.service`
 
-### Command
+Run this maintenance job explicitly after successful migrations when
+provisioning a new database or applying a reviewed catalogue upgrade.
 
 ```bash
-lx-annotate-load-base-data --reconcile-legacy
+sudo systemctl start lx-annotate-load-base-data.service
 ```
 
-**Order:** Prepared runtime and Django schema migrations, then base-data reconciliation, then key verification and web startup.
+The unit invokes `lx-annotate-load-base-data --reconcile-legacy` with the
+prepared runtime and generated environment. The importer reconciles the
+pinned catalogue transactionally and adopts equivalent rows while preserving
+their IDs and patient links. Conflicts fail the maintenance unit and leave
+the stored catalogue intact. The web service, file mover, watcher, workers
+and maintenance jobs start against the migrated database and their own
+runtime prerequisites.
 
-### Behavior
-
-- The application provisions the governed registry through its normal base-data loader.
-- Fresh or equivalent catalogues use strict import; the known seven colorectal indication conflicts receive the bounded migration.
-- Dependency creation, relationship changes and reconciliation commit atomically; existing IDs and patient links are preserved.
-- Repeated service runs recheck the database and reuse import receipts without duplicate records or filesystem success stamps.
-- Unexpected conflicts and missing command support fail the unit and block dependent startup.
-
-**Release requirement:** Install an endoreg-db artifact implementing load_base_db_data --reconcile-legacy together with this LuxNix change; older packages reject the flag.
-
-**Preview:** lx-annotate-load-base-data --reconcile-legacy --dry-run
-
-**Scope:** Shared base-data service in wheel and repository modes, plus the repository migration helper. Legacy custom runtime.commands overrides remain operator-owned.
+To preview the plan, run `lx-annotate-load-base-data --reconcile-legacy --dry-run`
+under the installed service runtime with its configured environment.
 
 ## Read only admission
 

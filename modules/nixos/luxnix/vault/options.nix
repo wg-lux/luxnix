@@ -23,7 +23,7 @@ let
   siteFqdn = config.luxnix.vault.client.hubPki.commonName;
 in
 {
-  enable = mkEnableOption "Enable Default Vault configuration";
+  enable = mkEnableOption "the LuxNix secrets client and server configuration (backend: Vault or OpenBao)";
   backend = mkOption {
     type = types.enum [
       "vault"
@@ -31,19 +31,21 @@ in
     ];
     default = "vault";
     description = ''
-      Secrets server product behind this module. "openbao" runs the hub server as
-      luxnix.openbao (separate /var/lib/openbao state) and makes every client and
-      hub tool call the OpenBao CLI. Options, file handles, unit names of clients
-      and the VAULT_* runtime contract are identical for both. Switch the hub and
-      its sites together with endpoint, CA pin and fresh credentials
-      (docs/hub-secret-delivery.md); the two servers are never both authoritative.
+      Secrets server product behind this module; a supported configuration choice,
+      not a transitional state. "vault" runs HashiCorp Vault; "openbao" runs the hub
+      server as luxnix.openbao (separate /var/lib/openbao state). Every client and
+      hub tool calls the selected product only through the central handles
+      clientPackage, serverUnit, serverStoragePath and client.fetchSecretScript;
+      options, file handles, client unit names and the VAULT_* runtime contract are
+      identical for both. A hub and its sites always use the same backend, endpoint
+      and CA pin; only one server is authoritative (docs/openbao.md).
     '';
   };
   clientPackage = mkOption {
     type = types.package;
     default = vaultCli;
     readOnly = true;
-    description = "Package whose bin/vault is the client CLI of the selected backend.";
+    description = "Package whose bin/vault is the client CLI of the selected backend. Consumers must use this instead of naming a product package.";
   };
   serverStoragePath = mkOption {
     type = types.str;
@@ -60,7 +62,7 @@ in
   dir = mkOption {
     default = "${config.luxnix.generic-settings.secretDir}/vault";
     type = types.str;
-    description = "The directory where Vault configuration files are stored";
+    description = "The directory where local secret files of this module are stored";
   };
 
   adminPasswordFile = mkOption {
@@ -93,14 +95,14 @@ in
         enable = mkOption {
           type = types.bool;
           default = true;
-          description = "Enable runtime Vault client bootstrap for systemd services.";
+          description = "Enable runtime secrets-client bootstrap for systemd services.";
         };
 
         allowOffline = mkOption {
           type = types.bool;
           default = false;
           description = ''
-            Allow activation to continue when Vault is temporarily unreachable.
+            Allow activation to continue when the secrets server is temporarily unreachable.
             Services may reuse already deployed secret files, but initial
             provisioning still fails when a required local secret is absent.
           '';
@@ -109,7 +111,7 @@ in
         address = mkOption {
           type = types.nullOr types.str;
           default = null;
-          description = "Vault server address exported as VAULT_ADDR.";
+          description = "Secrets server address exported as VAULT_ADDR (read by both backends).";
         };
 
         caCertFile = mkOption {
@@ -121,7 +123,7 @@ in
         environmentFile = mkOption {
           type = types.nullOr types.path;
           default = null;
-          description = "Optional existing environment file loaded before Vault auth bootstrap.";
+          description = "Optional existing environment file loaded before secrets-server auth bootstrap.";
         };
 
         runtimeEnvironmentFile = mkOption {
@@ -142,7 +144,7 @@ in
           type = types.str;
           default = runtimeStatusFile;
           readOnly = true;
-          description = "Generated non-secret Vault client status file used for operator diagnostics.";
+          description = "Generated non-secret secrets-client status file used for operator diagnostics.";
         };
 
         auth = mkOption {
@@ -155,25 +157,25 @@ in
                   "approle"
                 ];
                 default = "none";
-                description = "Vault auth method used for system services.";
+                description = "Secrets-server auth method used for system services.";
               };
 
               tokenFile = mkOption {
                 type = types.nullOr types.path;
                 default = null;
-                description = "Root-readable file containing a Vault token.";
+                description = "Root-readable file containing a secrets-server token.";
               };
 
               roleIdFile = mkOption {
                 type = types.nullOr types.path;
                 default = null;
-                description = "Root-readable file containing a Vault AppRole role_id.";
+                description = "Root-readable file containing an AppRole role_id.";
               };
 
               secretIdFile = mkOption {
                 type = types.nullOr types.path;
                 default = null;
-                description = "Root-readable file containing a Vault AppRole secret_id.";
+                description = "Root-readable file containing an AppRole secret_id.";
               };
 
               deferUntilProvisioned = mkOption {
@@ -190,7 +192,7 @@ in
             };
           };
           default = { };
-          description = "Vault authentication bootstrap for LuxNix systemd services.";
+          description = "Secrets-server authentication bootstrap for LuxNix systemd services.";
         };
         hubSite = mkOption {
           type = types.submodule {
@@ -320,19 +322,19 @@ in
               enable = mkOption {
                 type = types.bool;
                 default = false;
-                description = "Issue and renew this site's hub-transfer client identity from Vault.";
+                description = "Issue and renew this site's hub-transfer client identity from the hub secrets server.";
               };
               mountPath = mkOption {
                 type = types.strMatching "[A-Za-z0-9_-]+";
                 default = "lx-hub-pki";
-                description = "Vault PKI mount containing the enrolled site role.";
+                description = "Hub PKI mount containing the enrolled site role.";
               };
               roleName = mkOption {
                 type = types.strMatching "[A-Za-z0-9_-]+";
                 default = "site-${
                   lib.replaceStrings [ "." "-" ] [ "_" "_" ] "${config.networking.hostName}.intern"
                 }";
-                description = "Per-site Vault PKI role created by luxnix-vault-enroll-hub-site.";
+                description = "Per-site hub PKI role created by luxnix-vault-enroll-hub-site.";
               };
               commonName = mkOption {
                 type = types.str;
@@ -367,37 +369,37 @@ in
               kvMountPath = mkOption {
                 type = types.strMatching "[A-Za-z0-9_-]+";
                 default = "lx-hub-secrets";
-                description = "Vault KV v2 mount containing this site's request-authentication secret.";
+                description = "Hub KV v2 mount containing this site's request-authentication secret.";
               };
               nodeSecretFile = mkOption {
                 type = types.str;
                 default = "/etc/secrets/vault/hub-pki/source-node-secret";
-                description = "Runtime path for the Vault-delivered NetworkNode request-authentication secret.";
+                description = "Runtime path for the hub-delivered NetworkNode request-authentication secret.";
               };
               recipientPublicKeyFile = mkOption {
                 type = types.str;
                 default = "/etc/secrets/vault/hub-pki/hub-recipient-current.pub.pem";
-                description = "Atomic runtime path for the Vault-delivered central-hub X25519 public recipient key.";
+                description = "Atomic runtime path for the hub-delivered central-hub X25519 public recipient key.";
               };
               recipientPublicKeyKvPath = mkOption {
                 type = types.strMatching "[A-Za-z0-9_/-]+";
                 default = "hub/envelope-recipient/current";
-                description = "Vault KV v2 path containing only the central-hub X25519 public recipient key.";
+                description = "Hub KV v2 path containing only the central-hub X25519 public recipient key.";
               };
               oidcClientSecretKvPath = mkOption {
                 type = types.strMatching "[A-Za-z0-9_/-]+";
                 default = "oidc/endoregdb-api";
-                description = "Vault KV v2 path of the shared Keycloak client secret (field client_secret).";
+                description = "Hub KV v2 path of the shared Keycloak client secret (field client_secret).";
               };
             };
           };
           default = { };
-          description = "Vault-issued LX-Annotate outbound hub-transfer identity.";
+          description = "Hub-issued LX-Annotate outbound hub-transfer identity.";
         };
       };
     };
     default = { };
-    description = "Vault client configuration used by secret-provisioning services.";
+    description = "Secrets-client configuration used by secret-provisioning services; identical for both backends.";
   };
 
   server = mkOption {
@@ -406,32 +408,32 @@ in
         enable = mkOption {
           type = types.bool;
           default = false;
-          description = "Run a production HashiCorp Vault server with integrated Raft storage.";
+          description = "Run the hub secrets server of the selected backend (HashiCorp Vault or OpenBao) with integrated Raft storage.";
         };
         bindAddress = mkOption {
           type = types.str;
           default = "127.0.0.1:8200";
-          description = "Vault TCP listener address. Restrict non-loopback listeners with the host firewall.";
+          description = "Secrets server TCP listener address. Restrict non-loopback listeners with the host firewall.";
         };
         apiAddress = mkOption {
           type = types.str;
           default = "https://127.0.0.1:8200";
-          description = "Canonical HTTPS API address advertised by Vault.";
+          description = "Canonical HTTPS API address advertised by the secrets server.";
         };
         clusterAddress = mkOption {
           type = types.str;
           default = "https://127.0.0.1:8201";
-          description = "Canonical HTTPS Raft cluster address advertised by Vault.";
+          description = "Canonical HTTPS Raft cluster address advertised by the secrets server.";
         };
         nodeId = mkOption {
           type = types.strMatching "[A-Za-z0-9._-]+";
           default = config.networking.hostName;
-          description = "Stable Vault integrated-storage node identifier.";
+          description = "Stable integrated-storage node identifier of the secrets server.";
         };
         storagePath = mkOption {
           type = types.path;
           default = "/var/lib/vault";
-          description = "Vault integrated Raft storage path. Vault barrier-encrypts its contents.";
+          description = "Raft storage path of the vault backend (barrier-encrypted). The openbao backend always uses /var/lib/openbao; read serverStoragePath for the effective path.";
         };
         tlsCertFile = mkOption {
           type = types.nullOr types.path;
@@ -446,7 +448,7 @@ in
         caCertFile = mkOption {
           type = types.nullOr types.path;
           default = null;
-          description = "Optional CA used by local provisioning clients to verify the Vault server certificate.";
+          description = "Optional CA used by local provisioning clients to verify the secrets server certificate.";
         };
         managedTls = mkOption {
           type = types.submodule {
@@ -454,38 +456,38 @@ in
               enable = mkOption {
                 type = types.bool;
                 default = false;
-                description = "Create one persistent local CA and renew only the CA-signed Vault server leaf.";
+                description = "Create one persistent local CA and renew only the CA-signed secrets server leaf.";
               };
               encryptedStorage = mkEnableOption "Mount a manually unlocked luxnix-vault-pki LUKS mapping before accessing server TLS material";
               stateDirectory = mkOption {
                 type = types.str;
                 default = "/var/lib/luxnix-vault-pki";
-                description = "Root-only persistent directory containing the Vault server CA and leaf material.";
+                description = "Root-only persistent directory containing the secrets server CA and leaf material.";
               };
               caKeyFile = mkOption {
                 type = types.str;
                 default = "${serverCfg.managedTls.stateDirectory}/ca.key";
-                description = "Persistent root-only Vault server CA key; it is never automatically replaced.";
+                description = "Persistent root-only secrets server CA key; it is never automatically replaced.";
               };
               caCommonName = mkOption {
                 type = types.str;
                 default = "LuxNix Vault Server CA";
-                description = "Common name used only when initially creating the stable Vault server CA.";
+                description = "Common name used only when initially creating the stable secrets server CA.";
               };
               serverCommonName = mkOption {
                 type = types.str;
                 default = "vault.endo-reg.net";
-                description = "Common name of renewed Vault server leaf certificates.";
+                description = "Common name of renewed secrets server leaf certificates.";
               };
               dnsNames = mkOption {
                 type = types.listOf types.str;
                 default = [ ];
-                description = "DNS subject alternative names required in every Vault server leaf.";
+                description = "DNS subject alternative names required in every secrets server leaf.";
               };
               ipAddresses = mkOption {
                 type = types.listOf types.str;
                 default = [ ];
-                description = "IP subject alternative names required in every Vault server leaf.";
+                description = "IP subject alternative names required in every secrets server leaf.";
               };
               caValidityDays = mkOption {
                 type = types.ints.positive;
@@ -495,17 +497,17 @@ in
               leafValidityDays = mkOption {
                 type = types.ints.positive;
                 default = 90;
-                description = "Validity of each automatically renewed Vault server leaf.";
+                description = "Validity of each automatically renewed secrets server leaf.";
               };
               renewBeforeDays = mkOption {
                 type = types.ints.positive;
                 default = 14;
-                description = "Renew a Vault leaf this many days before expiry; never renew the CA automatically.";
+                description = "Renew a secrets server leaf this many days before expiry; never renew the CA automatically.";
               };
             };
           };
           default = { };
-          description = "Stable local CA and renewable server-leaf lifecycle for Vault TLS.";
+          description = "Stable local CA and renewable server-leaf lifecycle for secrets server TLS.";
         };
         hubPki = mkOption {
           type = types.submodule {
@@ -518,12 +520,12 @@ in
               mountPath = mkOption {
                 type = types.strMatching "[A-Za-z0-9_-]+";
                 default = "lx-hub-pki";
-                description = "Vault PKI secrets-engine mount used exclusively for hub-transfer client identities.";
+                description = "Hub PKI secrets-engine mount used exclusively for hub-transfer client identities.";
               };
               kvMountPath = mkOption {
                 type = types.strMatching "[A-Za-z0-9_-]+";
                 default = "lx-hub-secrets";
-                description = "Vault KV v2 mount used for per-site request-authentication secrets.";
+                description = "Hub KV v2 mount used for per-site request-authentication secrets.";
               };
               sharedIdentityCenters = mkOption {
                 type = types.listOf (types.strMatching "[A-Za-z0-9_-]+");
@@ -547,7 +549,7 @@ in
               clientRoleName = mkOption {
                 type = types.strMatching "[A-Za-z0-9_-]+";
                 default = "lx-hub-site-node";
-                description = "Vault PKI role that issues client-only site-node certificates.";
+                description = "Hub PKI role that issues client-only site-node certificates.";
               };
               caCommonName = mkOption {
                 type = types.str;
@@ -577,18 +579,18 @@ in
               recipientPublicKeyFile = mkOption {
                 type = types.str;
                 default = "/etc/secrets/vault/hub-pki/hub-recipient-current.pub.pem";
-                description = "Operator-provisioned central-hub X25519 public recipient key published to authenticated site nodes; the corresponding private key never enters Vault site policy.";
+                description = "Operator-provisioned central-hub X25519 public recipient key published to authenticated site nodes; the corresponding private key never enters a hub site policy.";
               };
               recipientPublicKeyKvPath = mkOption {
                 type = types.strMatching "[A-Za-z0-9_/-]+";
                 default = "hub/envelope-recipient/current";
-                description = "Vault KV v2 path containing only the current central-hub envelope recipient public key.";
+                description = "Hub KV v2 path containing only the current central-hub envelope recipient public key.";
               };
               oidcClientSecretKvPath = mkOption {
                 type = types.strMatching "[A-Za-z0-9_/-]+";
                 default = "oidc/endoregdb-api";
                 description = ''
-                  Vault KV v2 path of the shared Keycloak client secret. Every reconciled site
+                  Hub KV v2 path of the shared Keycloak client secret. Every reconciled site
                   policy may read it; only the custodian publishes it with
                   luxnix-vault-publish-oidc-client-secret, never the reconciler.
                 '';
@@ -596,11 +598,11 @@ in
             };
           };
           default = { };
-          description = "Vault-backed LX-Annotate hub-transfer PKI configuration.";
+          description = "Hub-backed LX-Annotate hub-transfer PKI configuration.";
         };
       };
     };
     default = { };
-    description = "Production Vault server and service-specific PKI configuration.";
+    description = "Hub secrets server (selected backend) and service-specific PKI configuration.";
   };
 }

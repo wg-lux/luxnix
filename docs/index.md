@@ -81,6 +81,7 @@ for canonical invocations and risk labels.
 - [gc-02 reporting LLM](guides/gc-02-reporting-llm.md): model selection and consumer checks.
 
 - [LX Terminology package host](./guides/lx-terminology.md): public ZIP distribution, editor publication, runtime imports, and deployment prerequisites.
+- [LX package channel](./guides/lx-package-channel.md): static mTLS package channel on gs-02, package kinds, operator publication and consumption contract.
 - [Service Module Pattern](./deploying-services-lx-annotate-style.md): reusable pattern for Vault-backed service deployment.
 - [lx-annotate Encrypted Data](./lx-annotate-encrypted-data.md): OS-owned storage and stable application paths for root encryption and legacy mounts.
 - [lx-annotate Secure HLS](./lx-annotate-secure-hls.md): end-to-end encrypted video playback, deployment, hub boundary, readiness, and incident-response contract.

@@ -6,6 +6,8 @@ summary: LuxNix deployment composition for the upstream LX-Annotate application.
 responsibilities:
 - Reject retired file-free identity delivery and preserve established local identity storage.
 - Own service options, runtime environment contracts and systemd composition
+- Derive the runtime version and service environment from the selected wheel or repo package.
+- Reject complete control-directory unit overrides before switching to a generated deployment.
 - Supply the immutable report-embedding model path to the shared application environment.
 - Coordinate workers, OS-provided storage paths, secret handles and hub interfaces
 boundaries:
@@ -14,6 +16,9 @@ boundaries:
 - Runtime dependency versions belong to the selected application artifact, not independent source inputs
 - Preserve database ownership, encrypted storage and least-privilege secret contracts
 entrypoints:
+- name: image-staging
+  file: image-staging.nix
+  purpose: Explicit opt-in CPU-only image staging with immutable archive checks, existing host identities and storage preflight; no fleet mode change.
 - name: coordinated-hub-backup
   file: scripts/hub-backup.py
   purpose: Validate encrypted containment, quiesce writers across fresh database/media capture and recover prior unit state after interruption.
@@ -35,6 +40,9 @@ entrypoints:
 - name: module
   file: default.nix
   purpose: Inspect module ownership and interfaces.
+- name: study-package-rollout
+  file: subservices/lx-annotate-study-package-rollout.nix
+  purpose: Register exact package channel versions for this host's declared study networks using the existing mutual TLS client.
 - name: options
   file: options.nix
   purpose: Inspect options ownership and interfaces.
@@ -46,6 +54,7 @@ entrypoints:
   purpose: Inspect runtime context ownership and interfaces.
 dependencies:
   internal:
+  - modules/nixos/services/protected-apps
   - packages/report-embedding-model
   - scripts
   - lx_administration
@@ -73,4 +82,4 @@ contracts:
   doc: ../../../../docs/database-ownership.md
 tests:
   directory: ../../../../tests/lx-annotate
-  command: python -m pytest -q tests/lx-annotate/test_lx_annotate_module_layout.py tests/lx-annotate/test_database_ownership.py
+  command: python -m pytest -q tests/lx-annotate/test_lx_annotate_module_layout.py tests/lx-annotate/test_database_ownership.py tests/lx-annotate/test_lx_annotate_switch_lifecycle.py

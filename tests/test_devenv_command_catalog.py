@@ -631,9 +631,14 @@ def test_native_host_commands_have_separate_validated_catalog() -> None:
         "rebuild-host-boot",
         "install-prepared-encrypted-system",
         "setup-boot-password",
+        "setup-remote-unlock",
+        "setup-usb-unlock",
+        "setup-root-encryption",
+        "verify-boot-storage",
+        "operator-storage",
         "luxnix-normalize-storage",
     }
-    assert len(native) == 6
+    assert len(native) == len({entry["id"] for entry in native})
     for name in ("setup-boot-password", "luxnix-normalize-storage"):
         entry = next(item for item in native if item["id"] == name)
         assert entry["operator_confirmation_required"] is True
@@ -659,8 +664,11 @@ def test_native_host_commands_have_separate_validated_catalog() -> None:
         assert entry["operator_confirmation_required"] is True
         implementation = (REPO_ROOT / entry["implementation"]).read_text()
         assert "sudo nixos-rebuild ${action} --flake" in implementation
-        alias = "nho" if action == "switch" else "nhb"
-        assert f'{alias} = rebuild "{action}";' in implementation
+        if action == "switch":
+            alias = next(line for line in implementation.splitlines() if "nho = " in line)
+            assert "SSH_CONNECTION" in alias and '&& ${rebuild "switch"}' in alias
+        else:
+            assert 'nhb = rebuild "boot";' in implementation
         assert (
             f"nixos-rebuild {action}"
             in (REPO_ROOT / entry["documentation"]).read_text()

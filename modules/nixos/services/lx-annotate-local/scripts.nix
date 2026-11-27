@@ -49,7 +49,6 @@ let
   repoLegacyVenvPythonPath = "${repoDir}/.venv/bin/python";
   wheelVenvPythonPath = "${runtimeWheelVenvPath}/bin/python";
   helperPythonPath = pythonInterpreter;
-  loadBaseDataServiceName = "lx-annotate-load-base-data.service";
   masterKeyCheckServiceName = "lx-annotate-master-key-check.service";
   masterKeyCheckScriptName = "runLocalMasterKeyCheck";
 
@@ -657,15 +656,8 @@ let
 in
 {
   serviceOrdering = {
-    fileMoverAfter = [
-      loadBaseDataServiceName
-      masterKeyCheckServiceName
-    ];
-    fileMoverWants = [ loadBaseDataServiceName ];
-    fileMoverRequires = [
-      loadBaseDataServiceName
-      masterKeyCheckServiceName
-    ];
+    fileMoverAfter = [ masterKeyCheckServiceName ];
+    fileMoverRequires = [ masterKeyCheckServiceName ];
   };
 
   packages = {

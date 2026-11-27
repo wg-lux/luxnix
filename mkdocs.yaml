@@ -89,6 +89,7 @@ nav:
   - Services:
       - Service Module Pattern: deploying-services-lx-annotate-style.md
       - LX Terminology Package Host: guides/lx-terminology.md
+      - LX Package Channel: guides/lx-package-channel.md
       - LX-Annotate Wheel Startup: guides/lx-annotate-wheel-startup.md
       - LX-Annotate Monitoring: guides/lx-annotate-monitoring.md
       - HLS Backfill Dispatch: hls-backfill-dispatch.md
@@ -112,7 +113,7 @@ nav:
       - Application Secrets with sops-nix: sops-application-secrets.md
       - Fleet Secure Boot: secure-boot.md
       - Setup and Bootstrap: vault-setup.md
-      - OpenBao Hub and Vault Migration: openbao.md
+      - "Secrets Server Backend: Vault or OpenBao": openbao.md
       - Hub Secret Delivery: hub-secret-delivery.md
       - Root Integrity Prototype: root-integrity-prototype.md
       - Maintainer Notes: vault-maintainer-operations.md

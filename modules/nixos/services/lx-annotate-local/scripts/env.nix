@@ -4,7 +4,6 @@
   pkgs,
   cfg,
   lxAnnotateRuntime,
-  effectivePackageVersion ? lxAnnotateRuntime.runtime.packageVersion,
   packageStaticRoot ? lxAnnotateRuntime.paths.djangoStaticRootPath,
   runtimeLdLibraryPath ? "",
   monitoringConfigFile,
@@ -186,7 +185,7 @@ rec {
     REQUESTS_CA_BUNDLE = config.security.pki.caBundle;
     # Nix-built certifi reads this instead of its store-linked cacert.pem.
     NIX_SSL_CERT_FILE = config.security.pki.caBundle;
-    LX_ANNOTATE_PACKAGE_VERSION = effectivePackageVersion;
+    LX_ANNOTATE_PACKAGE_VERSION = runtime.runtime.packageVersion;
   }
   // optionalAttrs (cfg.runtime.masterKeyFile != null) {
     LX_ANNOTATE_MASTER_KEY_FILE = toString cfg.runtime.masterKeyFile;

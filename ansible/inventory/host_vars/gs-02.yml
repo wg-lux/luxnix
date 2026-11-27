@@ -5,6 +5,8 @@ template_name: "main"
 host_roles:
   endoreg-client.lxAi: "true"
   endoreg-client.database.port: config.services.postgresql.settings.port
+  # Preserve the existing database credential on the encrypted conf bind.
+  endoreg-client.database.applicationPasswordFile: '"/var/endoreg-service-user/lx-annotate-wheel/conf/postgresql-password"'
   # The public GLM vhost lives on the s-02 ingress; public DNS never reaches
   # this host, so a local vhost could neither serve nor obtain ACME certs.
   nginxHost.glm52.enable: "false"
@@ -12,6 +14,8 @@ host_roles:
   nginxHost.nextcloud.enable: "false"
 
 host_services:
+  # Keep the receiver available while offline senders still owe processed media.
+  luxnix.lxAnnotateLocal.runtime.requireVideoTimelineBackfill: "false"
   # Operator confirmed historical default_salt; retain it as a retiring reader.
   luxnix.lxAnnotateLocal.django.enrollLegacyDefaultSalt: "true"
   luxnix.lxAnnotateLocal.django.sslCaCertificatePath: '"/var/lib/luxnix-vault-pki/ca.crt"'
@@ -131,16 +135,41 @@ host_services:
   # Explicit Django central-node setting
   'luxnix.lxAnnotateLocal.django.extraSettings."IS_CENTRAL_NODE"': "lib.mkForce true"
 
+  # Static LX package channel (lx-package-channel/1), an additional package
+  # source next to shipped wheels and ZIP sharing. Site nodes fetch it with
+  # their hub client certificate; the client CA, CRL and CRL readiness gate
+  # default to the hub transfer API above. Publish with
+  # `lx-package-channel-publish publish <zip>` on this host.
+  luxnix.lxPackageChannel.enable: "true"
+  luxnix.lxPackageChannel.serverName: '"gs-02.intern"'
+  luxnix.lxPackageChannel.certificateFile: '"/var/lib/luxnix-vault-pki/server.crt"'
+  luxnix.lxPackageChannel.certificateKeyFile: '"/var/lib/luxnix-vault-pki/server.key"'
+
 ansible_roles:
   - "dev_access"
   - "nginx_host"
 
 host_luxnix:
-  openbao.local.enable: "true"
+  # Operator-approved anonymized-data exception. Retire only the app container;
+  # Vault, identity salts and application credentials remain on encrypted PKI.
+  storage.operatorUnlocked.layout: '"legacy-containers"'
+  storage.operatorUnlocked.migration.enable: "false"
+  storage.operatorUnlocked.unmigratedRootPaths: >-
+    [ "/etc/secrets" "/var/lib/vault" "/var/backup/postgresql" "/var/lib/lx-annotate" "/var/lib/postgresql" ]
+  storage.operatorUnlocked.volumes: >-
+    { luxnix-secrets = { mountPoint = "/var/lib/luxnix-vault-pki";
+    device = "/dev/mapper/luxnix-vault-pki";
+    container = "/var/lib/luxnix-vault-tls.luks";
+    minimumSizeMiB = 256; noexec = true;
+    rootGroup = config.luxnix.generic-settings.sensitiveServiceGroupName; }; }
+  # The volume root is also the managed Vault TLS state directory, which nginx
+  # reads through sensitiveServices; keep it 0750 root:sensitiveServices.
+  # The local OpenBao instance was disposable testing, not production Vault.
+  openbao.local.enable: "false"
   storage.operatorUnlocked.volumes.luxnix-secrets.mountPoint: '"/var/lib/luxnix-vault-pki"'
   storage.operatorUnlocked.volumes.luxnix-secrets.device: '"/dev/mapper/luxnix-vault-pki"'
   storage.operatorUnlocked.volumes.luxnix-secrets.container: '"/var/lib/luxnix-vault-tls.luks"'
-  storage.operatorUnlocked.bindMounts."/var/endoreg-service-user/lx-annotate-wheel/conf".volume: '"luxnix-app-storage"'
+  storage.operatorUnlocked.bindMounts."/var/endoreg-service-user/lx-annotate-wheel/conf".directory: '"app-container-recovery-20261120/wheel-conf"'
   storage.operatorUnlocked.bindMounts."/var/lib/luxnix-vault-site-lifecycle": >-
     { volume = "luxnix-secrets"; directory = "site-lifecycle"; }
   storage.operatorUnlocked.bindMounts."/root/vault-enrollment": >-
@@ -210,9 +239,21 @@ host_luxnix:
   generic_settings.linux.kernelModulesBlacklist: []
 
 host_nixos:
-  # Stop consumers if encrypted storage disappears; never initialize plaintext fallbacks.
+  # Stable bind targets preserve runtime paths and fail if the replacement is absent.
+  fileSystems."/var/lib/lx-annotate": >-
+    { device = "/var/lib/luxnix-app-data/application"; fsType = "none";
+    options = [ "bind" "noauto" "nofail" "nodev" "nosuid" ]; }
+  fileSystems."/var/lib/postgresql": >-
+    { device = "/var/lib/luxnix-app-data/postgresql"; fsType = "none";
+    options = [ "bind" "noauto" "nofail" "nodev" "nosuid" ]; }
+  fileSystems."/var/lib/lx-annotate/data/.identity-salt-recovery".depends: >-
+    lib.mkAfter [ "/var/lib/lx-annotate" ]
+  # Keep mount admission for app/database and the encrypted credential bind.
   systemd.services: >-
-    lib.genAttrs [ "lx-annotate-runtime-env" "postgresql" "postgresql-setup" "postgres-endoreg-setup" ]
+    lib.genAttrs ([ "lx-annotate-runtime-env" "postgresql" "postgresql-setup"
+    "postgres-endoreg-setup" "lx-annotate" ] ++ map (name: "lx-annotate-celery-${name}")
+    [ "beat" "worker" "pipeline-worker" "ffmpeg-worker" "inference-worker"
+    "llm-inference-worker" "training-worker" "hub-transfer-worker" ])
     (_: {
     bindsTo = [ "var-lib-lx\\x2dannotate.mount" "var-lib-postgresql.mount" "var-endoreg\\x2dservice\\x2duser-lx\\x2dannotate\\x2dwheel-conf.mount" ];
     unitConfig.RequiresMountsFor = [ "/var/lib/lx-annotate" "/var/lib/postgresql" "/var/endoreg-service-user/lx-annotate-wheel/conf" ];

@@ -23,12 +23,29 @@ def _eval_gc02(expression: str) -> dict[str, Any]:
 def test_diagnostic_preflight_does_not_block_web_and_always_on_workers() -> None:
     evaluated = _eval_gc02(
         """
-        {
+        let
+          loader = "lx-annotate-load-base-data.service";
+          services = cfg.systemd.services;
+          loaderConsumer = name:
+            let service = services.${name}; in
+            builtins.elem loader (service.requires ++ service.wants ++ service.after);
+        in {
+          catalogue = {
+            inherit (services.lx-annotate-load-base-data) before wantedBy requires;
+            remainAfterExit = services.lx-annotate-load-base-data.serviceConfig.RemainAfterExit or false;
+          };
+          catalogueConsumers = builtins.filter loaderConsumer (builtins.attrNames services);
           preflight = {
             inherit (cfg.systemd.services.lx-annotate-preflight) before requires wantedBy;
           };
           web = {
             inherit (cfg.systemd.services.lx-annotate) requires after;
+          };
+          provisioning = {
+            inherit (cfg.systemd.services.lx-annotate-hub-node-provisioning) requires after wants;
+          };
+          transferWorker = {
+            inherit (cfg.systemd.services.lx-annotate-celery-hub-transfer-worker) requires after;
           };
           workers = builtins.map
             (name: { inherit (cfg.systemd.services.${name}) requires after; })
@@ -46,14 +63,21 @@ def test_diagnostic_preflight_does_not_block_web_and_always_on_workers() -> None
     assert preflight["before"] == []
     assert preflight["wantedBy"] == []
     assert "lx-annotate-master-key-check.service" in preflight["requires"]
-    assert "lx-annotate-load-base-data.service" in preflight["requires"]
-    for service in [evaluated["web"], *evaluated["workers"]]:
+    assert evaluated["catalogueConsumers"] == []
+    assert evaluated["catalogue"]["before"] == []
+    assert evaluated["catalogue"]["wantedBy"] == []
+    assert evaluated["catalogue"]["remainAfterExit"] is False
+    assert "lx-annotate-migrate.service" in evaluated["catalogue"]["requires"]
+    transfer_worker = evaluated["transferWorker"]
+    assert "lx-annotate-hub-node-provisioning.service" in transfer_worker["requires"]
+    for service in [
+        evaluated["web"], evaluated["provisioning"], transfer_worker, *evaluated["workers"]
+    ]:
         assert "lx-annotate-preflight.service" not in service["requires"]
         assert "lx-annotate-data-recovery.service" not in service["requires"]
         assert "lx-annotate-master-key-check.service" in service["requires"]
-        # Ordered and wanted, but not a start gate for the long-running units.
         assert "lx-annotate-load-base-data.service" not in service["requires"]
-        assert "lx-annotate-load-base-data.service" in service["after"]
+        assert "lx-annotate-load-base-data.service" not in service["after"]
 
 
 def test_live_acceptance_requires_preflight_web_nginx_and_workers() -> None:
@@ -67,6 +91,7 @@ def test_live_acceptance_requires_preflight_web_nginx_and_workers() -> None:
         "lx-annotate.service",
         "nginx.service",
         "lx-annotate-celery-worker.service",
+        "lx-annotate-celery-hub-transfer-worker.service",
         "lx-annotate-celery-pipeline-worker.service",
     } <= required
 

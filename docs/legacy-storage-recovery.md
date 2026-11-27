@@ -12,7 +12,7 @@ an installation, enrollment or provisioning path.
 | --- | --- | --- |
 | Set up a host with an existing root filesystem | Encrypt root in place without creating application or secrets partitions/loop containers; retain application-level encryption inside root | Root conversion, boot unlock, credential escrow and recovery verification |
 | Enable server Vault and preserve migration credentials | Use the central Vault on gs-02; save and verify recovery credentials before root conversion and keep gs-02 reachable during maintenance | Vault enrollment, authenticated custody, independently usable access/unseal materials and recovery copies |
-| Consolidate gc-10 once | Copy authoritative data from the old application/secrets containers into directories on verified encrypted storage, then retire the old mounts and containers after acceptance | Existing-container unlock, stopped-writer copy, integrity verification, account/secret preservation and rollback |
+| Consolidate gc-10 once | Completed November 25, 2026 on the internal data disk under the approved interim plaintext exception | Native application and secrets subvolumes, their access controls and the private recovery copy |
 
 These are the requested outcomes, not evidence of completed deployment. The
 in-place implementation is under active development. A blank disk installation
@@ -37,13 +37,63 @@ do not remove them merely because root encryption is now the target layout.
 | Host | Repository configuration | Old live storage to preserve |
 | --- | --- | --- |
 | gc-09 | `boot-luks` encryption target; plaintext root still runs the recovery generation | Both inaccessible containers explicitly discarded by the operator on 2026-11-11; no container data to consolidate |
-| gc-10 | `legacy-containers`: preserve existing partitions and unlock through Plymouth | Containers listed in [gc-10](#gc-10) |
-| gs-02 | `boot-luks`; the Vault TLS container option evaluates off | `/var/lib/luxnix-vault-tls.luks` holding Vault PKI and managed secrets |
+| gc-10 | Boot-LUKS target. The deployed maintenance release uses `gc10-interim` | Both live images retired November 25, 2026. Preserve the [native subvolumes and recovery copy](#gc-10). |
+| gs-02 | Anonymized-data exception; root encryption is not an upgrade prerequisite | Recovered application and PostgreSQL binds active; application LUKS image removed after acceptance on 2026-11-20 |
 
-Rebuilding does not convert plaintext root into LUKS. gc-10's current repository
-configuration retains the existing container layout with migration disabled;
-the requested one-time consolidation still needs its explicit migration and
-verification before those containers can be removed.
+For gs-02, the operator-approved exception retains plaintext root and disables
+storage migration during upgrades. `/etc/secrets`, `/var/lib/vault` and
+`/var/backup/postgresql` keep their existing root-backed locations; the nested
+`/etc/secrets/vault` mount stays encrypted. The retirement configuration binds
+`/var/lib/lx-annotate` and `/var/lib/postgresql` from the corresponding
+`application` and `postgresql` directories under `/var/lib/luxnix-app-data`.
+Credentials bind from the verified `app-container-recovery-20261120/wheel-conf`
+directory on the existing encrypted PKI volume. LX-Annotate application
+encryption, managed secrets, identity salts and mTLS remain required.
+The canonical PostgreSQL application password is preserved unchanged as
+`postgresql-password` in that encrypted credentials directory. Runtime environment
+generation exempts only explicitly approved legacy root data directories;
+credential destinations and the database password still require encrypted storage.
+The root-layout guard accepts this plaintext layout instead of
+requiring `cryptroot`; it still rejects a configuration that mismatches the disk.
+This exception does not certify backup recovery or transfer readiness.
+
+On 2026-11-20 a stopped-writer copy of the open application container was
+checksum-verified at `/var/lib/lx-annotate-container-recovery-20261120/data`;
+PostgreSQL was cleanly shut down and the source filesystem read-only during
+verification. After an intervening reboot closed the container and its password
+could not be recovered, the operator authorized restoring that snapshot. It was
+copied into `/var/lib/luxnix-app-data` and checksum-verified; PostgreSQL clean
+shutdown was confirmed before startup. Both the verified snapshot and the later,
+unverified staging copy remain retained. Writes made after the verified snapshot
+are not proven recovered. Application acceptance passed after booting generation
+81, and `/var/lib/luxnix-app-storage.luks` was removed. The retirement receipt is
+`/var/lib/lx-annotate-container-recovery-20261120/retired-container.json`.
+
+The previous generation lacked the storage contract required for guarded rollback.
+The operator completed console boot staging, including rotation of the retired
+shared admin password. Generation 76 booted kernel 6.12.115 successfully; the
+Vault/PKI container was reopened and production Vault unsealed. The disposable
+local OpenBao test instance is disabled; its data is retained. Coordinate PKI
+unlock and Vault unseal for subsequent reboots.
+
+Generation 81 uses LuxNix revision `2cb5b7bdba331bcd48f4acadd2f74faa048715b9`,
+LX-Annotate 1.8.4, endoreg-db 1.8.8 and lx-dtypes 0.7.0. An explicit processed
+ordinal repair filled timestamps for videos 1–2 while preserving existing frame
+IDs, annotations and segment boundaries. Its encrypted database backup and repair
+receipt remain retained. Videos 3–4 are incomplete gc-10 transfers awaiting media;
+the operator confirmed that gc-10 is offline but recoverable.
+
+The gs-02-only `runtime.requireVideoTimelineBackfill = false` policy permits
+startup after post-schema timeline recovery failures; schema and per-video
+integrity failures remain enforced. NVIDIA services currently fail because no
+NVIDIA GPU is detected. These failures caused guarded live activation to roll
+back, so the verified configuration was staged through guarded boot activation
+and rebooted. Scheduled hub backups still require block-encrypted source storage
+and are not certified by the application acceptance check.
+
+gc-10 runs the container-retirement maintenance release. Future deployment
+requires a configuration that recognizes its native storage layout. Encrypt
+root and data as a separate maintenance operation.
 
 The repository describes intent, not live state. Inspect the host before
 acting. Do not activate the boot-LUKS configuration on an old disk layout: it
@@ -287,14 +337,34 @@ replace it after keyslot changes.
 
 ## gc-10
 
-The operator retained this layout on 2026-11-04. `/data/raid01` remains its
-existing Btrfs filesystem; Plymouth unlocks the container file inside it.
-The password supplied privately for this host was added to both containers,
-with the original recovery keyslots retained. Enter that password at the splash;
-the shared in-memory password cache lets the second container reuse it.
-No passphrase belongs in inventory, the Nix store, or an installed key file.
+On November 25, 2026 gc-10 accepted its container-retirement release under
+a host-specific plaintext exception pending root and data encryption. PostgreSQL,
+application data and credentials use two native Btrfs subvolumes on the
+internal data disk. Their filesystem roots are
+`/gc10-container-retirement/luxnix-app-storage` and
+`/gc10-container-retirement/luxnix-secrets`. Both are siblings of
+`/storage`, the subvolume mounted at `/data/raid01`. A snapshot of
+`/data/raid01` alone omits both. Before root conversion, include both
+subvolumes in the stopped-writer backup and test recovery of the database,
+application data and corresponding keys together. The legacy container
+snapshot command cannot perform this backup.
 
-| Volume | Existing container | Required LUKS UUID |
+The accepted release is `a69445f43b624f8090d622c9feb023b292c9ec66` in
+`/home/admin/luxnix-releases/gc10-container-retirement-20261125`. Both
+machines built the same closure. Live checks verified the original ownership,
+modes and ACLs on all 11 mount paths. PostgreSQL and the application passed
+the storage and application encryption checks. The former system generation
+expects the retired images and cannot serve as an application rollback.
+
+The root-only recovery directory on gc-10 is
+`/run/media/admin/Backup-24-11/gc10-container-migration-20261125.8IXVAQ13`.
+It contains the stopped-writer recovery copy and the verified other contents
+of the retired November 18 data snapshot. It holds plaintext credentials.
+The two original image files and their live mappings were removed.
+
+### Historical container identities
+
+| Volume | Retired live image | Historical LUKS UUID |
 | --- | --- | --- |
 | luxnix-app-storage | `/data/raid01/luxnix-app-storage.luks` | `f5869d54-4ea5-407c-a690-7238fe79cd6b` |
 | luxnix-secrets | `/var/lib/luxnix-secrets.luks` | `dc53d362-e6e2-43ee-9cbf-4726d55c3055` |

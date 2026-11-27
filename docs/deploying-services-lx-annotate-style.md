@@ -1,26 +1,75 @@
 # Deploying A LuxNix Service `lx-annotate`-Style
 
-This document explains how to build and deploy a LuxNix service using the same secure pattern now used by `lx-annotate`.
+LuxNix can run a long-lived container using the same host-owned storage gate
+as lx-annotate. Use `services.luxnix.protectedApps` for an application that runs
+in the foreground and keeps its durable files in `/data`.
 
-The important architectural point is:
+## Run an application on encrypted RAID storage
 
-- this is already a good reusable pattern
-- but it is not yet a universal platform abstraction automatically applied to every service
+1. Select the application’s dedicated mount on the host. For boot LUKS, declare
+   an encrypted filesystem, Btrfs subvolume, or bind mount in the host storage
+   configuration. For the legacy layout, select a dedicated mount or bind from
+   `luxnix.storage.operatorUnlocked`. Give the application UID/GID access to
+   the mounted directory and keep its parent under administrator control.
+   The host owns RAID assembly, member replacement, scrubs, unlock and mounts.
+2. Add the following entries to the selected host’s inventory. Substitute the
+   reviewed image reference including its registry manifest digest, the real
+   data mount, and the numeric service identity. The image entrypoint must
+   write persistent state to `/data`.
 
-Today, the pattern is integrated across:
+```yaml
+host_services:
+  luxnix.protectedApps.records.image: '"<registry>/<repository>@sha256:<manifest-digest>"'
+  luxnix.protectedApps.records.dataMount: '"/srv/records"'
+  luxnix.protectedApps.records.uid: 901
+  luxnix.protectedApps.records.gid: 902
+```
 
-- `luxnix.vault.client`
-- `roles.managed-secrets`
-- the `services.luxnix.lxAnnotateLocal` module
+3. Use the normal Autoconf and host evaluation workflow. With the example name,
+   NixOS generates `podman-records.service`. The host storage policy must be
+   enabled. The service binds to its declared mount and requires a successful
+   storage check before Podman starts. The container receives a nonrecursive
+   writable bind at `/data`, runs with the specified UID/GID and a read-only
+   root filesystem, and restarts on failure. Configure command arguments,
+   environment file handles and loopback port publications through NixOS
+   `virtualisation.oci-containers.containers.records` as needed. If secret
+   files come from managed-secrets, order the service after their delivery
+   and require that unit.
+4. On a staging host, inspect `findmnt --mountpoint /srv/records` and
+   `systemctl show podman-records -p Requires -p After -p BindsTo`. Verify
+   that a record written through the application survives a service restart.
+   In a maintenance window, exercise the storage-unavailable case and confirm
+   that the application stays stopped. If the host uses operator-controlled
+   startup, include the generated unit basename in its `startupServices` list.
 
-If you want another service to behave the same way, you should deliberately copy this structure rather than assuming Vault integration is automatic for all LuxNix services.
+For a multi-device Btrfs filesystem the existing storage verifier inspects
+every member and rejects missing members or plaintext backing. The directory
+name alone provides no evidence of encryption. Use a dedicated data mount
+per application so the container cannot read sibling workloads. For Btrfs RAID,
+`btrfs filesystem usage /srv/records` reports the data and metadata profiles,
+and `btrfs scrub status /srv/records` reports the last scrub. For Linux MD,
+inspect the active array in `/proc/mdstat` and follow the host’s recovery
+procedure when a member fails. Before moving a writer, stop its web and
+background units, back up its data and any external database at a consistent
+point, and verify a restore using the same numeric ownership and application
+keys. Start the writer only after its new mount passes the storage gate.
+See the [encrypted storage contract](lx-annotate-encrypted-data.md).
+
+Native systemd services and lx-annotate image staging can consume the same
+storage boundary directly. Add each writer’s unit basename to
+`luxnix.storage.operatorUnlocked.guardedServices` with its required paths.
+For image staging, guard both `lx-annotate-image-prepare` and
+`lx-annotate-image-web` and keep the required application preflight, secret
+files and separate static directory. The staging archive hash and image
+configuration ID serve a different release format from an OCI registry digest.
 
 ## Release and interpreter authority
 
 For wheel deployments, select the release with `runtime.wheelPath` (including
-the fetch hash). `runtime.packageVersion` is derived from its filename; a
-conflicting override fails evaluation. The wheel metadata is checked before
-installation. Installed runtime state must never silently select the release.
+the fetch hash). Its filename supplies the read-only `runtime.packageVersion`
+and the shared service environment. Repo deployments derive the version from
+`runtime.package`. The wheel metadata is checked before installation.
+Installed runtime state must never silently select the release.
 
 `runtime.pythonPackage` selects the interpreter and is referenced by the
 system's runtime package, keeping it in the Nix closure. Under the installer
@@ -131,7 +180,7 @@ The following part is not yet a generic LuxNix abstraction:
 
 - the service-owned runtime gate
 
-For `lx-annotate`, that gate is a LUKS mount unit. For another service, it might instead be:
+LuxNix supplies the encrypted mount gate. An application may also require:
 
 - a decrypted data mount
 - a generated TLS asset step
@@ -244,8 +293,6 @@ For a new service, create a dedicated systemd unit that:
 
 Examples:
 
-- unlock a LUKS device
-- mount a decrypted data volume
 - write a rendered config file
 - fetch a certificate bundle
 

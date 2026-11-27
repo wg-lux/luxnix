@@ -6,6 +6,7 @@ namespace: lx-annotate
 resources:
   - namespace.yaml
   - configmap.yaml
+  - media-proxy.yml
   - secret.yaml
   - pvc.yaml
   - web-deployment.yaml

@@ -8,7 +8,6 @@ with ctx;
     wantedBy = [ ];
     before = [
       "lx-annotate-migrate.service"
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ];
     serviceConfig = {

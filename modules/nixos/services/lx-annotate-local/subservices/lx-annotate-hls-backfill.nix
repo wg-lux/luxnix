@@ -35,16 +35,11 @@ in
     after = [
       "lx-annotate.service"
       "lx-annotate-celery-ffmpeg-worker.service"
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ]
     ++ localRedisServiceUnits;
-    wants = [
-      "lx-annotate-load-base-data.service"
-    ];
     requires = [
       "lx-annotate-celery-ffmpeg-worker.service"
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ]
     ++ localRedisServiceUnits;

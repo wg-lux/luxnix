@@ -321,7 +321,7 @@ let
         exit 1
       fi
       if [ -z "$expected_package_version" ]; then
-        echo "ERROR: services.luxnix.lxAnnotateLocal.runtime.packageVersion must be set in wheel mode." >&2
+        echo "ERROR: The lx-annotate release version could not be derived from runtime.wheelPath." >&2
         exit 1
       fi
 
@@ -512,11 +512,6 @@ let
     make_entrypoint lx-dtypes-prototype-kb-smoke lx-dtypes-prototype-kb-smoke
   '';
   effectiveRuntimePackage = if useWheelRuntime then wheelRuntimePackage else cfg.runtime.package;
-  effectivePackageVersion =
-    if useWheelRuntime then
-      packageVersion
-    else
-      cfg.runtime.package.version or cfg.runtime.packageVersion;
   packageStaticRoot =
     if useWheelRuntime then
       runtimeStaticRootPath
@@ -736,7 +731,6 @@ let
     args
     // {
       inherit
-        effectivePackageVersion
         packageStaticRoot
         runtimeLdLibraryPath
         monitoringConfigFile
@@ -1106,16 +1100,10 @@ let
       background = true;
       wantedBy = lib.optionals (workerCfg.mode == "always") [ "multi-user.target" ];
       after = [
-        "lx-annotate-load-base-data.service"
         "lx-annotate-master-key-check.service"
       ]
       ++ workerCfg.after;
-      wants = [
-        "lx-annotate-load-base-data.service"
-      ]
-      ++ workerCfg.wants;
-      # Base-data loading is ordered first but is not a start gate; see
-      # subservices/lx-annotate.nix.
+      inherit (workerCfg) wants;
       requires = [
         "lx-annotate-master-key-check.service"
       ]
@@ -1139,12 +1127,10 @@ let
     description = "LX-Annotate Celery periodic task scheduler";
     after = [
       "network-online.target"
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ];
     wants = [
       "network-online.target"
-      "lx-annotate-load-base-data.service"
     ];
     requires = [
       "lx-annotate-master-key-check.service"
@@ -1269,17 +1255,33 @@ let
     echo "Reset FFmpeg worker runtime controls to the declared worker-pool profile."
   '';
 
+  # Explicit legacy root exceptions apply to runtime data, never credentials.
+  runtimeEncryptedPaths =
+    let
+      storage = config.luxnix.storage.operatorUnlocked;
+      exceptions =
+        if storage.enable && storage.layout == "legacy-containers" && !storage.migration.enable then
+          storage.unmigratedRootPaths
+        else
+          [ ];
+    in
+    builtins.filter (path: !lib.any (root: path == root || lib.hasPrefix "${root}/" path) exceptions) [
+      runtimeRootPath
+      envDataDir
+    ];
+
   runtimeEnvScript = pkgs.writeShellScript "lx-annotate-runtime-env" ''
     set -euo pipefail
 
     export PATH=${lib.makeBinPath [ pkgs.util-linux ]}:"$PATH"
     ${pkgs.python3}/bin/python ${../../../../lx_administration/secret_storage.py} --allow-runtime \
-      ${lib.escapeShellArgs [
-        runtimeRootPath
-        envConfDir
-        envDataDir
-        cfg.database.applicationPasswordFile
-      ]}
+      ${lib.escapeShellArgs (
+        runtimeEncryptedPaths
+        ++ [
+          envConfDir
+          cfg.database.applicationPasswordFile
+        ]
+      )}
     umask 077
 
     install -d -m 0750 -o ${endoreg-service-user-name} -g ${endoreg-service-group-name} ${endoreg-service-user-home}
@@ -1598,6 +1600,7 @@ let
       ./subservices/lx-annotate-runtime-env.nix
       ./subservices/lx-annotate-wheel-runtime.nix
       ./subservices/lx-dtypes-kb-bootstrap.nix
+      ./subservices/lx-annotate-study-package-rollout.nix
       ./subservices/lx-annotate-data-recovery.nix
       ./subservices/lx-annotate-migrate.nix
       ./subservices/lx-annotate-load-base-data.nix
@@ -1638,6 +1641,29 @@ in
       [
         {
           environment.systemPackages = [ lxAnnotateMigrateVideoStreamableStorageScript ];
+
+          # Complete control-directory units take precedence over generated units.
+          system.preSwitchChecks.lxAnnotateUnitOverrides = ''
+            override_dirs=(/etc/systemd/system.control)
+            if [ "$2" != boot ]; then
+              override_dirs+=(/run/systemd/system.control)
+            fi
+
+            blocked=false
+            for unit in "$1"/etc/systemd/system/{lx-annotate*,lx-dtypes*}.service; do
+              [ -e "$unit" ] || continue
+              for directory in "''${override_dirs[@]}"; do
+                override="$directory/''${unit##*/}"
+                if [ -e "$override" ] || [ -L "$override" ]; then
+                  echo "LX-Annotate switch blocked: $override shadows the generated unit. See LX-Annotate Diagnostics.md (Switch lifecycle)." >&2
+                  blocked=true
+                fi
+              done
+            done
+            if [ "$blocked" = true ]; then
+              exit 1
+            fi
+          '';
 
           # sync-secrets and managed-secrets never write this name; sops-nix owns it.
           security.sops.operatorStorageKey.applicationSecrets.${sopsMasterKeyName} =
@@ -1715,7 +1741,11 @@ in
             }
             {
               assertion = !useWheelRuntime || packageVersion != "";
-              message = "services.luxnix.lxAnnotateLocal.runtime.packageVersion must be set or inferable from the wheel filename in wheel mode.";
+              message = "services.luxnix.lxAnnotateLocal.runtime.wheelPath must have a versioned lx_annotate wheel filename.";
+            }
+            {
+              assertion = !(cfg.runtime.extraEnvironment ? LX_ANNOTATE_PACKAGE_VERSION);
+              message = "LX_ANNOTATE_PACKAGE_VERSION is derived from the selected artifact and cannot be overridden through runtime.extraEnvironment.";
             }
             {
               assertion = !cfg.runtime.clustered.enable || cfg.runtime.externalServices.redisUrl != null;
@@ -2173,7 +2203,6 @@ in
               fileMover = {
                 serviceDependencies = {
                   after = mkAfter lxAnnotateScripts.serviceOrdering.fileMoverAfter;
-                  wants = mkAfter lxAnnotateScripts.serviceOrdering.fileMoverWants;
                   requires = mkAfter lxAnnotateScripts.serviceOrdering.fileMoverRequires;
                 };
                 paths = {

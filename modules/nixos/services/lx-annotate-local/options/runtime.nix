@@ -209,6 +209,15 @@ in
     runtime = mkOption {
       type = types.submodule {
         options = {
+          requireVideoTimelineBackfill = mkOption {
+            type = types.bool;
+            default = true;
+            description = ''
+              Require post-schema video timeline recovery before application startup.
+              When false, defer only timeline backfill failures for later recovery;
+              schema migration and per-video integrity checks remain mandatory.
+            '';
+          };
           mode = mkOption {
             type = types.enum [
               "repo"
@@ -242,28 +251,24 @@ in
               Use standalone only for isolated, non-networked test deployments.
             '';
           };
-          # TODO Update lx-annotate to the version you would like, generate the hash with e.g. (multiline command, copy as is and remove #):
-          # nix hash convert --hash-algo sha256 --to sri \
-          #  $(nix-prefetch-url https://files.pythonhosted.org/packages/ee/eb/6c8f0d28762f0b261dfcb0a80fc75d29962abcb97c0a6d1f03c80b3e2d69/lx_annotate-vour.version.number-py3-none-any.whl)
           wheelPath = mkOption {
             type = types.nullOr types.path;
             default = pkgs.fetchurl {
-              url = "https://files.pythonhosted.org/packages/0b/ce/90093619effec998c5d07834b59f49d28ff4a8a85d9b0ed0327a932d814a/lx_annotate-1.8.4-py3-none-any.whl";
-              hash = "sha256-1HibVxT8nUgjvnMCpx0z5mJlfB+jzCuSYN4upfjsa4U=";
+              url = "https://files.pythonhosted.org/packages/cf/02/ea7cf95bc8b34b8451a30d57153b75dd5672b15219c8129850cfeec20263/lx_annotate-1.8.8-py3-none-any.whl";
+              hash = "sha256-mcxfP00qG0vcwSOwBQJH7PDONsP8ZKnvfXUsS3whmys=";
             };
             description = "Path to the lx-annotate wheel artifact used in wheel mode.";
           };
           packageVersion = mkOption {
             type = types.str;
-            default = inferWheelPackageVersion cfg.runtime.wheelPath;
-            defaultText = literalExpression "version parsed from runtime.wheelPath";
-            apply =
-              value:
-              if cfg.runtime.mode == "wheel" && value != inferWheelPackageVersion cfg.runtime.wheelPath then
-                throw "runtime.packageVersion must match runtime.wheelPath; select the release through wheelPath."
+            readOnly = true;
+            default =
+              if cfg.runtime.mode == "wheel" then
+                inferWheelPackageVersion cfg.runtime.wheelPath
               else
-                value;
-            description = "lx-annotate Python package version exported as LX_ANNOTATE_PACKAGE_VERSION.";
+                lib.getVersion cfg.runtime.package;
+            defaultText = literalExpression "version of the wheelPath or package selected by runtime.mode";
+            description = "Version of the selected lx-annotate artifact, exported as LX_ANNOTATE_PACKAGE_VERSION.";
           };
           hlsEncodingProfile = mkOption {
             type = types.enum [

@@ -7,7 +7,7 @@ token and keeps the last accepted value, so a sealed, restarting or unreachable
 hub does not stop a site.
 
 Nothing in this guide deploys or activates a host. Publishing, enrolling and
-switching the backend are operator actions on named hosts.
+selecting the backend are operator actions on named hosts.
 
 ## What a host needs
 
@@ -20,7 +20,7 @@ switching the backend are operator actions on named hosts.
 | Keycloak client secret for LX-Annotate | `luxnix.lxAnnotateLocal.django.keycloakSecretViaVault: "true"` |
 | Allowlisted center identity salt | `luxnix.lxAnnotateLocal.django.centerIdentitySalt: "true"` |
 | Keep running through hub outages | `vault.client.allowOffline: "true"` (default for EndoReg clients) |
-| Use OpenBao instead of Vault | `vault.backend: '"openbao"'` |
+| Select the hub server product | `vault.backend: '"vault"'` (default) or `'"openbao"'` |
 
 `hubSite.enable` only sets defaults; every explicit `vault.client.*` value still
 wins, so existing group variables keep working unchanged. After changing
@@ -129,7 +129,7 @@ KV record (its version restarts at 1), remove
 
 Limits: a host that has never fetched a secret cannot start its consumer during
 an outage. Outage tolerance also does not make the hub highly available; the
-OpenBao hub is a single node that needs its unseal ceremony after every
+hub server (either backend) is a single node that needs its unseal ceremony after every
 restart. Managed TLS leaf renewal reloads it without a restart.
 
 Managed-secret generators authenticate afresh through the same AppRole helper
@@ -141,10 +141,12 @@ replaced by this refresh. For an already stopped host, restart the reviewed
 managed-secrets unit and then the application startup chain after deploying the
 fix; a still-rejected fresh login requires the enrollment recovery workflow.
 
-## Switching the hub to OpenBao
+## Choosing the hub backend
 
-`vault.backend` selects the product for the hub server, every hub tool and
-every client. The default stays `"vault"`. With `"openbao"`:
+`vault.backend` is a configuration option that selects the product for the hub
+server, every hub tool and every client; see
+[Secrets Server Backend](openbao.md) for the central calling contract. The
+default is `"vault"`, which every host currently uses. With `"openbao"`:
 
 - the hub runs `openbao.service` from `luxnix.openbao` with the listener
   address, API address and TLS material of `vault.server.*`;
@@ -153,18 +155,20 @@ every client. The default stays `"vault"`. With `"openbao"`:
 - all `luxnix-vault-*` commands and client units keep their names and call the
   OpenBao client; the `VAULT_*` variables and file handles are unchanged.
 
-The two servers are never both authoritative. Follow the ordered gates in
-[OpenBao Hub and Vault Migration](openbao.md): rehearse with
-`devenv shell openbao-provision`, freeze writers, transfer the final delta, then
-switch backend, endpoint, CA pin and fresh host credentials together. Host
-credentials are not portable: enroll each site again against OpenBao.
+A hub and its sites always share one backend, endpoint and CA pin; only one
+server is authoritative. A new hub starts directly with the selected backend.
+For a hub that already holds records, follow the ordered gates in
+[Secrets Server Backend](openbao.md#changing-the-backend-of-a-hub-that-already-holds-data):
+copy records with `devenv shell openbao-provision`, freeze writers, transfer the
+final delta, then set backend, endpoint, CA pin and fresh host credentials
+together. Host credentials are not portable: enroll each site again.
 
 ## Secretspec
 
 LX-Annotate loads its settings through Secretspec, which today receives **file
 handles** such as `DJANGO_KEYCLOAK_CLIENT_SECRET_FILE`. Hub delivery keeps that
 contract: it writes the files those variables point at. When Secretspec reads
-OpenBao directly, the same records apply:
+the hub server directly (either backend), the same records apply:
 
 | Secretspec variable | Hub KV record | Field |
 | --- | --- | --- |

@@ -11,19 +11,12 @@ with ctx;
       "systemd-tmpfiles-setup.service"
       "lx-annotate-runtime-env.service"
       "lx-annotate-migrate.service"
-      "lx-annotate-load-base-data.service"
     ]
     ++ localPostgresServiceUnits
     ++ localPostgresSetupUnits
     ++ managedSecretsSetupUnits;
-    wants = [
-      "lx-annotate-load-base-data.service"
-    ]
-    ++ localPostgresServiceUnits
-    ++ managedSecretsSetupUnits;
+    wants = localPostgresServiceUnits ++ managedSecretsSetupUnits;
     # verify_encrypted_storage needs the migrated schema, not reference data.
-    # Base-data loading stays ordered first (wants/after) but a failed load must
-    # not keep the key gate, and with it the whole application, down.
     requires = [
       "lx-annotate-runtime-env.service"
       "lx-annotate-migrate.service"

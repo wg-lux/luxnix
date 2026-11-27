@@ -337,6 +337,8 @@ def storage_preflight(target, action, *, required=False):
 def start(target, action, receipt=None, accept_data_rollback=False):
     if not CLOSURE.fullmatch(target) or action not in {'boot', 'switch'}:
         raise ValueError('Select a built system closure and boot or switch')
+    # Detached system services do not inherit the wrapper's pinned runtime tools.
+    runtime_path = '--setenv=PATH=' + os.environ['PATH']
     script = retained_helper()
     previous = str(CURRENT.resolve(strict=True))
     identifier = hashlib.sha256((previous + target + action).encode()).hexdigest()[:24]
@@ -375,11 +377,13 @@ def start(target, action, receipt=None, accept_data_rollback=False):
         if not active:
             run('systemd-run', '--unit=' + timer, '--on-active=35m',
                 '--timer-property=AccuracySec=1s', '--property=Type=oneshot', '--property=TimeoutStartSec=35m',
+                runtime_path,
                 sys.executable, str(script), 'recover', '--id', identifier)
         record['status'] = 'pending'
         save(path, record)
         run('systemd-run', '--unit=luxnix-activate-' + identifier, '--property=Type=exec',
             '--property=KillMode=control-group', '--property=RuntimeMaxSec=32m',
+            runtime_path,
             sys.executable, str(script), 'worker', '--id', identifier)
     return identifier
 

@@ -69,3 +69,33 @@ boot_storage:
         - path: /dev/disk/by-id/nvme-Micron_3400_MTFDKBA1T0TFH_213330EC4FFF
           serial: '213330EC4FFF'
           size_bytes: 1024209543168
+    # Measured on gs-02 on 2026-11-20. The four archive HDDs form one
+    # multi-member Btrfs, which the in-place planner refuses; they need the
+    # separate archive procedure before planning can succeed.
+    gs-02:
+      hardware_uuid: 03ff0210-04e0-053a-3a06-fb0700080009
+      root_encryption: luks2
+      installation: in-place
+      source_retention: in-place
+      disks:
+        - path: /dev/disk/by-id/nvme-KINGSTON_SFYRD4000G_50026B7686F7C454
+          serial: '50026B7686F7C454'
+          size_bytes: 4000787030016
+        - path: /dev/disk/by-id/nvme-KINGSTON_SFYRD4000G_50026B7686F7C8E0
+          serial: '50026B7686F7C8E0'
+          size_bytes: 4000787030016
+        - path: /dev/disk/by-id/nvme-KINGSTON_SFYRD4000G_50026B7686F7C8E3
+          serial: '50026B7686F7C8E3'
+          size_bytes: 4000787030016
+        - path: /dev/disk/by-id/ata-ST6000NE000-2KR101_WSD9GTCG
+          serial: 'WSD9GTCG'
+          size_bytes: 6001175126016
+        - path: /dev/disk/by-id/ata-ST6000NE000-2KR101_WSD9GTZ0
+          serial: 'WSD9GTZ0'
+          size_bytes: 6001175126016
+        - path: /dev/disk/by-id/ata-ST6000NE000-2KR101_WSD9J076
+          serial: 'WSD9J076'
+          size_bytes: 6001175126016
+        - path: /dev/disk/by-id/ata-ST6000NE000-2KR101_WSD9MWWY
+          serial: 'WSD9MWWY'
+          size_bytes: 6001175126016

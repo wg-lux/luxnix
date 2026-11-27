@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shlex
 import stat
 import subprocess
 import sys
@@ -178,6 +179,7 @@ def test_fleet_boot_contract():
       # Validate the final architecture even for hosts with an explicit temporary exception.
       hosts = builtins.mapAttrs (_: h: h.extendModules { modules = [{
         luxnix.storage.operatorUnlocked.layout = lib.mkForce "boot-luks";
+        luxnix.storage.operatorUnlocked.unmigratedRootPaths = lib.mkForce [];
       }]; }) fleet;
     in builtins.mapAttrs (_: h: let c = h.config; in {
       root = c.fileSystems."/".device;
@@ -500,6 +502,7 @@ def test_boot_startup_gates_do_not_depend_on_legacy_container_metadata(host):
         lib = f.inputs.nixpkgs.lib;
         host = f.nixosConfigurations.HOST.extendModules { modules = [{
           luxnix.storage.operatorUnlocked.layout = lib.mkForce "boot-luks";
+          luxnix.storage.operatorUnlocked.unmigratedRootPaths = lib.mkForce [];
         }]; };
         cleared = host.extendModules { modules = [{
           luxnix.storage.operatorUnlocked.volumes = lib.mkForce {};
@@ -522,6 +525,131 @@ def test_boot_startup_gates_do_not_depend_on_legacy_container_metadata(host):
     state = json.loads(result.stdout)
     assert "luxnix-storage-check-lx-annotate" in state["consumers"]
     assert state["independent"], host
+
+
+def test_gs02_retires_application_container_and_preserves_encrypted_secrets():
+    expression = r'''
+      let f = builtins.getFlake ("git+file://" + builtins.toString ./.);
+          c = f.nixosConfigurations.gs-02.config;
+      in {
+        contract = builtins.fromJSON (builtins.readFile c.environment.etc."luxnix/root-storage.json".source);
+        migration = c.luxnix.storage.operatorUnlocked.migration.enable;
+        unencrypted = c.luxnix.storage.operatorUnlocked.unmigratedRootPaths;
+        volumes = builtins.attrNames c.luxnix.storage.operatorUnlocked.volumes;
+        binds = builtins.attrNames c.luxnix.storage.operatorUnlocked.bindMounts;
+        guards = c.luxnix.storage.operatorUnlocked.guardedServices;
+        devices = builtins.mapAttrs (_: fs: fs.device) c.fileSystems;
+        identityDepends = c.fileSystems."/var/lib/lx-annotate/data/.identity-salt-recovery".depends;
+        webBinds = c.systemd.services.lx-annotate.bindsTo;
+        appUnlock = c.systemd.services ? luxnix-storage-unlock-luxnix-app-storage;
+        localOpenbao = c.luxnix.openbao.local.enable;
+        unlockMethod = c.luxnix.storage.operatorUnlocked.unlockMethod;
+        requireMtls = c.services.luxnix.lxAnnotateLocal.hub.transferApi.requireMtls;
+        failures = map (a: a.message) (builtins.filter (a: !a.assertion) c.assertions);
+      }
+    '''
+    result = subprocess.run(["nix", "eval", "--impure", "--json", "--expr", expression],
+                            cwd=ROOT, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stderr
+    state = json.loads(result.stdout)
+    assert state["failures"] == []
+    assert state["contract"]["layout"] == "legacy-containers"
+    assert state["contract"]["root"]["mapping"] is None
+    assert not state["contract"]["initrd"]["unlocks_root"]
+    assert not state["migration"]
+    for path in state["unencrypted"]:
+        assert path not in state["binds"]
+        assert all(path not in paths for paths in state["guards"].values())
+    assert state["volumes"] == ["luxnix-secrets"]
+    assert not state["appUnlock"]
+    assert not state["localOpenbao"]
+    assert state["unlockMethod"] == "passphrase"
+    assert "/var/lib/luxnix-app-storage" not in state["devices"]
+    assert state["devices"]["/var/lib/lx-annotate"] == "/var/lib/luxnix-app-data/application"
+    assert state["devices"]["/var/lib/postgresql"] == "/var/lib/luxnix-app-data/postgresql"
+    assert state["devices"]["/var/endoreg-service-user/lx-annotate-wheel/conf"] == (
+        "/var/lib/luxnix-vault-pki/app-container-recovery-20261120/wheel-conf"
+    )
+    assert state["devices"]["/etc/secrets/vault"] == "/var/lib/luxnix-vault-pki/managed-secrets"
+    assert state["devices"]["/var/lib/lx-annotate/data/.identity-salt-recovery"] == (
+        "/var/lib/luxnix-vault-pki/identity-salt-replica"
+    )
+    assert "/var/lib/lx-annotate" in state["identityDepends"]
+    assert {
+        r"var-lib-lx\x2dannotate.mount", "var-lib-postgresql.mount",
+        r"var-endoreg\x2dservice\x2duser-lx\x2dannotate\x2dwheel-conf.mount",
+    } <= set(state["webBinds"])
+    assert "lx-annotate" not in state["guards"] and "postgresql" not in state["guards"]
+    assert "/etc/secrets/vault" in state["guards"]["lx-annotate-runtime-env"]
+    assert state["requireMtls"]
+
+
+def test_runtime_environment_keeps_credential_guards_with_legacy_root_exception():
+    expression = r'''
+      let f = builtins.getFlake ("git+file://" + builtins.toString ./.);
+          lib = f.inputs.nixpkgs.lib;
+          host = f.nixosConfigurations.gs-02;
+          script = c: c.systemd.services.lx-annotate-runtime-env.serviceConfig.ExecStart.text;
+          variant = values: script (host.extendModules { modules = [{
+            luxnix.storage.operatorUnlocked = values;
+            fileSystems = lib.mkForce host.config.fileSystems;
+          }]; }).config;
+      in {
+        exception = script host.config;
+        client = script f.nixosConfigurations.gc-10.config;
+        disabled = variant { enable = lib.mkForce false; };
+        migrating = variant { migration.enable = lib.mkForce true; };
+        boot = variant { layout = lib.mkForce "boot-luks"; };
+        credentials = [
+          host.config.services.luxnix.lxAnnotateLocal.database.applicationPasswordFile
+          "/var/endoreg-service-user/lx-annotate-wheel/conf"
+        ];
+      }
+    '''
+    result = subprocess.run(["nix", "eval", "--impure", "--json", "--expr", expression],
+                            cwd=ROOT, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stderr
+    state = json.loads(result.stdout)
+
+    def checked_paths(script):
+        command = script.split("--allow-runtime", 1)[1].split("umask", 1)[0]
+        return set(shlex.split(command.replace("\\\n", "")))
+
+    runtime = {"/var/lib/lx-annotate", "/var/lib/lx-annotate/data"}
+    assert checked_paths(state["exception"]) == set(state["credentials"])
+    for variant in ("disabled", "migrating", "boot"):
+        assert checked_paths(state[variant]) == runtime | set(state["credentials"])
+    assert runtime <= checked_paths(state["client"])
+    assert "/var/lib/postgresql/endoregDbLocal.password" in checked_paths(state["client"])
+
+
+def test_application_container_exception_keeps_empty_guard_rejection_and_gc10_protection():
+    expression = r'''
+      let f = builtins.getFlake ("git+file://" + builtins.toString ./.);
+          lib = f.inputs.nixpkgs.lib;
+          invalid = (f.nixosConfigurations.gs-02.extendModules { modules = [{
+            luxnix.storage.operatorUnlocked.guardedServices = lib.mkForce { lx-annotate = []; };
+          }]; }).config;
+          c = f.nixosConfigurations.gc-10.config;
+      in {
+        invalidFailures = map (a: a.message) (builtins.filter (a: !a.assertion) invalid.assertions);
+        guards = c.luxnix.storage.operatorUnlocked.guardedServices;
+        volumes = builtins.attrNames c.luxnix.storage.operatorUnlocked.volumes;
+        devices = builtins.mapAttrs (_: fs: fs.device) c.fileSystems;
+        failures = map (a: a.message) (builtins.filter (a: !a.assertion) c.assertions);
+      }
+    '''
+    result = subprocess.run(["nix", "eval", "--impure", "--json", "--expr", expression],
+                            cwd=ROOT, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stderr
+    state = json.loads(result.stdout)
+    assert "Guarded services require nonempty lists of configured storage mount points." in state["invalidFailures"]
+    assert state["failures"] == []
+    assert "luxnix-app-storage" in state["volumes"]
+    assert state["guards"]["lx-annotate"] == ["/var/lib/lx-annotate"]
+    assert state["guards"]["postgresql"] == ["/var/lib/postgresql"]
+    assert state["devices"]["/var/lib/lx-annotate"] == "/dev/mapper/luxnix-app-storage"
+    assert state["devices"]["/var/lib/postgresql"] == "/dev/mapper/luxnix-app-storage"
 
 
 def test_sops_identity_stays_on_root_after_initial_unlock():

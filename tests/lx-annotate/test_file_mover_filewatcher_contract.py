@@ -216,6 +216,9 @@ def _file_mover_host_matrix() -> dict[str, Any]:
                   video = cfg.roles.endoreg-client.paths.videoInputDir;
                   report = cfg.roles.endoreg-client.paths.pdfInputDir;
                 };
+                fileMoverDependencies =
+                  let mover = cfg.systemd.services.move-my-files; in
+                  mover.after ++ mover.requires ++ mover.wants;
                 fileMoverServiceConfig =
                   cfg.systemd.services.move-my-files.serviceConfig;
                 fileMoverPathConfig =
@@ -308,6 +311,8 @@ def test_all_file_mover_hosts_publish_into_filewatcher_intake_contract() -> None
         resolved = contract["resolvedIntakeDirs"]
         source_paths = contract["sourcePaths"]
         mover_config = contract["fileMoverServiceConfig"]
+        assert "lx-annotate-load-base-data.service" not in contract["fileMoverDependencies"], host_name
+        assert "lx-annotate-master-key-check.service" in contract["fileMoverDependencies"], host_name
         mover_path = contract["fileMoverPathConfig"]
         transcode_command = contract["transcodeVideoCommand"]
 
@@ -331,14 +336,14 @@ def test_all_file_mover_hosts_publish_into_filewatcher_intake_contract() -> None
         assert watcher_config["ExecStart"].endswith("/bin/lx-annotate-watch --once"), (
             host_name
         )
-        assert "lx-annotate-load-base-data.service" in contract["fileWatcherAfter"], (
+        assert "lx-annotate-load-base-data.service" not in contract["fileWatcherAfter"], (
             host_name
         )
         assert "lx-annotate-master-key-check.service" in contract["fileWatcherAfter"], (
             host_name
         )
         assert (
-            "lx-annotate-load-base-data.service" in contract["fileWatcherRequires"]
+            "lx-annotate-load-base-data.service" not in contract["fileWatcherRequires"]
         ), host_name
         assert (
             "lx-annotate-master-key-check.service" in contract["fileWatcherRequires"]

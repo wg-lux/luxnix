@@ -1,0 +1,67 @@
+{ config, lib, ... }:
+let
+  inherit (lib) mkOption types;
+  apps = config.services.luxnix.protectedApps;
+  storage = config.luxnix.storage.operatorUnlocked;
+  containers = config.virtualisation.oci-containers.containers;
+  unit = name: containers.${name}.serviceName;
+  appType = types.submodule {
+    options = {
+      image = mkOption {
+        type = types.strMatching "[^[:space:]@]+@sha256:[0-9a-f]{64}";
+        description = "Reviewed OCI registry image pinned by manifest digest.";
+      };
+      dataMount = mkOption {
+        type = types.strMatching "(/[a-zA-Z0-9_+-][a-zA-Z0-9_.+-]*)+";
+        description = "Dedicated host filesystem or bind mount exposed writable at /data.";
+      };
+      uid = mkOption {
+        type = types.ints.positive;
+        description = "Stable numeric application UID with access to the mounted data.";
+      };
+      gid = mkOption {
+        type = types.ints.positive;
+        description = "Stable numeric application GID with access to the mounted data.";
+      };
+    };
+  };
+in
+{
+  options.services.luxnix.protectedApps = mkOption {
+    type = types.attrsOf appType;
+    default = { };
+    description = "Named long-running Podman applications on host-managed encrypted mounts.";
+  };
+
+  config = lib.mkIf (apps != { }) {
+    assertions = [
+      {
+        assertion = storage.enable;
+        message = "protectedApps requires luxnix.storage.operatorUnlocked.enable on the host.";
+      }
+    ]
+    ++ lib.mapAttrsToList (name: app: {
+      assertion =
+        builtins.match "[a-z0-9][a-z0-9-]*" name != null
+        && config.fileSystems ? ${app.dataMount}
+        && config.fileSystems.${app.dataMount}.fsType != "tmpfs"
+        && builtins.elem app.dataMount (storage.guardedServices.${unit name} or [ ]);
+      message = "protectedApps.${name} requires a lowercase container name and a declared persistent, guarded dataMount.";
+    }) apps;
+
+    virtualisation.oci-containers = {
+      backend = "podman";
+      containers = lib.mapAttrs (_: app: {
+        inherit (app) image;
+        user = "${toString app.uid}:${toString app.gid}";
+        extraOptions = import ./podman-security.nix ++ [
+          "--image-volume=ignore"
+          "--mount=type=bind,src=${app.dataMount},dst=/data,bind-nonrecursive"
+        ];
+      }) apps;
+    };
+    luxnix.storage.operatorUnlocked.guardedServices = lib.mapAttrs' (
+      name: app: lib.nameValuePair (unit name) [ app.dataMount ]
+    ) apps;
+  };
+}

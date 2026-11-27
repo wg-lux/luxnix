@@ -1,22 +1,61 @@
-# OpenBao hub backend and Vault migration
+# Secrets Server Backend: Vault or OpenBao
 
-`luxnix.openbao.enable` adds an isolated OpenBao service using the locked Nixpkgs
-package (currently 2.6.4). It is disabled by default. Existing Vault services,
-AppRole files, application secret interfaces and storage are unchanged.
+LuxNix supports two interchangeable products for the hub secrets server:
+HashiCorp Vault and OpenBao. The product is a **configuration option**, not a
+transitional state. Both are first-class choices behind the same module,
+options, tools and client contract.
+
+| Setting | Inventory (`host_luxnix` / `group_luxnix`) | Effect |
+| --- | --- | --- |
+| HashiCorp Vault (default) | `vault.backend: '"vault"'` | Hub runs `vault.service`, state in `vault.server.storagePath` (`/var/lib/vault`) |
+| OpenBao | `vault.backend: '"openbao"'` | Hub runs `openbao.service` from `luxnix.openbao`, state in `/var/lib/openbao` |
+
+Current fleet configuration (evaluated 2026-11-26): every host uses
+`backend = "vault"`. gs-02 is the only hub server; gc-02 and gc-04 to gc-10 are
+AppRole clients of `https://vault.endo-reg.net:8200`. `luxnix.openbao.enable` and
+`luxnix.openbao.local.enable` are off on every host.
+
+## Central calling contract
+
+Configurability only holds if no consumer names a product directly. Every tool,
+service and application reaches the secrets server through the handles that
+`luxnix.vault` derives from `backend`:
+
+| Handle | Use |
+| --- | --- |
+| `luxnix.vault.clientPackage` | Client CLI (`bin/vault`) of the selected backend |
+| `luxnix.vault.serverUnit` | systemd unit of the hub server |
+| `luxnix.vault.serverStoragePath` | Effective server state directory |
+| `luxnix.vault.client.fetchSecretScript` | Generator for `roles.managed-secrets` hub fetches |
+| `luxnix.vault.client.secrets.<name>` | Declared hub secret delivered as a file handle |
+| `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_CACERT` | Runtime environment; both CLIs read these names |
+
+Applications, including containerized ones, consume secrets only as the
+delivered **file handles** (for example Secretspec `*_FILE` variables). They do
+not embed a server client, address or token of their own, so changing the
+backend never changes an application or its image. Referencing `pkgs.vault`
+or `pkgs.openbao` outside `modules/nixos/luxnix/vault/context.nix` and
+`modules/nixos/luxnix/openbao/` is a contract violation and is rejected by
+`tests/test_hub_secret_backend.py`.
+
+A hub and all of its sites use the same backend, endpoint and CA pin. Only one
+server is authoritative for a namespace; there is no automatic fallback to the
+other product. Host credentials (AppRole, tokens, PKI identities) belong to one
+server and are issued fresh when a hub's backend is changed.
+
+## OpenBao server module
+
+`luxnix.openbao.enable` provides the OpenBao server using the locked Nixpkgs
+package (currently 2.6.4). It is disabled by default; with
+`vault.backend = "openbao"` it is the hub server behind `luxnix.vault`, operated
+as described in [Hub Secret Delivery](hub-secret-delivery.md).
 
 Volumes unlock through [boot LUKS](boot-storage-migration.md), not through
-OpenBao. This module is the possible future central hub instance on gs-02 for
-host identities, PKI and allowlisted center salts. The central volume-release
-scenario exercised by the VM test below belongs to a retired design. Its KV,
-cert-auth, single-use token and revocation results still apply to hub identity
-provisioning, but not to volume unlock.
+OpenBao. The central volume-release scenario exercised by the VM test below
+belongs to a retired design. Its KV, cert-auth, single-use token and revocation
+results still apply to hub identity provisioning, but not to volume unlock.
 
-`luxnix.vault.backend = "openbao"` makes this module the hub secrets server
-behind the existing `luxnix.vault` server, tools and clients; operation is
-described in [Hub Secret Delivery](hub-secret-delivery.md). The default remains
-Vault, and the migration gates below still decide when a host may switch.
-
-Before enabling the backend through canonical inventory, declare an encrypted
+Before selecting OpenBao through canonical inventory, declare an encrypted
 mount or bind at `/var/lib/openbao`, and supply runtime TLS certificate and key
 paths. The service checks encryption and protected swap before startup, stops
 when its mount disappears, and uses systemd credentials for TLS. It defaults to
@@ -41,11 +80,10 @@ selected TPM provider, key mechanism, runtime access and independent recovery
 must be tested. This module does not claim TPM auto-unseal or grant hardware
 access. Default Shamir unseal requires custodians after server restart.
 
-Do not point OpenBao at the current Vault data directory. The upstream
-[migration guide](https://openbao.org/docs/guides/migration/) tests a specific
-Vault 1.14.1 to OpenBao 2.2.0 path, not arbitrary installed versions. Replacing
-Vault remains a separate migration with backup, compatibility and recovery tests.
-No host has been activated by adding this module; fleet acceptance remains open.
+The two products never share a data directory. Do not point OpenBao at a Vault
+data directory: the upstream [in-place guide](https://openbao.org/docs/guides/migration/)
+covers only Vault 1.14.1 to OpenBao 2.2.0. Records move between the products
+only through the API-level copy described below.
 
 
 ## Storage choice and local VM check
@@ -59,7 +97,7 @@ ENC-08 redundant cluster. The node ID uses the hostname; cluster advertisement
 and listener are restricted to loopback port 8301. Future multi-node operation
 requires reviewed reachable cluster addresses, membership, quorum and recovery
 tests. A single node provides no availability redundancy. Existing file-backend
-data must not simply be opened as Raft data; migration is outside this change.
+data must not simply be opened as Raft data.
 
 The persistent state guard rejects tmpfs at `/var/lib/openbao`. Only the TLS
 private-key guard permits runtime tmpfs, still requiring protected swap. Neither
@@ -134,14 +172,14 @@ Those unrelated entries and the tests were preserved. Tracker validation passed
 (11 definitions); `tracker.py check luxnix_secret_lifecycle_readiness` remains
 not production-ready (0/13). These broader blockers are not waived by the VM result.
 
-## Fleet secrets-manager review and Vault migration plan
+## Backend review (2026-10-26)
 
 Reviewed on 2026-10-26 against the working tree. The configured packages evaluate
 to Vault **1.21.4** and OpenBao **2.6.4**; these are build inputs, not a claim about
 the versions currently running on gs-02. The upstream in-place migration guide
 only establishes Vault 1.14.1 to OpenBao 2.2.0 compatibility. Do not open the
 production Vault 1.21.4 data directory with OpenBao, or downgrade Vault to fit
-that guide. Use a separate target and a rehearsed logical migration unless a
+that guide. Use a separate target and a rehearsed logical copy unless a
 supported, tested snapshot conversion for these exact versions is established.
 
 ### Findings and target client contract
@@ -161,15 +199,19 @@ volume release before mounts, and renewable or reauthenticated application
 sessions after mounts. Application consumers retain `DJANGO_SECRET_KEY_FILE`,
 `DJANGO_DB_PASSWORD_FILE`, `LX_ANNOTATE_MASTER_KEY_FILE` and their existing file
 permissions. Existing `/etc/secrets/vault` and `/run/luxnix/vault` names may remain
-compatibility interfaces during migration. Tokens are opaque; do not validate
+stable interfaces for both backends. Tokens are opaque; do not validate
 only Vault-specific prefixes. Endpoint, CA pin and authentication generation must
 switch together, with no automatic fallback to a different secrets server.
 
 The local encrypted admin vault (`.lxv`, implemented with Ansible Vault) is a
-separate custody mechanism. Replacing the HashiCorp server does not replace that
+separate custody mechanism. Selecting a hub backend does not affect that
 vault or its independent recovery export.
 
-### Ordered migration gates
+### Changing the backend of a hub that already holds data
+
+A new hub simply starts with the selected backend. A hub that already serves
+records keeps them on its current server until the following ordered gates
+have been passed; they protect the data, not a preferred product.
 
 1. **Inventory and baseline — secrets custodian.** Through the cataloged
    connectivity and inventory workflows, capture running versions, seal and
@@ -179,7 +221,7 @@ vault or its independent recovery export.
    KV v2 versions, deletion/destruction state, custom metadata and CAS settings.
    Inventory PKI issuers, CA chains, CRLs, issuer IDs and key exportability;
    identify Transit keys, dynamic credentials and non-exportable material.
-   Unknown mounts or plugins block migration.
+   Unknown mounts or plugins block the backend change.
 2. **Recovery rehearsal — custodians and operator.** Take encrypted consistent
    Vault snapshots and independently stored recovery material. Restore into an
    isolated environment and demonstrate native recovery before reading any
@@ -244,9 +286,9 @@ application identity independently.
 
 ### Acceptance evidence still required
 
-Migration is planned, not authorized for execution by this review. The existing
+No backend change on an existing hub is authorized by this review. The existing
 OpenBao VM lane demonstrates a disposable volume-release backend; it does not
-prove production Vault migration or the actual TPM client against OpenBao.
+prove a production backend change or the actual TPM client against OpenBao.
 Required new evidence includes that end-to-end combination, the application
 compatibility suite, a transfer/rollback rehearsal, recovery from independent
 storage and the full fleet boot criteria. Keep status in the existing secret
@@ -264,7 +306,7 @@ The TPM client handoff resolved the previously reported formatting blocker in
 `modules/nixos/luxnix/tpm-release-client/default.nix`. The client remains opt-in
 and is not yet connected to automatic container unlock.
 
-## Repeatable Vault-to-OpenBao provisioning
+## Copying KV records between backends
 
 `devenv shell openbao-provision` reconciles explicitly selected **current KV v2
 records**. It does not initialize servers, create mounts, copy authentication
@@ -281,11 +323,11 @@ version: 1
 source:
   url: https://vault.example.org:8200
   ca_file: /etc/luxnix/vault-ca.pem
-  token_file: /run/luxnix-migration/vault.token
+  token_file: /run/luxnix-backend-copy/vault.token
 target:
   url: https://openbao.example.org:8300
   ca_file: /etc/luxnix/openbao-ca.pem
-  token_file: /run/luxnix-migration/openbao.token
+  token_file: /run/luxnix-backend-copy/openbao.token
 records:
   - id: application-key
     source_mount: kv
@@ -306,9 +348,9 @@ disables core dumps.
 Preview and apply the same reviewed wave:
 
 ```bash
-devenv shell openbao-provision --config /secure/migration.yml
-devenv shell openbao-provision --config /secure/migration.yml --apply
-devenv shell openbao-provision --config /secure/migration.yml --record application-key --apply
+devenv shell openbao-provision --config /secure/backend-copy.yml
+devenv shell openbao-provision --config /secure/backend-copy.yml --apply
+devenv shell openbao-provision --config /secure/backend-copy.yml --record application-key --apply
 ```
 
 An apply invocation authorizes that manifest's selected records without extra
@@ -347,7 +389,7 @@ and ephemeral tmpfs state. It covers preview, first copy, repeated apply without
 new versions, immutable conflicts, source-authoritative updates, denied source
 credentials, stopped/retired Vault and missing/deleted target records. Unit tests
 also cover CAS conflicts, lost acknowledgements and whole-wave validation. This
-is protocol evidence, not production migration, persistent recovery or physical
+is protocol evidence, not a production backend change, persistent recovery or physical
 TPM evidence.
 
 Validation on 2026-10-26: `pytest -q tests/test_bao_migration.py
@@ -358,7 +400,7 @@ the test configuration (read-only Nixpkgs configuration) and its token leak chec
 (reading a deliberately removed source token); both were fixed and the complete
 lane rerun. The earlier native-command catalog failures are resolved by keeping
 native host commands in their own validated collection, rather than declaring
-them Devenv wrappers. No production migration or activation was performed.
+them Devenv wrappers. No production backend change or activation was performed.
 
 The accompanying broad encryption regression (OpenBao, local enrollment,
 operator storage, Secure Boot controller signing, recovery provisioning and TPM

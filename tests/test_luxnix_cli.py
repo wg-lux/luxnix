@@ -99,3 +99,26 @@ def test_migration_status_does_not_refresh_or_create_a_plan(
     cli.main(["status"])
     assert '"install": "pending"' in capsys.readouterr().out
     assert list(tmp_path.iterdir()) == []
+
+
+def test_setup_lists_packaged_helpers_without_running_them(
+    capsys, monkeypatch, tmp_path
+):
+    import re
+
+    module = (
+        Path(__file__).resolve().parents[1]
+        / "modules/nixos/luxnix/operator-unlocked-storage/boot.nix"
+    )
+    packaged = re.findall(r'storageCommand "(luxnix-[^"]+)"', module.read_text())
+    monkeypatch.chdir(tmp_path)
+    cli.main(["setup"])
+    output = capsys.readouterr().out
+    cli.main([])
+    assert capsys.readouterr().out == output
+    assert "No disks changed" in output
+    assert packaged and set(
+        re.findall(r"^  sudo (luxnix-[\w-]+)", output, re.M)
+    ) == set(packaged)
+    with pytest.raises(SystemExit, match="Usage: luxnix setup"):
+        cli.main(["setup", "--apply"])

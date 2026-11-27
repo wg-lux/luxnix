@@ -34,6 +34,7 @@ data:
   LX_ANNOTATE_MASTER_KEY_FILE: /run/secrets/lx-annotate/master-key
   DEFAULT_CENTER_KEY: default_center
   STATIC_URL: /static/
+  DJANGO_STATIC_ROOT: /var/lib/lx-annotate/staticfiles
   MEDIA_URL: /media/
   NGINX_PROTECTED_MEDIA_URL: /protected_media/
   SERVE_WITH_NGINX: "true"

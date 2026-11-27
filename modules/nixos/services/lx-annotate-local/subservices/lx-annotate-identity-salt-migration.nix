@@ -12,11 +12,9 @@ in
     wantedBy = [ ];
     after = [
       "lx-annotate.service"
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ];
     requires = [
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ];
     serviceConfig = {

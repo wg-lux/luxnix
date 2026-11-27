@@ -14,25 +14,27 @@ in
   };
 
   config = mkIf cfg.enable {
-    networking.firewall = {
-      enable = true;
-      allowedTCPPortRanges = [
-        # {
-        #   from = 1714;
-        #   to = 1764;
-        # }
-      ];
-      allowedUDPPortRanges = [
-        # {
-        #   from = 1714;
-        #   to = 1764;
-        # }
-      ];
+    networking = {
+      firewall = {
+        enable = true;
+        allowedTCPPortRanges = [
+          # {
+          #   from = 1714;
+          #   to = 1764;
+          # }
+        ];
+        allowedUDPPortRanges = [
+          # {
+          #   from = 1714;
+          #   to = 1764;
+          # }
+        ];
+      };
+      networkmanager.enable = true;
+      # Retry Wi-Fi/Ethernet profiles forever. The default (4 attempts, then a
+      # 5 minute block) leaves remote hosts offline after a longer outage.
+      networkmanager.settings.main.autoconnect-retries-default = mkDefault 0;
     };
-    networking.networkmanager.enable = true;
-    # Retry Wi-Fi/Ethernet profiles forever. The default (4 attempts, then a
-    # 5 minute block) leaves remote hosts offline after a longer outage.
-    networking.networkmanager.settings.main.autoconnect-retries-default = mkDefault 0;
     system.activationScripts.restartNetworkManager = {
       supportsDryActivation = true;
       text = ''

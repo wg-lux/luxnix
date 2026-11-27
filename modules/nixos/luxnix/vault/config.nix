@@ -141,6 +141,21 @@ mkIf cfg.enable {
       message = "Managed Vault CA and server-leaf files must share managedTls.stateDirectory.";
     }
     {
+      # private-roots resets operator-unlocked volume roots on every activation;
+      # a root-only TLS state directory would lock nginx out of the server leaf.
+      assertion =
+        let
+          storage = config.luxnix.storage.operatorUnlocked;
+          readGroup = config.luxnix.generic-settings.sensitiveServiceGroupName;
+        in
+        !managedTlsCfg.enable
+        || !storage.enable
+        || lib.all (v: v.mountPoint != managedTlsCfg.stateDirectory || v.rootGroup == readGroup) (
+          builtins.attrValues storage.volumes
+        );
+      message = "An operator-unlocked volume mounted at managedTls.stateDirectory must set rootGroup = luxnix.generic-settings.sensitiveServiceGroupName.";
+    }
+    {
       assertion =
         !managedTlsCfg.enable
         || (

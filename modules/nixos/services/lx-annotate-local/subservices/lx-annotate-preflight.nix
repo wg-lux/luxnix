@@ -8,7 +8,6 @@ with ctx;
     wantedBy = [ ];
     after = [
       "lx-annotate-runtime-env.service"
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ]
     ++ dataRecoveryServiceUnits
@@ -16,7 +15,6 @@ with ctx;
     ++ localPostgresSetupUnits
     ++ managedSecretsSetupUnits;
     wants = [
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ]
     ++ dataRecoveryServiceUnits
@@ -24,7 +22,6 @@ with ctx;
     ++ managedSecretsSetupUnits;
     requires = [
       "lx-annotate-runtime-env.service"
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ]
     ++ dataRecoveryServiceUnits

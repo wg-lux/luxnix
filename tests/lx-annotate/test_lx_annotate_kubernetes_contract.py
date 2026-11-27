@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import yaml
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 K8S_DIR = REPO_ROOT / "kubernetes/lx-annotate"
@@ -90,7 +92,7 @@ def test_lx_annotate_kubernetes_web_probes_and_resources_are_declared() -> None:
     assert "release-${LX_ANNOTATE_RELEASE_ID}.ready" in web
     assert "wait-for-bootstrap" in worker
     assert "release-${LX_ANNOTATE_RELEASE_ID}.ready" in worker
-    assert "tcpSocket:" in web
+    assert "socket.create_connection" in web
     assert "resources:" in web
     assert "requests:" in web
     assert "limits:" in web
@@ -126,3 +128,20 @@ def test_lx_annotate_kubernetes_singleton_batch_workloads_forbid_overlap() -> No
     assert "generateName: lx-annotate-bootstrap-" in bootstrap
     assert "namespace: lx-annotate" in bootstrap
     assert bootstrap.index("migrate --noinput") < bootstrap.index("load_base_db_data")
+
+
+def test_web_service_requires_proxy_and_release_assets() -> None:
+    pod = yaml.safe_load(_read("web-deployment.yaml"))["spec"]["template"]["spec"]
+    web, proxy = pod["containers"]
+    assert "prepare_web_assets" in web["args"][0]
+    assert "daphne -b 127.0.0.1" in web["args"][0]
+    service = yaml.safe_load(_read("service.yaml"))
+    target = service["spec"]["ports"][0]["targetPort"]
+    assert proxy["ports"] == [{"name": target, "containerPort": 8080}]
+    assert proxy["readinessProbe"]["httpGet"]["path"] == "/static/.vite/manifest.json"
+    assert proxy["securityContext"]["readOnlyRootFilesystem"] is True
+    mounts = {mount["name"]: mount for mount in proxy["volumeMounts"]}
+    assert mounts["data"]["readOnly"] and mounts["static"]["readOnly"]
+    assert "master-key" not in mounts
+    assert "env" not in proxy and "envFrom" not in proxy
+    assert "  - media-proxy.yml" in _read("kustomization.yaml")

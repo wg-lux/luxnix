@@ -54,10 +54,10 @@ spec:
             - /bin/sh
             - -lc
           args:
-            - exec daphne -b "$DJANGO_HOST" -p "$DJANGO_PORT" lx_annotate.asgi:application
-          ports:
-            - name: http
-              containerPort: 8117
+            - |
+              set -eu
+              python -m django prepare_web_assets
+              exec daphne -b 127.0.0.1 -p "$DJANGO_PORT" lx_annotate.asgi:application
           envFrom:
             - configMapRef:
                 name: lx-annotate-config
@@ -88,14 +88,16 @@ spec:
             - name: master-key
               mountPath: /run/secrets/lx-annotate
               readOnly: true
+            - name: static
+              mountPath: /var/lib/lx-annotate/staticfiles
           startupProbe:
-            tcpSocket:
-              port: http
+            exec:
+              command: [python, -c, "import socket; socket.create_connection(('127.0.0.1', 8117), timeout=2).close()"]
             failureThreshold: 30
             periodSeconds: 10
           readinessProbe:
-            tcpSocket:
-              port: http
+            exec:
+              command: [python, -c, "import socket; socket.create_connection(('127.0.0.1', 8117), timeout=2).close()"]
             failureThreshold: 3
             periodSeconds: 10
           resources:
@@ -105,7 +107,53 @@ spec:
             limits:
               cpu: "2"
               memory: 6Gi
+        - name: media-proxy
+          image: docker.io/library/nginx@sha256:4d1d4ce08432dc7dfe4af762cb224ce6b5273ae878f41e020ea2425d02ea91a4
+          command: [nginx, -g, "daemon off;"]
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/lx-annotate/data
+              readOnly: true
+            - name: static
+              mountPath: /var/lib/lx-annotate/staticfiles
+              readOnly: true
+            - name: media-proxy-config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: media-proxy-tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /static/.vite/manifest.json
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
       volumes:
+        - name: static
+          emptyDir: {}
+        - name: media-proxy-tmp
+          emptyDir: {}
+        - name: media-proxy-config
+          configMap:
+            name: lx-annotate-media-proxy
         - name: data
           persistentVolumeClaim:
             claimName: lx-annotate-data

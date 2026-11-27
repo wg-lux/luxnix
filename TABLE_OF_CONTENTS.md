@@ -33,6 +33,7 @@
 - **Services**
   - [Service Module Pattern](docs/deploying-services-lx-annotate-style.md)
   - [LX Terminology Package Host](docs/guides/lx-terminology.md)
+  - [LX Package Channel](docs/guides/lx-package-channel.md)
   - [LX-Annotate Wheel Startup](docs/guides/lx-annotate-wheel-startup.md)
   - [LX-Annotate Monitoring](docs/guides/lx-annotate-monitoring.md)
   - [HLS Backfill Dispatch](docs/hls-backfill-dispatch.md)
@@ -56,7 +57,7 @@
   - [Application Secrets with sops-nix](docs/sops-application-secrets.md)
   - [Fleet Secure Boot](docs/secure-boot.md)
   - [Setup and Bootstrap](docs/vault-setup.md)
-  - [OpenBao Hub and Vault Migration](docs/openbao.md)
+  - [Secrets Server Backend: Vault or OpenBao](docs/openbao.md)
   - [Hub Secret Delivery](docs/hub-secret-delivery.md)
   - [Root Integrity Prototype](docs/root-integrity-prototype.md)
   - [Maintainer Notes](docs/vault-maintainer-operations.md)

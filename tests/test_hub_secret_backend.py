@@ -183,3 +183,30 @@ def test_site_policy_grants_only_shared_and_own_host_paths():
     # Every KV grant is read-only; the only other read is the public client CA.
     assert policy.count('capabilities = ["read"]') == policy.count('$kv_mount/data/') + 1
     assert '$mount/cert/ca' in policy
+
+
+def test_secrets_server_products_are_only_named_by_the_central_handles():
+    """Configurability contract (docs/openbao.md#central-calling-contract).
+
+    Only the backend switch and the OpenBao server module may name a product
+    package; every other consumer uses luxnix.vault.clientPackage, serverUnit,
+    serverStoragePath or client.fetchSecretScript.
+    """
+    import re
+
+    allowed = {
+        "modules/nixos/luxnix/vault/context.nix",
+        "modules/nixos/luxnix/openbao/default.nix",
+    }
+    product = re.compile(r"\bpkgs\.(vault|vault-bin|openbao)\b")
+    roots = ["modules", "systems", "homes", "lib", "conf/nix-templates"]
+    offenders = [
+        f"{path.relative_to(ROOT)}:{number}"
+        for root in roots
+        if (ROOT / root).is_dir()
+        for path in sorted((ROOT / root).rglob("*.nix"))
+        if str(path.relative_to(ROOT)) not in allowed
+        for number, line in enumerate(path.read_text().splitlines(), 1)
+        if product.search(line)
+    ]
+    assert offenders == [], offenders

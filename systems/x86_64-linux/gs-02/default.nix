@@ -46,7 +46,12 @@ lib.foldl' lib.recursiveUpdate
         centralNodes = [
           "gs-02"
         ];
-        database.port = config.services.postgresql.settings.port;
+
+        database = {
+          applicationPasswordFile = "/var/endoreg-service-user/lx-annotate-wheel/conf/postgresql-password";
+          port = config.services.postgresql.settings.port;
+        };
+
         enable = true;
         lxAi = true;
       };
@@ -236,12 +241,20 @@ lib.foldl' lib.recursiveUpdate
             hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";
             llmInferenceWorker.mode = "always";
             monitoring.enable = true;
+            requireVideoTimelineBackfill = false;
 
             trainingWorker = {
               cudaVisibleDevices = "0";
               mode = "manual";
             };
           };
+        };
+
+        lxPackageChannel = {
+          certificateFile = "/var/lib/luxnix-vault-pki/server.crt";
+          certificateKeyFile = "/var/lib/luxnix-vault-pki/server.key";
+          enable = true;
+          serverName = "gs-02.intern";
         };
 
         lxSsl.enable = true;
@@ -535,7 +548,7 @@ lib.foldl' lib.recursiveUpdate
       };
 
       nvidia-prime.enable = lib.mkForce false;
-      openbao.local.enable = true;
+      openbao.local.enable = false;
       packages.shared = [ ];
 
       storage.operatorUnlocked = {
@@ -652,6 +665,7 @@ lib.foldl' lib.recursiveUpdate
             }
           )
         );
+        layout = "legacy-containers";
 
         migration = {
           accountHashes =
@@ -663,36 +677,29 @@ lib.foldl' lib.recursiveUpdate
                     "${config.luxnix.vault.dir}/SCRT_client_user_password_hash";
                 }
               );
-          enable = true;
+          enable = false;
         };
 
         startupServices = lib.filter (
           name: builtins.elem "multi-user.target" config.systemd.services.${name}.wantedBy
         ) (builtins.attrNames config.luxnix.storage.operatorUnlocked.guardedServices);
-        volumes =
-          lib.recursiveUpdate
-            {
-              luxnix-secrets = {
-                mountPoint = "/var/lib/luxnix-secrets";
-                container = "/var/lib/luxnix-secrets.luks";
-                minimumSizeMiB = 256;
-                noexec = true;
-              };
-            }
-            (
-              lib.optionalAttrs
-                (
-                  config.services.luxnix.lxAnnotateLocal.enable
-                  || config.services.postgresql.enable
-                  || config.luxnix.vault.server.enable
-                )
-                {
-                  luxnix-app-storage = {
-                    mountPoint = "/var/lib/luxnix-app-storage";
-                    container = "/var/lib/luxnix-app-storage.luks";
-                  };
-                }
-            );
+        unmigratedRootPaths = [
+          "/etc/secrets"
+          "/var/lib/vault"
+          "/var/backup/postgresql"
+          "/var/lib/lx-annotate"
+          "/var/lib/postgresql"
+        ];
+        volumes = {
+          luxnix-secrets = {
+            mountPoint = "/var/lib/luxnix-vault-pki";
+            device = "/dev/mapper/luxnix-vault-pki";
+            container = "/var/lib/luxnix-vault-tls.luks";
+            minimumSizeMiB = 256;
+            noexec = true;
+            rootGroup = config.luxnix.generic-settings.sensitiveServiceGroupName;
+          };
+        };
       };
 
       vault = {
@@ -733,6 +740,34 @@ lib.foldl' lib.recursiveUpdate
       };
     };
 
+    fileSystems = {
+      "/var/lib/lx-annotate" = {
+        device = "/var/lib/luxnix-app-data/application";
+        fsType = "none";
+        options = [
+          "bind"
+          "noauto"
+          "nofail"
+          "nodev"
+          "nosuid"
+        ];
+      };
+      "/var/lib/lx-annotate/data/.identity-salt-recovery".depends = lib.mkAfter [
+        "/var/lib/lx-annotate"
+      ];
+      "/var/lib/postgresql" = {
+        device = "/var/lib/luxnix-app-data/postgresql";
+        fsType = "none";
+        options = [
+          "bind"
+          "noauto"
+          "nofail"
+          "nodev"
+          "nosuid"
+        ];
+      };
+    };
+
     hardware.nvidia.powerManagement = {
       enable = true;
       finegrained = false;
@@ -755,7 +790,26 @@ lib.foldl' lib.recursiveUpdate
     systemd = {
       generators.systemd-gpt-auto-generator = "/dev/null";
       services =
-        lib.genAttrs [ "lx-annotate-runtime-env" "postgresql" "postgresql-setup" "postgres-endoreg-setup" ]
+        lib.genAttrs
+          (
+            [
+              "lx-annotate-runtime-env"
+              "postgresql"
+              "postgresql-setup"
+              "postgres-endoreg-setup"
+              "lx-annotate"
+            ]
+            ++ map (name: "lx-annotate-celery-${name}") [
+              "beat"
+              "worker"
+              "pipeline-worker"
+              "ffmpeg-worker"
+              "inference-worker"
+              "llm-inference-worker"
+              "training-worker"
+              "hub-transfer-worker"
+            ]
+          )
           (_: {
             bindsTo = [
               "var-lib-lx\\x2dannotate.mount"
@@ -792,7 +846,8 @@ lib.foldl' lib.recursiveUpdate
             volume = "luxnix-secrets";
             directory = "site-enrollment";
           };
-          "/var/endoreg-service-user/lx-annotate-wheel/conf".volume = "luxnix-app-storage";
+          "/var/endoreg-service-user/lx-annotate-wheel/conf".directory =
+            "app-container-recovery-20261120/wheel-conf";
           "/var/lib/luxnix-vault-site-lifecycle" = {
             volume = "luxnix-secrets";
             directory = "site-lifecycle";

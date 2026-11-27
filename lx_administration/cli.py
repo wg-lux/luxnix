@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
+from typing import cast
 
 USAGE = """\
 Usage: luxnix [--profile <file.yml>] | <command> [options]
 
+  setup              Show machine setup workflows and boot-LUKS helpers (default)
   prepare            Save the migration plan (changes no disk; safe to repeat)
   status             Show migration stage and evidence (read-only; safe to repeat)
   inspect            Verify existing encrypted storage (HOST)
-  install            Prepare a fresh encrypted installer (default; --profile <file.yml>)
+  install            Prepare a fresh encrypted installer (--profile <file.yml>)
   migrate            Encrypt root in place, step by step (resumes; safe to rerun)
   ram push HOST      Prepare the RAM image on HOST without typing a store path
   ram [HOST]         Preview RAM startup; --apply retains typed confirmation
@@ -30,12 +33,17 @@ EFFECTS = {
         "Reads saved migration state; only tightens permissions of its own state "
         "files. Safe to repeat."
     ),
-    "migrate": "Guides each step and asks before any disk change. Safe to rerun; it resumes.",
+    "migrate": (
+        "Guides each step and asks before any disk change. Safe to rerun; it resumes."
+    ),
     "verify": (
         "Reads the disk against the saved plan; only tightens permissions of its "
         "own state files. Safe to repeat."
     ),
-    "recover": "Read-only without --assessor; with --assessor --apply it accepts the existing layout and never formats.",
+    "recover": (
+        "Read-only without --assessor; with --assessor --apply it accepts the "
+        "existing layout and never formats."
+    ),
 }
 
 # Each operator command is one existing boot-storage-setup action.
@@ -52,12 +60,29 @@ COMMANDS = {
 
 def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
-    command, *rest = argv or ["install"]
+    command, *rest = argv or ["setup"]
     if command in {"-h", "--help", "help"}:
         print(USAGE, end="")
         return
     if command.startswith("-"):
         command, rest = "install", argv
+    if command == "setup":
+        if rest not in ([], ["-h"], ["--help"]):
+            sys.exit("Usage: luxnix setup")
+        from lx_administration.storage import fresh_install
+        from lx_administration.yaml import load_unique_yaml_file
+
+        catalog_path = Path(__file__).resolve().parents[1] / "devenv/commands.yml"
+        catalog = cast(dict, load_unique_yaml_file(catalog_path))
+        print("Machine setup and inventory: docs/getting-started.md")
+        print("Credential preparation: docs/machine-secrets-checklist.md")
+        print("Installation and recovery: docs/boot-storage-quickstart.md\n")
+        fresh_install.main([])
+        print("\nInstalled boot-LUKS host commands:")
+        for entry in catalog["native_commands"]:
+            if entry.get("installed_layout") == "boot-luks":
+                print(f"  {entry['usage']}\n    {entry['summary']}")
+        return
     if command == "ram":
         from lx_administration.storage import ram_boot
 

@@ -1,7 +1,8 @@
 # Encrypted storage setup
 
-New machines get a fresh LUKS2 installation. `devenv shell luxnix` shows guidance
-and changes nothing. The
+New machines get a fresh LUKS2 installation. `devenv shell luxnix` shows the machine setup guide,
+including installed-host commands for verifying storage, managing unlock credentials
+and starting services. You can also open it with `devenv shell luxnix setup`. The
 [current contract](https://github.com/wg-lux/luxnix/blob/main/boot-storage.yml)
 holds the requirements, and the [encrypted storage map](boot-storage-map.md)
 shows how the parts fit together.
@@ -26,8 +27,9 @@ Prepare a clean, durable release and a YAML profile with `schema_version: 1`,
 
 The supported layout is one GPT disk with an EFI partition and a LUKS2 Btrfs root,
 unlocked by passphrase at the console. The host configuration supplies the
-subvolumes. Arrays, secondary encrypted partitions, remote initrd SSH and signed
-first installation need their own integration.
+subvolumes. The installer also supports independent LUKS2 Btrfs data disks
+with their keys on encrypted root. Arrays, remote initrd SSH and signed first
+installation need their own integration.
 
 Preparation prints `/nix/store/.../bin/luxnix-install`. Copy its **complete store
 closure** to trusted installer media; it carries the system, the Disko script and

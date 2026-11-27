@@ -4,6 +4,7 @@ import grp
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import stat
 import subprocess
@@ -79,6 +80,11 @@ def test_vault_leaf_rotation_preserves_ca_and_rejects_ca_replacement(
     server_cert = state / "server.crt"
     server_key = state / "server.key"
     marker = tmp_path / "leaf-rotated"
+    private = state / "private-recovery"
+    private.mkdir(parents=True, mode=0o700)
+    private_file = private / "credential"
+    private_file.write_bytes(b"test credential")
+    private_file.chmod(0o600)
     common_args = (
         "--state-dir",
         str(state),
@@ -178,6 +184,58 @@ def test_vault_leaf_rotation_preserves_ca_and_rejects_ca_replacement(
     assert stat.S_IMODE(ca_key.stat().st_mode) == 0o600
     assert stat.S_IMODE(server_key.stat().st_mode) == 0o640
     assert stat.S_IMODE(server_cert.stat().st_mode) == 0o644
+    assert stat.S_IMODE(state.stat().st_mode) == 0o750
+    assert stat.S_IMODE(private.stat().st_mode) == 0o700
+    assert stat.S_IMODE(private_file.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(shutil.which("nix") is None, reason="Nix evaluation required")
+def test_private_volume_root_group_is_explicit_and_tls_guarded() -> None:
+    expression = r'''
+      let f = builtins.getFlake ("git+file://" + builtins.toString ./.);
+          lib = f.inputs.nixpkgs.lib;
+          hub = f.nixosConfigurations.gs-02;
+          group = hub.config.luxnix.generic-settings.sensitiveServiceGroupName;
+          variant = rootGroup: (hub.extendModules { modules = [{
+            luxnix.storage.operatorUnlocked.volumes.luxnix-secrets.rootGroup = lib.mkForce rootGroup;
+          }]; }).config;
+          permitted = variant group;
+          client = (f.nixosConfigurations.gc-10.extendModules { modules = [{
+            luxnix.storage.operatorUnlocked.layout = lib.mkForce "legacy-containers";
+          }]; }).config;
+          failures = c: map (a: a.message) (builtins.filter
+            (a: !a.assertion && lib.hasPrefix "An operator-unlocked volume mounted at managedTls.stateDirectory" a.message)
+            c.assertions);
+      in {
+        inherit group;
+        clientGroup = client.luxnix.storage.operatorUnlocked.volumes.luxnix-secrets.rootGroup;
+        clientScript = client.systemd.services.luxnix-storage-permissions-luxnix-secrets.script;
+        hubScript = permitted.systemd.services.luxnix-storage-permissions-luxnix-secrets.script;
+        activation = permitted.system.activationScripts.luxnixPrivateStorageRoots.text;
+        accepted = failures permitted;
+        rejectedRoot = failures (variant "root");
+        rejectedOther = failures (variant "wheel");
+      }
+    '''
+    result = subprocess.run(
+        ["nix", "eval", "--impure", "--json", "--expr", expression],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=300,
+    )
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["clientGroup"] == "root"
+    assert "chmod 0700 /var/lib/luxnix-secrets" in data["clientScript"]
+    assert data["accepted"] == []
+    assert len(data["rejectedRoot"]) == len(data["rejectedOther"]) == 1
+    root = "/var/lib/luxnix-vault-pki"
+    for key in ("hubScript", "activation"):
+        changes = [shlex.split(line) for line in data[key].splitlines()
+                   if line.strip() and Path(shlex.split(line)[0]).name in {"chmod", "chown"}]
+        assert any(args[1:] == ["0750", root] for args in changes)
+        assert any(args[1:] == [f"root:{data['group']}", root] for args in changes)
+        assert all(len(args) == 3 for args in changes)
+        assert all(args[-1] in {root, "/var/lib/luxnix-vault-tls.luks"} for args in changes)
+    assert "chmod 0600 /var/lib/luxnix-vault-tls.luks" in data["hubScript"]
 
 
 def test_vault_tls_uses_central_yaml_and_a_testable_maintenance_script() -> None:

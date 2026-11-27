@@ -424,6 +424,12 @@ def snapshot(host, identifier, action="snapshot"):
             for path in INNER
             if (fs := mount_identity(path, optional=True)) is not None
         }
+        source_uuids = {fs["uuid"] for fs in mounts.values()}
+        if any(fs["uuid"] in source_uuids for fs in inner.values()):
+            raise ValueError(
+                "Legacy snapshot would freeze a source filesystem. "
+                "Include its application and secrets subvolumes in a native snapshot plan."
+            )
         units = [
             line.split()[0]
             for line in run(

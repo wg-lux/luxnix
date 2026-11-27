@@ -236,6 +236,15 @@ in
                 type = absolutePath;
                 description = "Private volume mount point.";
               };
+              rootGroup = lib.mkOption {
+                type = lib.types.strMatching "[A-Za-z_][A-Za-z0-9_-]*";
+                default = "root";
+                description = ''
+                  Group of the volume root. "root" keeps it 0700 root:root; any other
+                  group makes it 0750 root:<group>, for consumers that must read the
+                  mounted root directly (managed Vault TLS state read by nginx).
+                '';
+              };
               fsType = lib.mkOption {
                 type = lib.types.enum [
                   "ext4"
@@ -292,7 +301,11 @@ in
     guardedServices = lib.mkOption {
       type = lib.types.attrsOf (lib.types.listOf absolutePath);
       default = { };
-      apply = builtins.mapAttrs (_: builtins.filter (path: !builtins.elem path unmigrated));
+      apply =
+        declared:
+        lib.filterAttrs (name: paths: paths != [ ] || declared.${name} == [ ]) (
+          builtins.mapAttrs (_: builtins.filter (path: !builtins.elem path unmigrated)) declared
+        );
       description = "Service names without .service mapped to required mount points; configured nested mounts are included.";
     };
   };

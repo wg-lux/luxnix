@@ -9,20 +9,14 @@ with ctx;
     after = [
       "systemd-tmpfiles-setup.service"
       "lx-annotate-runtime-env.service"
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ]
     ++ localPostgresServiceUnits
     ++ localPostgresSetupUnits
     ++ managedSecretsSetupUnits;
-    wants = [
-      "lx-annotate-load-base-data.service"
-    ]
-    ++ localPostgresServiceUnits
-    ++ managedSecretsSetupUnits;
+    wants = localPostgresServiceUnits ++ managedSecretsSetupUnits;
     requires = [
       "lx-annotate-runtime-env.service"
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ]
     ++ managedSecretsSetupUnits;

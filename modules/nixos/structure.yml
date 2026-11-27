@@ -10,6 +10,9 @@ boundaries:
 - Shared defaults can affect the entire fleet
 - Shared contributor tools belong in roles/custom-packages
 entrypoints:
+- name: protected-apps
+  file: services/protected-apps/default.nix
+  purpose: Run digest-pinned Podman workloads on dedicated host-guarded encrypted data mounts.
 - name: local-account-password-guard
   file: user/password-check.nix
   purpose: Share admin/client hash validation and reject automatic changes to existing local account passwords before activation.
@@ -70,6 +73,9 @@ entrypoints:
 - name: winapps-service
   file: services/winapps/default.nix
   purpose: Opt-in systemd-managed dockur/windows container (loopback RDP) for the WinApps client.
+- name: lx-package-channel
+  file: services/lx-package-channel/default.nix
+  purpose: Opt-in static lx-package-channel/1 host (Nginx, mandatory hub mTLS client certificates, CRL gate, GET only) with a stdlib-only operator publisher; additional package source beside shipped wheels and ZIP sharing.
 - name: client-profile
   file: profiles/endoreg-client/default.nix
   purpose: Inspect client profile ownership and interfaces.

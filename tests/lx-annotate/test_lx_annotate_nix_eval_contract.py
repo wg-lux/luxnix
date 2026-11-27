@@ -756,7 +756,7 @@ def test_lx_annotate_wheel_pin_version_and_exported_version_agree() -> None:
     assert environment["LX_ANNOTATE_PACKAGE_VERSION"] == artifact["packageVersion"]
 
 
-def test_lx_annotate_candidate_wheel_filename_infers_0_9_53() -> None:
+def test_lx_annotate_candidate_wheel_sets_version_for_generated_services() -> None:
     evaluated = _nix_eval_expr_json(
         """
         let
@@ -771,18 +771,58 @@ def test_lx_annotate_candidate_wheel_filename_infers_0_9_53() -> None:
               })
             ];
           }).config;
+          units = cfg.systemd.services;
+          keyCheck = units.lx-annotate-master-key-check;
+          consumers = [
+            "lx-annotate"
+            "lx-annotate-master-key-check"
+            "lx-annotate-celery-worker"
+          ];
         in {
           wheelPath = toString cfg.services.luxnix.lxAnnotateLocal.runtime.wheelPath;
           packageVersion = cfg.services.luxnix.lxAnnotateLocal.runtime.packageVersion;
+          packageName = cfg.services.lx-annotate.package.name;
+          preparation = units.lx-annotate-wheel-runtime.serviceConfig.ExecStart;
+          keyCheckRestart = map toString keyCheck.restartTriggers;
+          serviceVersions = map
+            (name: units.${name}.environment.LX_ANNOTATE_PACKAGE_VERSION) consumers;
         }
         """
     )
 
     assert evaluated["wheelPath"].endswith("lx_annotate-0.9.53-py3-none-any.whl")
     assert evaluated["packageVersion"] == "0.9.53"
+    assert evaluated["packageName"] == "lx-annotate-wheel-runtime-0.9.53"
+    assert evaluated["preparation"].endswith(
+        "-lx-annotate-wheel-runtime-0.9.53/bin/lx-annotate-runtime-ensure"
+    )
+    assert evaluated["keyCheckRestart"][0].endswith(
+        "-lx-annotate-wheel-runtime-0.9.53"
+    )
+    assert evaluated["serviceVersions"] == ["0.9.53"] * 3
 
 
-def test_lx_annotate_wheel_mode_rejects_empty_package_version() -> None:
+def test_lx_annotate_repo_mode_derives_version_from_selected_package() -> None:
+    evaluated = _nix_eval_expr_json(
+        """
+        let
+          flake = builtins.getFlake "__LUXNIX_FLAKE_URI__";
+          cfg = flake.nixosConfigurations.lx-test.config;
+          webEnv = cfg.systemd.services.lx-annotate.environment;
+        in {
+          version = cfg.services.luxnix.lxAnnotateLocal.runtime.packageVersion;
+          packageVersion = cfg.services.lx-annotate.package.version;
+          webVersion = webEnv.LX_ANNOTATE_PACKAGE_VERSION;
+        }
+        """
+    )
+
+    assert evaluated["version"]
+    assert evaluated["version"] == evaluated["packageVersion"]
+    assert evaluated["version"] == evaluated["webVersion"]
+
+
+def test_lx_annotate_wheel_mode_rejects_unversioned_wheel_filename() -> None:
     result = _nix_eval_expr_result(
         """
         let
@@ -791,8 +831,8 @@ def test_lx_annotate_wheel_mode_rejects_empty_package_version() -> None:
           cfg = (flake.nixosConfigurations.gc-02.extendModules {
             modules = [
               ({ ... }: {
-                services.luxnix.lxAnnotateLocal.runtime.packageVersion =
-                  lib.mkForce "";
+                services.luxnix.lxAnnotateLocal.runtime.wheelPath =
+                  lib.mkForce (builtins.toFile "lx_annotate.whl" "");
               })
             ];
           }).config;
@@ -801,7 +841,26 @@ def test_lx_annotate_wheel_mode_rejects_empty_package_version() -> None:
     )
 
     assert result.returncode != 0
-    assert "runtime.packageVersion must be set or inferable" in result.stderr
+    assert "runtime.wheelPath must have a versioned lx_annotate wheel" in result.stderr
+
+
+def test_lx_annotate_rejects_version_in_extra_environment() -> None:
+    result = _nix_eval_expr_result(
+        """
+        let
+          flake = builtins.getFlake "__LUXNIX_FLAKE_URI__";
+          cfg = (flake.nixosConfigurations.gc-02.extendModules {
+            modules = [{
+              services.luxnix.lxAnnotateLocal.runtime.extraEnvironment
+                .LX_ANNOTATE_PACKAGE_VERSION = "0.9.53";
+            }];
+          }).config;
+        in cfg.system.build.toplevel.drvPath
+        """
+    )
+
+    assert result.returncode != 0
+    assert "LX_ANNOTATE_PACKAGE_VERSION is derived" in result.stderr
 
 
 def test_lx_annotate_tmpfiles_rules_evaluate_with_runtime_storage_paths() -> None:
@@ -901,8 +960,7 @@ def test_lx_annotate_master_key_check_blocks_boot() -> None:
     assert service_config["WorkingDirectory"] == "/var/lib/lx-annotate/data"
     assert service_config["ExecStart"].endswith("/bin/runLocalMasterKeyCheck")
     assert "/var/lib/lx-annotate/data" in service_config["ReadWritePaths"]
-    assert "lx-annotate-load-base-data.service" in evaluated["after"]
-    # A failed base-data load must not block the key gate or the application.
+    assert "lx-annotate-load-base-data.service" not in evaluated["after"]
     assert "lx-annotate-load-base-data.service" not in evaluated["requires"]
     assert "lx-annotate-migrate.service" in evaluated["requires"]
     assert "lx-annotate-migrate.service" in evaluated["after"]
@@ -1124,7 +1182,7 @@ def test_local_redis_broker_is_enabled_when_external_redis_is_unset() -> None:
     assert evaluated["celeryBroker"]["secureTransportConfirmed"] is False
 
 
-def test_wheel_migrate_and_load_base_data_services_run_before_web() -> None:
+def test_wheel_migrations_gate_web_and_catalogue_loading_is_manual() -> None:
     evaluated = _gc_02_contract()["wheelBootstrap"]
 
     assert evaluated["migrate"]["Type"] == "oneshot"
@@ -1135,7 +1193,7 @@ def test_wheel_migrate_and_load_base_data_services_run_before_web() -> None:
     assert (
         "lx-annotate-load-base-data-service" in evaluated["loadBaseData"]["ExecStart"]
     )
-    assert "lx-annotate-load-base-data.service" in evaluated["bootAfter"]
+    assert "lx-annotate-load-base-data.service" not in evaluated["bootAfter"]
     assert "lx-annotate-load-base-data.service" not in evaluated["bootRequires"]
     assert "lx-annotate-data-recovery.service" not in evaluated["bootRequires"]
 
@@ -1166,7 +1224,7 @@ def test_lx_annotate_celery_worker_service_config_evaluates() -> None:
     )
     assert (
         "lx-annotate-load-base-data.service"
-        in _gc_02_contract()["localRedis"]["workerAfter"]
+        not in _gc_02_contract()["localRedis"]["workerAfter"]
     )
     assert "--queues=pipeline" in pipeline_config["ExecStart"]
     assert "--queues=inference" in inference_config["ExecStart"]
@@ -1528,7 +1586,8 @@ def test_lx_annotate_streamable_migration_unit_is_opt_in_manual() -> None:
     assert evaluated["defaultHasService"] is True
     assert evaluated["enabledHasService"] is True
     assert "lx-annotate-runtime-env.service" in evaluated["enabledAfter"]
-    assert "lx-annotate-load-base-data.service" in evaluated["enabledRequires"]
+    assert "lx-annotate-load-base-data.service" not in evaluated["enabledRequires"]
+    assert "lx-annotate-master-key-check.service" in evaluated["enabledRequires"]
     assert evaluated["enabledWantedBy"] == []
 
 

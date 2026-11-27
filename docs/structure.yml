@@ -10,6 +10,9 @@ boundaries:
 - Do not create parallel readiness trackers
 - Do not include secrets or local host facts in guides
 entrypoints:
+- name: lx-package-channel
+  file: guides/lx-package-channel.md
+  purpose: gs-02 package channel contract, package kinds, mTLS access, operator publication, backup and consumption boundary.
 - name: migration-environment
   file: migration-environment.md
   purpose: Signed or console-confirmed one-shot RAM migration workflow, identity verification and remaining recovery prerequisites.
@@ -48,10 +51,10 @@ entrypoints:
   purpose: Verified-store research prototype, production trust-path map and remaining authentication gaps.
 - name: openbao
   file: openbao.md
-  purpose: Isolated hub backend, client compatibility and staged Vault migration gates.
+  purpose: Hub secrets server backend option (Vault or OpenBao), central calling contract and gates for changing a populated hub.
 - name: hub-secret-delivery
   file: hub-secret-delivery.md
-  purpose: Publish shared and per-host secrets on the hub, token-based host fetch, outage behaviour and the backend switch.
+  purpose: Publish shared and per-host secrets on the hub, token-based host fetch, outage behaviour and backend selection.
 - name: legacy-storage-recovery
   file: legacy-storage-recovery.md
   purpose: Operating and recovering unmigrated gc-09, gc-10 and gs-02 legacy storage until boot-LUKS acceptance.

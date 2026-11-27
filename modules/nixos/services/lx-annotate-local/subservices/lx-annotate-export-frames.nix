@@ -8,12 +8,9 @@ with ctx;
     background = true;
     wantedBy = [ ];
     after = [
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ];
-    wants = [ "lx-annotate-load-base-data.service" ];
     requires = [
-      "lx-annotate-load-base-data.service"
       "lx-annotate-master-key-check.service"
     ];
     environment = {

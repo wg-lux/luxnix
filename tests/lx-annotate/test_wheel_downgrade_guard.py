@@ -166,16 +166,20 @@ def test_schema_compatibility_precedes_migration_and_legacy_repair() -> None:
 
 
 @pytest.mark.parametrize(
-    ("migration_status", "exit_status", "repairs", "backfill_status"),
-    [(0, 0, 0, 0), (3, 3, 0, 0), (1, 0, 1, 0), (0, 1, 0, 1)],
+    ("migration_status", "retry_status", "backfill_status"),
+    [(0, 0, 0), (3, 0, 0), (1, 0, 0), (0, 0, 1), (1, 1, 0), (1, 3, 0)],
 )
+@pytest.mark.parametrize("require_timelines", [True, False])
 def test_pts_failure_does_not_trigger_schema_repair(
-    migration_status: int, exit_status: int, repairs: int, backfill_status: int
+    migration_status: int, retry_status: int, backfill_status: int, require_timelines: bool,
 ) -> None:
     source = (MODULE_ROOT / "subservices/lx-annotate-migrate.nix").read_text()
     script = source.split("set -euo pipefail", 1)[1].split("\n  '';", 1)[0]
     script = script.replace(
         "${effectiveRuntimePackage}/bin/lx-annotate-manage", "manage"
+    ).replace(
+        "${lib.boolToString cfg.runtime.requireVideoTimelineBackfill}",
+        "true" if require_timelines else "false",
     )
     # Exercise the actual shell control flow with deterministic command outcomes.
     script = script.replace("exec manage", "manage")
@@ -190,6 +194,7 @@ manage() {{
       attempted=1
       return {migration_status}
     fi
+    return {retry_status}
   fi
   return 0
 }}
@@ -197,10 +202,20 @@ set -euo pipefail
 {script}
 """
     result = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
+    final_migration = retry_status if migration_status == 1 else migration_status
+    if final_migration == 1:
+        exit_status = 1
+    elif final_migration == 3:
+        exit_status = 3 if require_timelines else 0
+    else:
+        exit_status = backfill_status if require_timelines else 0
     assert result.returncode == exit_status, result.stderr
-    assert result.stdout.splitlines().count("shell") == repairs
+    assert result.stdout.splitlines().count("shell") == (1 if migration_status == 1 else 0)
     assert result.stdout.splitlines().count("backfill_video_timelines") == (
-        0 if migration_status == 3 else 1
+        0 if final_migration else 1
+    )
+    assert ("deferred by host policy" in result.stderr) == (
+        not require_timelines and (final_migration == 3 or (final_migration == 0 and backfill_status != 0))
     )
 
 

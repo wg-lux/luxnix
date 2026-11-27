@@ -114,6 +114,8 @@ def test_watchdog_is_armed_before_worker_and_pending_retry_is_noop(state, monkey
     monkeypatch.setattr(a, 'retained_helper', lambda: tmp_path / 'helper.py')
     monkeypatch.setattr(a, 'compatibility', lambda *args: 'identical-stateful-footprint')
     monkeypatch.setattr(a.subprocess, 'run', lambda *args, **kwargs: SimpleNamespace(returncode=1))
+    runtime_path = '/nix/store/pinned-nix/bin:/nix/store/pinned-systemd/bin:/run/current-system/sw/bin'
+    monkeypatch.setenv('PATH', runtime_path)
     calls=[]
     monkeypatch.setattr(a,'run',lambda *args, **kwargs: calls.append(args))
     identifier=a.start(target,'switch')
@@ -122,6 +124,10 @@ def test_watchdog_is_armed_before_worker_and_pending_retry_is_noop(state, monkey
     assert len(calls) == before
     units=[args[1] for args in calls if args[0]=='systemd-run']
     assert units == ['--unit=luxnix-rollback-'+identifier,'--unit=luxnix-activate-'+identifier]
+    for args in calls:
+        if args[0] == 'systemd-run':
+            assert args.count('--setenv=PATH=' + runtime_path) == 1
+            assert args.index('--setenv=PATH=' + runtime_path) < args.index(a.sys.executable)
     assert sum(args[0]=='nix-store' for args in calls)==2
 
 

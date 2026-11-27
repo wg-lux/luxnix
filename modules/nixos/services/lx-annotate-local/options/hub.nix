@@ -35,6 +35,45 @@ in
             default = false;
             description = "Mark this host as the central lx-annotate hub node and enable central-node groundwork defaults.";
           };
+          studyPackageRollout = mkOption {
+            type = types.submodule {
+              options = {
+                channel = mkOption {
+                  type = types.strMatching "[a-z0-9][a-z0-9-]*";
+                  default = "gs-02";
+                  description = "Expected channel name in the LuxNix package index.";
+                };
+                baseUrl = mkOption {
+                  type = types.nullOr (types.strMatching "https://[A-Za-z0-9.-]+(:[0-9]+)?/?");
+                  default = null;
+                  description = "HTTPS origin of the package channel. The site's outbound hub client certificate and trust are used.";
+                };
+                networks = mkOption {
+                  type = types.attrsOf (
+                    types.listOf (
+                      types.submodule {
+                        options = {
+                          module = mkOption {
+                            type = types.strMatching "[A-Za-z0-9][A-Za-z0-9_.-]*";
+                            description = "Exact module name in the package channel.";
+                          };
+                          version = mkOption {
+                            type = types.strMatching "[0-9][A-Za-z0-9.+!_-]*";
+                            description = "Exact immutable package version in the channel.";
+                          };
+                        };
+                      }
+                    )
+                  );
+                  default = { };
+                  description = "Study network names and ordered package pins assigned to this host. List dependencies first.";
+                };
+                applyOnSwitch = lib.mkEnableOption "apply the study package plan at boot and on NixOS activation";
+              };
+            };
+            default = { };
+            description = "Declarative, additive installation of reviewed study packages and dependencies.";
+          };
           transferApi = mkOption {
             type = types.submodule {
               options = {
