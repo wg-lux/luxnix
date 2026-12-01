@@ -167,12 +167,17 @@ nix eval --json '.#nixosConfigurations.<host>.config.services.luxnix.lxAnnotateL
 
 Apply the reviewed configuration with `safe-switch` as described under
 **Safe remote activation** in the LuxNix Deployment Guide.
-By default, start `lx-annotate-study-package-rollout.service` explicitly on the
-target after deploying the configuration. When ready to include package
+By default, run `systemctl restart lx-annotate-study-package-rollout.service`
+on the target after deploying the configuration. This also applies a revised
+plan after an earlier successful run. When ready to include package
 installation in boot and activation, set
 `luxnix.lxAnnotateLocal.hub.studyPackageRollout.applyOnSwitch` to `true` in the
 selected inventory group. Check the unit result and the local Administration
 package list before expanding the rollout.
+
+To apply deployed pins to reachable study sites, use the Ansible rollout in
+`packages` mode under **LX-Annotate rollout to study machines** in the LuxNix
+Deployment Guide.
 
 The installer registers each unique pin through the existing channel client in
 order. A failed pin stops the unit. Earlier successful registrations remain

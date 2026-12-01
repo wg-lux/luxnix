@@ -81,6 +81,17 @@
   lx-annotate-streamable-migration.package = pkgs.zsh;
   lx-annotate-streamable-migration.exec = ''./scripts/lx-annotate-streamable-migration.sh "$@"'';
 
+  lx-annotate-study-rollout.package = pkgs.zsh;
+  lx-annotate-study-rollout.exec = ''
+    unset LUXNIX_STUDY_ROLLOUT_TTY
+    if [[ -t 0 ]]; then
+      export LUXNIX_STUDY_ROLLOUT_TTY="$(tty)"
+    fi
+    ANSIBLE_CONFIG="$PWD/conf/connectivity-ansible.cfg" ANSIBLE_HOST_KEY_CHECKING=True \
+      LUXNIX_UV_BIN=${pkgs.uv}/bin/uv bash scripts/run-ansible-playbook.sh \
+      ansible/playbooks/lx-annotate-study-rollout.yml -i ansible/inventory/hosts.ini "$@"
+  '';
+
   run-ansible.package = pkgs.zsh;
   run-ansible.exec = ''
     LUXNIX_UV_BIN=${pkgs.uv}/bin/uv \

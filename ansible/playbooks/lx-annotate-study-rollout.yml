@@ -1,0 +1,67 @@
+---
+- name: Roll out LX-Annotate to reachable study sites
+  hosts: 'active_clients:&gpu_client:&endoreg_client'
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Require a reviewed rollout scope and action
+      ansible.builtin.assert:
+        that:
+          - ansible_limit | default('') | length > 0
+          - lx_annotate_rollout_mode | default('') in ['switch', 'packages']
+          - >-
+            ansible_check_mode or lx_annotate_rollout_mode != 'switch' or
+            lookup('ansible.builtin.env', 'LUXNIX_STUDY_ROLLOUT_TTY') is match('^/dev/(pts/[0-9]+|tty[0-9]*)$')
+        fail_msg: >-
+          Set --limit and lx_annotate_rollout_mode=switch or packages.
+          Run a live switch from an interactive terminal using the Devenv wrapper.
+
+    - name: Verify pinned SSH and remote command execution
+      ansible.builtin.ping:
+      vars:
+        ansible_ssh_timeout: 10
+      register: lx_annotate_rollout_probe
+      ignore_unreachable: true
+      check_mode: false
+
+    - name: Report a site where SSH could not be established
+      ansible.builtin.debug:
+        msg: '{{ inventory_hostname }} skipped because its SSH probe was unreachable.'
+      when: lx_annotate_rollout_probe is unreachable
+
+    - name: Stop processing an unreachable site
+      ansible.builtin.meta: end_host
+      when: lx_annotate_rollout_probe is unreachable
+
+    - name: Report the action for this reachable site in check mode
+      ansible.builtin.debug:
+        msg: '{{ inventory_hostname }} is reachable and selected for {{ lx_annotate_rollout_mode }}.'
+      when: ansible_check_mode
+
+    - name: Switch to the reviewed NixOS generation from the controller
+      ansible.builtin.shell:
+        # Ansible workers have no interactive stdin. Give the existing helper
+        # the operator terminal so it can show impact and request confirmation.
+        cmd: >-
+          exec uv run python -m lx_administration.safe_switch {{ inventory_hostname | quote }}
+          < {{ study_rollout_terminal | quote }} > {{ study_rollout_terminal | quote }} 2>&1
+        chdir: '{{ playbook_dir }}/../..'
+      vars:
+        study_rollout_terminal: "{{ lookup('ansible.builtin.env', 'LUXNIX_STUDY_ROLLOUT_TTY') }}"
+      delegate_to: localhost
+      throttle: 1
+      # safe_switch exits 0 both after an activation and when the host already
+      # runs the reviewed generation, and its output goes to the operator
+      # terminal. Report the possible activation conservatively as a change.
+      changed_when: true
+      when: lx_annotate_rollout_mode == 'switch' and not ansible_check_mode
+
+    - name: Install the study package pins from the running configuration
+      ansible.builtin.systemd_service:
+        name: lx-annotate-study-package-rollout.service
+        state: restarted
+      become: true
+      vars:
+        ansible_become_user: root
+      throttle: 1
+      when: lx_annotate_rollout_mode == 'packages' and not ansible_check_mode

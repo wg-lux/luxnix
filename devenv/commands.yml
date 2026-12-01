@@ -416,6 +416,25 @@ commands:
       - Runs that Firefox under XWayland (MOZ_ENABLE_WAYLAND=0) and hard-reloads only its window (xdotool, Ctrl+Shift+R, matched by PID) once it is visible; a failed reload warns and keeps the tunnel open.
       - The wrapper changes no remote state; annotations and hub-export marking are made by the signed-in user in the application and audited there.
 
+  - id: lx-annotate-study-rollout
+    summary: Switch reachable study machines to the reviewed NixOS generation or install their configured LX-Annotate study packages.
+    risk: remote-state
+    operator_confirmation_required: true
+    usage: >-
+      devenv shell lx-annotate-study-rollout --limit <host-or-group>
+      -e lx_annotate_rollout_mode=<switch-or-packages> [ansible-playbook arguments...]
+    implementation: scripts/run-ansible-playbook.sh
+    playbook: ansible/playbooks/lx-annotate-study-rollout.yml
+    documentation: docs/deployment-guide.md
+    prerequisites:
+      - Review the target inventory, connectivity and deployment revision before applying.
+      - Switch mode requires a clean reviewed checkout and an interactive terminal.
+      - Packages mode requires deployed study package pins, channel access and root sudo on each target.
+    effects:
+      - Processes reachable active study sites one at a time for remote changes.
+      - Switch mode uses the guarded safe-switch workflow with per-host confirmation.
+      - Packages mode restarts the existing study package rollout unit and waits for it to finish.
+
   - id: run-ansible
     summary: Apply the main Ansible playbook to configured hosts.
     risk: remote-state

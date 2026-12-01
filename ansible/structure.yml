@@ -11,6 +11,9 @@ boundaries:
   - Local CMDB facts are sensitive and must not be committed
   - Remote changes require explicit target authorization and connectivity checks
 entrypoints:
+  - name: lx-annotate-study-rollout
+    file: playbooks/lx-annotate-study-rollout.yml
+    purpose: Switch reachable study sites through guarded remote activation or apply their deployed study package pins.
   - name: migration-boot
     file: playbooks/migration-boot.yml
     purpose: Stage one reviewed RAM image on one explicitly selected host; preserve its normal boot default.

@@ -47,6 +47,8 @@ The connectivity helper records operational output under `logs/`. Secret
 deployment tasks use `no_log`; do not add credential values to command-line
 arguments, logs, or debugging output.
 
+For the study-site playbook, see [LX-Annotate rollout to study machines](../../docs/deployment-guide.md#lx-annotate-rollout-to-study-machines).
+
 ## Layout
 
 - [`../site.yml`](../site.yml): active general-purpose plays used by

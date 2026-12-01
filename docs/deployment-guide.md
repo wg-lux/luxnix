@@ -507,6 +507,46 @@ hub's public X25519 recipient key and public CA certificates are distributed;
 the hub recipient private key, Vault unseal shares, and each node's application
 master key remain inside their respective security boundaries.
 
+## LX-Annotate rollout to study machines
+
+The playbook targets the intersection of `active_clients`, `gpu_client`, and
+`endoreg_client`, the same site selection used for hub enrollment. Review the
+inventory addresses, checkout revision, and locked inputs before a switch.
+Start with a single study machine to verify the release before targeting the
+whole group.
+
+```bash
+devenv shell lx-annotate-study-rollout --limit endoreg_client -e lx_annotate_rollout_mode=switch --list-hosts
+devenv shell check-connectivity 'active_clients:&gpu_client:&endoreg_client'
+devenv shell lx-annotate-study-rollout --limit endoreg_client -e lx_annotate_rollout_mode=switch --check
+```
+
+Use `--limit gc-06`, for example, for a single authorized study machine.
+`--check` probes SSH and reports the selected action. Each live run repeats
+the probe. Review unreachable hosts in the output and retry them when they
+are back online. A failed switch or package install is reported as a failure.
+
+- **Switch the LX-Annotate runtime.** Set the runtime package in the canonical
+  configuration and commit the reviewed revision. The playbook runs
+  `safe-switch` from the controller, one host at a time. It builds and
+  activates the full NixOS generation, shows the impact, and asks for each
+  hostname in an interactive terminal. The usual SSH verification and
+  rollback watchdog apply. [Safe remote activation](#safe-remote-activation)
+
+  ```bash
+  devenv shell lx-annotate-study-rollout --limit endoreg_client -e lx_annotate_rollout_mode=switch
+  ```
+
+- **Apply study packages.** Deploy the desired pins first. The playbook
+  restarts the rollout unit one host at a time and waits for the installer
+  to finish. Use `--ask-become-pass` when the selected hosts share a sudo
+  password, or run with a host-specific limit if they use different passwords.
+  Verify the installed versions in LX-Annotate Administration. [Study package rollout](guides/lx-package-channel.md#plan-and-apply-a-study-package-rollout)
+
+  ```bash
+  devenv shell lx-annotate-study-rollout --limit endoreg_client -e lx_annotate_rollout_mode=packages
+  ```
+
 ## Notes on old commands in historical docs
 
 Older docs may reference scripts such as `deploy-authorized-key.sh` or `deploy-openvpn-certificates*.sh`. Those scripts are not present in this repository; use the flow above.
