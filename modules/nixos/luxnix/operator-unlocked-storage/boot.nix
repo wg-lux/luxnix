@@ -26,6 +26,16 @@ let
     done
   '';
   enabled = cfg.enable && cfg.layout == "boot-luks";
+  plaintextSecretEnvironment = lib.optionalAttrs (
+    config.networking.hostName == "gc-06" && cfg.plaintextRootBridge
+  ) { LUXNIX_GC06_PLAINTEXT_SECRETS = "1"; };
+  plaintextSecretServices = [
+    "managed-secrets-setup"
+    "vault-auth-setup"
+    "luxnix-vault-issue-hub-client-certificate"
+    "lx-annotate-runtime-env"
+    "lx-annotate-identity-salts"
+  ];
   recoveryHint = "Problems? Press Ctrl+Alt+Del and choose recovery media or a compatible system.";
   refusePlaintext = ''
     echo 'Root has no LUKS2 header; this generation requires encrypted root.' >&2
@@ -633,6 +643,8 @@ in
                 # systemctl --failed and the journal, but the service still starts.
                 wants = [ "${check name}.service" ];
                 after = [ "${check name}.service" ];
+                environment = lib.optionalAttrs (builtins.elem name plaintextSecretServices)
+                  plaintextSecretEnvironment;
               }
             ]
           ) cfg.guardedServices)
@@ -641,6 +653,7 @@ in
             lib.nameValuePair (check name) (
               lib.recursiveUpdate (guard requiredPaths) {
                 description = "Verify mounted encrypted storage before ${name}; see storage migration runbook";
+                environment = plaintextSecretEnvironment;
                 path = [
                   pkgs.util-linux
                   pkgs.cryptsetup

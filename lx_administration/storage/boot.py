@@ -84,8 +84,8 @@ def verify_mount(path: str, expected: str, expected_type: str | None = None,
         raise
     if os.stat(source).st_rdev != expected_info.st_rdev:
         raise ValueError(f"Unexpected backing device at {path}")
-    if encrypted:
-        encrypted_storage(Path(path))
+    if encrypted and encrypted_storage(Path(path)):
+        return  # The opted-in gc-06 verifier already matched the sole member.
     # Install mode still rejects incomplete members; runtime requires LUKS2 too.
     for device in filesystem_devices(fs):
         if encrypted:

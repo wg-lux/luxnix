@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import sys
 import uuid
 
 SYS_BLOCK = Path("/sys/block")
@@ -157,11 +158,37 @@ def _require_protected_swap() -> None:
             raise ValueError("Plaintext secret handling requires encrypted swap")
 
 
-def encrypted_storage(path: Path, *, allow_runtime: bool = False) -> None:
+def _plaintext_bridge(devices: list[str]) -> bool:
+    if (
+        os.environ.get("LUXNIX_GC06_PLAINTEXT_SECRETS") != "1"
+        or os.uname().nodename.split(".", 1)[0] != "gc-06"
+        or len(devices) != 1
+    ):
+        return False
+    root = _mounted_filesystem(Path("/")).get("source")
+    if not isinstance(root, str) or not root.startswith("/dev/"):
+        return False
+    root_device = os.stat(root.split("[", 1)[0])
+    destination = os.stat(devices[0])
+    if (
+        not stat.S_ISBLK(root_device.st_mode)
+        or not stat.S_ISBLK(destination.st_mode)
+        or root_device.st_rdev != destination.st_rdev
+    ):
+        return False
+    number = f"{os.major(root_device.st_rdev)}:{os.minor(root_device.st_rdev)}"
+    try:
+        uuid_file = Path("/sys/dev/block") / number / "dm" / "uuid"
+        return uuid_file.read_text().strip() == "LUXNIX-PLAINTEXT-ROOT"
+    except FileNotFoundError:
+        return False
+
+
+def encrypted_storage(path: Path, *, allow_runtime: bool = False) -> bool:
     """Require every backing-device branch to cross an encryption mapping.
 
     The caller must retain mount ordering and protect parent directories against
-    concurrent replacement. This probe neither unlocks nor changes storage.
+    concurrent replacement. Return true only if the gc-06 bridge was used.
     """
     if not path.is_absolute() or ".." in path.parts or path.resolve() != path:
         raise ValueError("Secret storage requires absolute paths without symlinks")
@@ -171,10 +198,19 @@ def encrypted_storage(path: Path, *, allow_runtime: bool = False) -> None:
         existing = existing.parent
     filesystem = _mounted_filesystem(existing)
     if allow_runtime and filesystem.get("fstype") == "tmpfs":
-        return
+        return False
     if filesystem.get("fstype") in {"tmpfs", "ramfs", "overlay"}:
         raise ValueError("Persistent secrets require encrypted block storage")
-    _require_encrypted_filesystem(filesystem)
+    devices = filesystem_devices(filesystem)
+    if _plaintext_bridge(devices):
+        print(
+            "WARNING: gc-06 plaintext root bridge admitted unencrypted secret storage.",
+            file=sys.stderr,
+        )
+        return True
+    for device in devices:
+        _require_encrypted_device(device)
+    return False
 
 
 def main() -> None:

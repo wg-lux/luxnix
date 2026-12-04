@@ -97,6 +97,65 @@ def test_stacked_mounts_require_identical_encrypted_sources(
 
 
 @pytest.mark.parametrize(
+    "host,opt_in,uuid,members,swap,allowed",
+    [
+        ("gc-06", True, "LUXNIX-PLAINTEXT-ROOT", ["root"], True, True),
+        ("gc-06", False, "LUXNIX-PLAINTEXT-ROOT", ["root"], True, False),
+        ("gc-09", True, "LUXNIX-PLAINTEXT-ROOT", ["root"], True, False),
+        ("gc-06", True, "CRYPT-LUKS2-root", ["root"], True, False),
+        ("gc-06", True, "LUXNIX-PLAINTEXT-ROOT", ["other"], True, False),
+        ("gc-06", True, "LUXNIX-PLAINTEXT-ROOT", ["root", "other"], True, False),
+        ("gc-06", True, "LUXNIX-PLAINTEXT-ROOT", ["root"], False, False),
+    ],
+)
+def test_plaintext_bridge_is_limited_to_gc06_active_root(
+    monkeypatch, tmp_path, capsys, host, opt_in, uuid, members, swap, allowed
+):
+    monkeypatch.setenv("LUXNIX_GC06_PLAINTEXT_SECRETS", "1" if opt_in else "")
+    monkeypatch.setattr(os, "uname", lambda: SimpleNamespace(nodename=host))
+    monkeypatch.setattr(
+        storage, "_mounted_filesystem",
+        lambda path: {"source": "/dev/root[/subvolume]", "fstype": "btrfs"},
+    )
+    monkeypatch.setattr(
+        storage, "filesystem_devices", lambda fs: [f"/dev/{name}" for name in members]
+    )
+    original_stat = os.stat
+
+    def device_stat(path, *args, **kwargs):
+        if path in ("/dev/root", "/dev/other"):
+            return SimpleNamespace(
+                st_mode=stat.S_IFBLK, st_rdev=os.makedev(253, path == "/dev/other")
+            )
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", device_stat)
+
+    def read_uuid(path):
+        assert path == Path("/sys/dev/block/253:0/dm/uuid")
+        return uuid
+
+    monkeypatch.setattr(Path, "read_text", read_uuid)
+
+    def require_protected_swap():
+        if not swap:
+            raise ValueError("unprotected swap")
+
+    def require_encrypted_device(device):
+        raise ValueError("unencrypted device")
+
+    monkeypatch.setattr(storage, "_require_protected_swap", require_protected_swap)
+    monkeypatch.setattr(storage, "_require_encrypted_device", require_encrypted_device)
+    if allowed:
+        assert storage.encrypted_storage(tmp_path) is True
+        assert "admitted unencrypted secret storage" in capsys.readouterr().err
+    else:
+        with pytest.raises(ValueError, match="unprotected swap|unencrypted device"):
+            storage.encrypted_storage(tmp_path)
+        assert not capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
     "second", [{"source": "/dev/mapper/test", "fstype": "tmpfs"}, None]
 )
 def test_stacked_mounts_reject_conflicting_types_or_malformed_entries(
