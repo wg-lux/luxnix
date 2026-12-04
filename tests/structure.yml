@@ -263,7 +263,7 @@ entrypoints:
     purpose: Build the recovery helper with ShellCheck enabled and verify empty-service refusal before unlock or startup.
   - name: operator-unlocked-storage
     file: test_operator_unlocked_storage.py
-    purpose: Evaluate reusable storage validation, dependency gates, disabled isolation and generated site layouts.
+    purpose: Evaluate reusable storage validation, mount dependencies, advisory service checks, disabled isolation and generated site layouts.
   - name: runtime-private-credentials
     file: test_runtime_private_credentials.py
     purpose: Verify private runtime credential copies preserve source values and reject invalid inputs without replacing existing copies.

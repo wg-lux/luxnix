@@ -39,7 +39,7 @@ the handoff before proceeding.
 | --- | --- |
 | **Recovery review** or **Backup approval is pending** | Return to the installed system and run `devenv shell luxnix migrate` from the reviewed checkout. Review the encrypted credential backup and the recorded data-backup outcome. Then [re-arm the one-shot entry](#two-machines-the-standard-setup) and boot it again. Keep the existing plan. |
 | **Next step: provision**, with no interruption reported | Run `luxnix-migration run --apply`, check the target disk serials and give typed approval. Enter the LUKS passphrase at the prompt privately. |
-| Conversion already started, **Access is prepared**, or recovery is requested | Stay in RAM. If access is prepared, run the [prepared review](boot-storage-migration.md#prepared-review-in-the-ram-environment). For a reported interruption, follow [interrupted setup](boot-storage-migration.md#interrupted-setup) using the existing plan and journal. |
+| Conversion already started, or **Login and unlock files are ready** | Stay in the temporary system and run `luxnix-migration run --apply` again. It resumes encryption or checks the existing filesystems and continues. For an interrupted installation, use the [install-only retry](boot-storage-migration.md#interrupted-setup). |
 
 ### Run the machine checks over SSH
 
@@ -411,10 +411,10 @@ It mounts the plan's recovery drive at `/recovery` when nothing is mounted
 there. Images built before 2026-11-13 need `mkdir -p /recovery` and
 `mount -o nosuid,nodev /dev/disk/by-uuid/<recovery-uuid> /recovery` first.
 
-At **Access is prepared**, pause for the
-[prepared review](boot-storage-migration.md#prepared-review-in-the-ram-environment).
-It gives the exact commands and expected results for all four assessments; `lsblk`
-alone does not verify the boot artifacts, recovery credential or password receipt.
+After **Login and unlock files are ready**, the
+[prepared review](boot-storage-migration.md#prepared-review-in-the-ram-environment)
+runs automatically and stops on the first failed check; installation follows only
+when it passes.
 
 `luxnix-migration` finds this host's saved plan, checks the plan's source copy in
 `/recovery/luxnix-state/sources/<revision>` against its revision and `flake.lock`,

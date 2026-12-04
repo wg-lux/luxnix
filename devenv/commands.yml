@@ -330,12 +330,12 @@ commands:
       - Provisioning runs only on the verified target in a trusted installer with fresh recovery evidence and unmounted selected disks.
       - Only installation in-place and source_retention in-place are accepted; destructive plans are retired.
     effects:
-      - Guide resumes the configured host workflow; checks require the operator's actual results, with ACKNOWLEDGED for a backup risk waiver and VERIFIED for completed checks. Encryption retains its installer-only identity checks and typed approval.
+      - Guide resumes the configured host workflow; checks require the operator's actual results, with ACKNOWLEDGED for a backup risk waiver and ACCEPT BACKUP to approve the displayed review. Encryption retains its installer-only identity checks and typed approval.
       - Identity salts need no operator decision; the host creates, recovers and keeps them automatically on encrypted storage.
       - Guide creates per-host custody only after typed approval. It preserves existing images and copies missing credentials to verified encrypted custody.
       - Guide --preflight-only checks the saved disks and credential custody without recording a recovery review or starting conversion.
       - Explicit planning or the migration guide can replace an outdated unstarted plan under the execution serialization boundary, retaining <state>.superseded-<id>. Inspection never replaces plans, and started plans cannot be replaced.
-      - Setup-media previews USB/removable filesystems; apply mounts one existing filesystem at /recovery, requires 1 GiB free, prepares private state and continues planning. Multiple candidates require --device; no formatting or automatic install.
+      - Setup-media previews USB/removable filesystems; apply mounts one existing filesystem at /recovery, requires 1 GiB free, prepares private state and continues planning. Reuses the selected mounted drive when other candidates are present; use --device to choose when still ambiguous.
       - Observe runs on the target and emits reviewed disk/hardware facts as YAML without writes; no substitute disk selection.
       - Plan reads boot_storage.hosts from Autoconf and builds only the system closure; private journals live under boot_storage.state_root/host.
       - Default output explains the operator checklist and next command; --json retains structured output. Review asks for explicit confirmation of each completed check and records existing operator notes through the canonical attestation gate.
@@ -343,7 +343,9 @@ commands:
       - Advance at the provisioning step with apply requires a real terminal and exact host, plan and serial confirmation before encrypting the existing root partition in place.
       - Durable typed intent and pre-conversion disk metadata are saved before execution. Interrupted encryption resumes from the LUKS2 header; there is no formatter.
       - Recover with apply verifies and accepts only the existing layout after named administrator confirmation; it never formats.
-      - Advance with apply delegates eligible access preparation or separately confirmed installation through existing gates. No automatic key rotation, evidence approval, reboot or backup cleanup.
+      - Advance with apply delegates eligible access preparation, then runs the automated prepared review (disk identity, closure, root guard, password receipt, consolidation, swap) and records it; installation stays separately confirmed. No automatic key rotation, reboot or backup cleanup.
+      - In the temporary migration system, run --apply continues the saved plan. A stopped installation can be reviewed and retried with run --apply --retry-install.
+      - The final check verifies the planned system, cryptroot, mounts and encrypted volumes. Failed advisory storage checks appear as warnings; required checks and failed services still block final approval.
 
   - id: boot-storage-migration
     summary: Plan, record reviewed evidence and install the selected LUKS2 encrypted-root target.

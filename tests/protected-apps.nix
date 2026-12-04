@@ -51,7 +51,8 @@ in
 assert !failed evaluation;
 assert !(empty.systemd.services ? podman-records);
 assert !empty.virtualisation.podman.enable;
-assert builtins.elem "luxnix-storage-check-podman-records.service" service.requires;
+assert builtins.elem "luxnix-storage-check-podman-records.service" service.wants;
+assert !(builtins.elem "luxnix-storage-check-podman-records.service" service.requires);
 assert builtins.elem "srv-records.mount" service.bindsTo;
 assert builtins.elem mount service.unitConfig.RequiresMountsFor;
 assert container.user == "901:902";

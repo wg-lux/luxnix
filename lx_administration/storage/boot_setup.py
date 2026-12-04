@@ -1250,12 +1250,33 @@ def record_review(
     )
 
 
+def storage_check_is_advisory(unit: str) -> bool:
+    prefix = "luxnix-storage-check-"
+    if not unit.startswith(prefix) or not unit.endswith(".service"):
+        return False
+    service = unit.removeprefix(prefix)
+    dependencies = subprocess.run(
+        ["systemctl", "show", "--property=Wants,Requires", "--", service],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if dependencies.returncode:
+        return False
+    properties = dict(
+        line.split("=", 1) for line in dependencies.stdout.splitlines() if "=" in line
+    )
+    return unit in properties.get("Wants", "").split() and unit not in properties.get(
+        "Requires", ""
+    ).split()
+
+
 def acceptance_findings(plan: dict) -> list[str]:
     """What is wrong on the booted encrypted host; empty means accepted.
 
     The booted generation and encrypted root are checked by attest() through
     verify_booted(); this adds the declared mounts, unlocked secondary volumes and
-    failed units, which are the observable signs of a working boot.
+    failed units. Storage checks configured as advice are shown as warnings.
     """
     findings = []
     for mount, expected in plan["config"]["mounts"].items():
@@ -1270,7 +1291,17 @@ def acceptance_findings(plan: dict) -> list[str]:
     )  # fmt: skip
     if failed.returncode:
         findings.append("systemctl could not list failed units")
-    findings += [f"failed unit: {line.split()[0]}" for line in failed.stdout.splitlines() if line.strip()]
+    for line in failed.stdout.splitlines():
+        if line.strip():
+            unit = line.split()[0]
+            if storage_check_is_advisory(unit):
+                print(
+                    f"Storage warning: {unit}. "
+                    f"See `journalctl -b -u {unit}` for details.",
+                    file=sys.stderr,
+                )
+            else:
+                findings.append(f"failed unit: {unit}")
     return findings
 
 
@@ -1299,7 +1330,7 @@ def accept_installed(state: Path) -> None:
             "plan_id": plan["plan_id"],
             "closure": plan["config"]["closure"],
             "checks": ["booted-planned-system", "encrypted-root", "mounts",
-                       "unlocked-volumes", "no-failed-units"],
+                       "unlocked-volumes", "no-blocking-unit-failures"],
             "human_checks": list(step.required_checks),
             "recorded_at": time.time(),
         },

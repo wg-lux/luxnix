@@ -27,7 +27,7 @@ entrypoints:
   purpose: Restrict opt-in scheduled upgrades to reviewed immutable revisions staged for a separate operator reboot.
 - name: boot-storage
   file: luxnix/operator-unlocked-storage/boot.nix
-  purpose: LUKS2 root unlock with no plaintext fallback by default, explicit password setup, secondary crypttab, layout-aware operator start, opt-in initrd SSH unlock with a one-time host identity command, opt-in USB key-file unlock with passphrase fallback, and strict encrypted storage checks.
+  purpose: LUKS2 root unlock with no plaintext fallback by default, explicit password setup, secondary crypttab, layout-aware operator start, opt-in initrd SSH unlock with a one-time host identity command, opt-in USB key-file unlock with passphrase fallback, and advisory service storage checks with enforced mount dependencies.
 - name: root-storage-guard
   file: luxnix/operator-unlocked-storage/root-guard.nix
   purpose: Publish each generation's root-storage contract and enforce the target-host preflight before activation.
@@ -57,7 +57,7 @@ entrypoints:
   purpose: Opt-in TPM-bound client identity and release fetch command; not wired into unlock.
 - name: operator-unlocked-storage
   file: luxnix/operator-unlocked-storage/default.nix
-  purpose: Shared boot LUKS policy and root setup helper, legacy-container compatibility and guarded native mount override normalization.
+  purpose: Shared boot LUKS policy and root setup helper, legacy-container compatibility, guarded native mount override normalization, and advisory service storage checks.
 - name: operator-storage-helper
   file: luxnix/operator-storage-helper/default.nix
   purpose: Legacy-container recovery helper; omitted from boot-LUKS systems.

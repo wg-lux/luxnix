@@ -629,7 +629,9 @@ in
                 wantedBy = lib.mkForce [ ];
               })
               {
-                requires = [ "${check name}.service" ];
+                # Recommend, do not block: a failed check stays visible in
+                # systemctl --failed and the journal, but the service still starts.
+                wants = [ "${check name}.service" ];
                 after = [ "${check name}.service" ];
               }
             ]

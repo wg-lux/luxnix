@@ -298,7 +298,7 @@ def test_next_requires_actual_recovery_evidence(environment):
     root, _, _, calls, _ = environment
     step = setup.advance(root)
     assert step.action == setup.Action.ASSESS
-    assert "console_boot_tested" in step.required_checks
+    assert "in_place_backup_acknowledged" in step.required_checks
     with pytest.raises(migration.MigrationError, match="Record actual recovery"):
         setup.advance(root, apply=True)
     assert calls == []
@@ -318,12 +318,16 @@ def test_sequenced_access_and_install_preserve_recorded_mount_binding(
         assert expected_mounts == mounts
         calls.append("access")
 
+    def review(state):
+        # The automated review records the prepared assessment itself.
+        calls.append("prepared-review")
+        seed_assessment((root, plan, progress), "prepared", tmp_path)
+        return state / "prepared-automated.json"
+
     monkeypatch.setattr(migration, "prepare_access", access)
+    monkeypatch.setattr(migration, "prepared_review", review)
     setup.advance(root, apply=True)
-    assert calls[-1] == "access"
-    # Automation never claims that credential/restore/recovery checks were done.
-    assert "prepared" not in migration.load_progress(root, plan)["attestations"]
-    seed_assessment((root, plan, progress), "prepared", tmp_path)
+    assert calls[-2:] == ["access", "prepared-review"]
 
     def install(state, *, expected_mounts):
         assert expected_mounts == mounts
@@ -902,11 +906,11 @@ def test_human_output_explains_recovery_and_exact_next_command(state, capsys):
         plan_id=plan["plan_id"],
         stage="recovery",
         reason="Operator review required",
-        required_checks=["console_boot_tested"],
+        required_checks=["plaintext_remnants_reviewed"],
     )
     setup.show_step(step, root, Path("/reviewed/autoconf/config.yml"))
     output = capsys.readouterr().out
-    assert "physical console" in output
+    assert "plaintext root" in output
     assert "devenv shell luxnix storage review" in output
     assert str(root / "recovery-notes.txt") in output
     assert "Rerunning plan will not complete" in output
@@ -926,7 +930,7 @@ def test_review_requires_explicit_checks_and_delegates_attestation(
         plan_id=plan["plan_id"],
         stage="recovery",
         reason="Operator review required",
-        required_checks=["console_boot_tested"],
+        required_checks=["plaintext_remnants_reviewed"],
     )
     monkeypatch.setattr(setup, "next_step", lambda p: step)
     monkeypatch.setattr(setup.sys.stdin, "isatty", lambda: True)
@@ -942,7 +946,7 @@ def test_review_requires_explicit_checks_and_delegates_attestation(
     if answer == "VERIFIED":
         setup.review(root, "operator", report)
         assert recorded[0][0] == "recovery"
-        assert recorded[0][1]["checks"] == {"console_boot_tested": True}
+        assert recorded[0][1]["checks"] == {"plaintext_remnants_reviewed": True}
         assert recorded[0][1]["artifacts"] == [str(report)]
         assert recorded[0][2] == "operator"
     else:
@@ -969,7 +973,7 @@ def test_review_rejects_empty_or_changed_notes(state, monkeypatch, changed):
         plan_id=plan["plan_id"],
         stage="recovery",
         reason="Review required",
-        required_checks=["console_boot_tested"],
+        required_checks=["plaintext_remnants_reviewed"],
     )
     monkeypatch.setattr(setup, "next_step", lambda p: step)
     monkeypatch.setattr(setup.sys.stdin, "isatty", lambda: True)
@@ -1265,6 +1269,24 @@ def test_prepared_target_reopens_after_restart(state, monkeypatch):
     monkeypatch.setattr(in_place, "mount_target", lambda *a: calls.append("mount"))
     assert setup.prepared_mounts(root) == records
     assert calls == ["/dev/saved", "mount"]
+
+
+@pytest.mark.parametrize("required", [False, True])
+def test_final_review_respects_advisory_storage_check(monkeypatch, capsys, required):
+    check = "luxnix-storage-check-nginx.service"
+
+    def run(argv, **kwargs):
+        if argv[1] == "list-units":
+            output = f"{check} loaded failed failed Storage check\n"
+        else:
+            assert argv[-1] == "nginx.service"
+            output = f"Wants={check}\nRequires={check if required else ''}\n"
+        return subprocess.CompletedProcess(argv, 0, stdout=output)
+
+    monkeypatch.setattr(setup.subprocess, "run", run)
+    findings = setup.acceptance_findings({"config": {"mounts": {}, "crypttab": ""}})
+    assert findings == ([f"failed unit: {check}"] if required else [])
+    assert ("Storage warning" in capsys.readouterr().err) is not required
 
 
 def test_install_retry_reuses_current_review(state, monkeypatch, capsys):
@@ -1574,3 +1596,56 @@ def test_run_stopped_before_any_disk_change_does_not_pin_the_old_source(
     assert bool(probed) == (phase != setup.Phase.PLANNED)
     if probed and replaced:
         assert "stopped before any disk change" in capsys.readouterr().out
+
+
+def test_acceptance_lists_every_observable_failure(monkeypatch):
+    plan = {"config": {
+        "mounts": {"/": {"fsType": "btrfs"}, "/tmp": {"fsType": "tmpfs"},
+                   "/data": {"fsType": "btrfs"}},
+        "crypttab": "data /dev/disk/by-partlabel/data /etc/luks-keys/data.key luks\n",
+    }}  # fmt: skip
+    monkeypatch.setattr(setup.os.path, "ismount", lambda path: path == "/")
+    monkeypatch.setattr(setup.Path, "exists", lambda self: False)
+    monkeypatch.setattr(
+        setup.subprocess, "run",
+        lambda *a, **k: setup.subprocess.CompletedProcess(
+            a, 0, stdout="nginx.service loaded failed failed nginx\n"),
+    )  # fmt: skip
+    assert setup.acceptance_findings(plan) == [
+        "/data is not mounted",
+        "encrypted volume data is not unlocked",
+        "failed unit: nginx.service",
+    ]
+
+
+def test_acceptance_passes_without_questions_on_a_healthy_boot(state, monkeypatch):
+    root, plan, _ = state
+    step = setup.NextStep(
+        action=setup.Action.ACCEPT, host="gc-09", plan_id=plan["plan_id"],
+        stage="acceptance", reason="accept", required_checks=[],
+    )  # fmt: skip
+    monkeypatch.setattr(setup, "next_step", lambda p: step)
+    monkeypatch.setattr(migration, "verify_booted", lambda plan: None)
+    monkeypatch.setattr(setup, "acceptance_findings", lambda plan: [])
+    monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("asked a question"))
+    recorded = []
+    monkeypatch.setattr(
+        migration, "attest",
+        lambda s, stage, evidence, assessor, *, kind: recorded.append((stage, kind)),
+    )  # fmt: skip
+    setup.accept_installed(root)
+    assert recorded == [("acceptance", "automated-check")]
+
+
+def test_acceptance_refuses_failures_before_recording(state, monkeypatch):
+    root, plan, _ = state
+    step = setup.NextStep(
+        action=setup.Action.ACCEPT, host="gc-09", plan_id=plan["plan_id"],
+        stage="acceptance", reason="accept", required_checks=[],
+    )  # fmt: skip
+    monkeypatch.setattr(setup, "next_step", lambda p: step)
+    monkeypatch.setattr(migration, "verify_booted", lambda plan: None)
+    monkeypatch.setattr(setup, "acceptance_findings", lambda plan: ["failed unit: x"])
+    monkeypatch.setattr(migration, "attest", lambda *a, **k: pytest.fail("recorded"))
+    with pytest.raises(migration.MigrationError, match="failed unit: x"):
+        setup.accept_installed(root)

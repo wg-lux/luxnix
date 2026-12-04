@@ -39,7 +39,7 @@ def hosts():
             inherit (v) device options depends;
           }) c.fileSystems;
           services = builtins.mapAttrs (_: v: {
-            inherit (v) bindsTo unitConfig requires after;
+            inherit (v) bindsTo unitConfig requires wants after;
           }) (f.inputs.nixpkgs.lib.filterAttrs (n: _: builtins.elem n [
             "vault-auth-setup" "managed-secrets-setup" "lx-annotate-identity-salts"
             "lx-annotate-runtime-env" "postgresql" "postgresql-setup"
@@ -137,7 +137,9 @@ def test_mounts_and_startup_guards_survive_inventory_merging(hosts, host):
     for service, paths in guards.items():
         unit = c["services"][service]
         check_name = "luxnix-storage-check-" + service
-        assert check_name + ".service" in unit["requires"]
+        # Recommend, do not block: the check runs first but cannot stop the service.
+        assert check_name + ".service" in unit["wants"]
+        assert check_name + ".service" not in unit["requires"]
         assert check_name + ".service" in unit["after"]
         check = c["checks"][check_name]
         assert check["serviceConfig"]["User"] == "root"

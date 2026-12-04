@@ -330,7 +330,7 @@ def test_reject_missing_and_changed_prior_evidence(state, tmp_path, monkeypatch)
 def test_human_assessment_requires_exact_checks_and_artifacts(state, tmp_path):
     root, plan, _ = state
     report, _ = evidence(
-        tmp_path, plan, "recovery", checks={"console_boot_tested": True}
+        tmp_path, plan, "recovery", checks={"luxnix_recovery_usb_booted": True}
     )
     with pytest.raises(migration.MigrationError, match="Every required"):
         migration.attest(root, "recovery", report, "Test reviewer")
@@ -342,10 +342,10 @@ def test_human_assessment_requires_exact_checks_and_artifacts(state, tmp_path):
         migration.attest(root, "recovery", report, "Test reviewer")
 
 
-def test_preservation_keeps_vault_recovery_requirement(state, tmp_path):
+def test_preservation_keeps_plaintext_review_requirement(state, tmp_path):
     root, plan, _ = state
     checks = dict.fromkeys(migration.required_checks("recovery", plan), True)
-    assert checks.pop("vault_recovery_tested") is True
+    assert checks.pop("plaintext_remnants_reviewed") is True
     report, _ = evidence(tmp_path, plan, "recovery", checks=checks)
     with pytest.raises(migration.MigrationError, match="Every required"):
         migration.attest(root, "recovery", report, "Test reviewer")
@@ -1221,3 +1221,18 @@ def test_a_checksum_verified_copy_is_a_distinct_backup_outcome(state, monkeypatc
     record["checks"]["in_place_backup_acknowledged"]["backup"]["restore_test"] = "x"
     migration.atomic_json(root / migration.RECOVERY_CHECKS, record)
     assert migration.data_recovery(root, plan, progress)["status"] == "unknown"
+
+
+def test_older_stricter_assessment_still_satisfies_reduced_checks(state, tmp_path):
+    """Plans recorded under the longer checklist keep working after the reduction."""
+    root, plan, progress = state
+    seed_assessment(state, "recovery", tmp_path)
+    progress = migration.load_progress(root, plan)
+    record = progress["attestations"]["recovery"]
+    record["checks"] = sorted({*record["checks"], "console_boot_tested"})
+    migration.check_attestation("recovery", plan, progress)
+    record["kind"] = "automated-check"
+    migration.check_attestation("recovery", plan, progress)
+    record["kind"] = "guess"
+    with pytest.raises(migration.MigrationError, match="Invalid assessment"):
+        migration.check_attestation("recovery", plan, progress)
