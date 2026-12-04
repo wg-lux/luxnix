@@ -1423,6 +1423,11 @@ def main(argv: list[str] | None = None) -> None:
             )
         if action == "guide":
             command.add_argument(
+                "--preflight-only",
+                action="store_true",
+                help="Check disks and custody without recording a recovery review",
+            )
+            command.add_argument(
                 "--custody",
                 type=Path,
                 help="Already mounted encrypted directory to use for custody instead "
@@ -1470,7 +1475,8 @@ def main(argv: list[str] | None = None) -> None:
                 from lx_administration.storage import boot_guide
 
                 boot_guide.run(
-                    host, args.config, device=args.device, custody=args.custody
+                    host, args.config, device=args.device, custody=args.custody,
+                    preflight_only=args.preflight_only,
                 )
                 return
             # Only explicit planning can replace a saved plan. Inspection and

@@ -4,6 +4,85 @@ The RAM environment is a small system that runs entirely in memory, so the root
 disk can be converted while nothing uses it. Starting it changes nothing on its
 own, and the existing boot generations stay.
 
+## Already at the RAM terminal
+
+Keep the recovery drive attached and plug in mains power. In the root shell
+that opens after `BOOT UNVERIFIED`, run:
+
+```sh
+luxnix-migration next
+```
+
+This opens the saved plan and tells you what is due next. It can mount the
+recovery drive at `/recovery` to read the plan. It does not convert or install
+anything. Check that the host and plan on screen match the machine you intend
+to migrate. If the command stops, write down the reason before proceeding.
+
+If the error names a missing `.lock` in the host's plan directory, check that
+the correct recovery drive is mounted and the expected plan is present. For
+an incomplete handoff, restore only the missing empty lock file. Set `state`
+to the host directory printed in the error:
+
+```sh
+state=/recovery/luxnix-state/HOST
+mountpoint -q /recovery && test -s "$state/plan.json" &&
+  test ! -e "$state/.lock" && test ! -L "$state/.lock" &&
+  (umask 077; set -C; : > "$state/.lock") &&
+  chown --reference="$state" -- "$state/.lock" &&
+  luxnix-migration next
+```
+
+Keep an existing lock file in place. If the plan itself is missing, verify
+the handoff before proceeding.
+
+| What the guide reports | What to do |
+| --- | --- |
+| **Recovery review** and secret preflight is missing or expired | If no conversion has started, return to the installed system. In the reviewed checkout, run `devenv shell luxnix migrate` to verify encrypted credential custody and complete the recovery review. Then [re-arm the one-shot entry](#two-machines-the-standard-setup) and boot it again. Keep the existing plan. |
+| **Recovery review** and secret preflight has passed | Complete the listed checks and record the results. Use the guided command below to enter the results and confirm each check you performed. If an independent backup restore or either recovery USB boot test is still due for your host, pause and complete it before confirming. |
+| **Next step: provision**, with no interruption reported | Confirm the tested backup and recovery access are ready, then use the guided command below. Enter the LUKS passphrase at the prompt, privately. |
+| Conversion already started, **Access is prepared**, or recovery is requested | Stay in RAM. If access is prepared, run the [prepared review](boot-storage-migration.md#prepared-review-in-the-ram-environment). For a reported interruption, follow [interrupted setup](boot-storage-migration.md#interrupted-setup) using the existing plan and journal. |
+
+### Run the machine checks over SSH
+
+On the installed system, open an interactive SSH terminal and run this from
+the checkout named by the saved plan:
+
+```sh
+devenv shell luxnix migrate --preflight-only
+```
+
+This verifies the selected disks and writes a credential preflight receipt
+when the custody copies and the administrator password pass. It leaves the
+recovery review open. A restore test and firmware USB boots require their own
+evidence. The normal migration guide presents the recovery checklist together
+for a single confirmation after the checks are complete.
+
+Default custody is per host, under `/recovery/luxnix-state/luxnix-custody-HOST.luks`.
+The prompt names the file you are opening. Its passphrase is separate from
+the administrator password and the LUKS passphrase you choose for root during
+conversion. To use custody from an older shared image, open it explicitly and
+pass its mounted private directory using `--custody`.
+
+When the required checks are complete, start or continue the guided workflow:
+
+```sh
+luxnix-migration run --apply
+```
+
+An empty description at the notes prompt pauses the guide. Type `VERIFIED`
+only for a check you completed. The separate `ENCRYPT IN PLACE` prompt is the
+approval to begin conversion. Stay in RAM after conversion starts until the
+installer confirms the new boot default. Then do the first cold boot at the
+physical console and verify unlock, login, sudo and application data before
+recording acceptance from the installed system.
+
+If the admission service fails before opening a shell, capture the line
+beginning with `Migration boot refused:` from the screen. If it says
+`Local console approval declined`, the prompt expects the host and the full
+**12-character revision prefix** shown on that screen. If you have a RAM shell,
+`journalctl -b -u luxnix-migration-admission.service --no-pager` shows messages
+from this boot. The boot approval alone starts no conversion.
+
 ## Two machines: the standard setup
 
 The standard migration uses two machines on the same wired management network:

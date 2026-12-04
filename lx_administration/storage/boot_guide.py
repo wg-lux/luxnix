@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 from lx_administration.storage import boot_migration as migration
@@ -25,11 +26,6 @@ from lx_administration.storage import (
 from lx_administration.storage.boot_migration import Stopped
 from lx_administration.utils.file_operations import atomic_write_file
 
-CUSTODY_FILE = Path("/recovery/luxnix-custody.luks")
-CUSTODY_MAPPING = "luxnix-custody"
-CUSTODY_MOUNT = Path("/run/luxnix-custody")
-CUSTODY_DIRECTORY = CUSTODY_MOUNT / "custody"
-CUSTODY_SIZE = "2G"
 ANSWERS = migration.RECOVERY_CHECKS
 GUIDED_NOTES = "recovery-notes-guided.txt"
 ANSWER_LIFETIME = 24 * 3600
@@ -58,9 +54,8 @@ def interactive(*command: str) -> None:
     if result.returncode:
         raise migration.MigrationError(
             f"{Path(command[0]).name} failed (exit {result.returncode}); "
-            "it may have partially completed. Inspect custody at "
-            f"{CUSTODY_FILE} and {CUSTODY_MOUNT} before retrying; "
-            "preserve the custody file and journal."
+            "it may have partially completed. Preserve the custody file and "
+            "journal before retrying."
         )
 
 
@@ -68,88 +63,143 @@ def quiet(*command: str) -> bool:
     return secret_preflight.privileged(*command).returncode == 0
 
 
-def custody_mounted() -> bool:
-    return quiet("mountpoint", "-q", str(CUSTODY_MOUNT))
+@dataclass(frozen=True)
+class CustodyVolume:
+    root: Path
+    host: str
 
+    @property
+    def mapping(self) -> str:
+        return f"luxnix-custody-{self.host}"
 
-def mount_custody() -> None:
-    interactive("mkdir", "-p", str(CUSTODY_MOUNT))
-    interactive(
-        "mount", "-o", "nosuid,nodev,noexec", f"/dev/mapper/{CUSTODY_MAPPING}",
-        str(CUSTODY_MOUNT),
-    )  # fmt: skip
+    @property
+    def image(self) -> Path:
+        return self.root / f"{self.mapping}.luks"
 
+    @property
+    def mount(self) -> Path:
+        return Path("/run") / self.mapping
 
-def open_custody() -> None:
-    if not Path("/dev/mapper", CUSTODY_MAPPING).exists():
-        print(f"Enter the custody passphrase for {CUSTODY_FILE}.")
-        interactive("cryptsetup", "open", str(CUSTODY_FILE), CUSTODY_MAPPING)
-    mount_custody()
+    @property
+    def directory(self) -> Path:
+        return self.mount / "custody"
 
+    @property
+    def device(self) -> Path:
+        return Path("/dev/mapper") / self.mapping
 
-def close_custody() -> None:
-    interactive("umount", str(CUSTODY_MOUNT))
-    interactive("cryptsetup", "close", CUSTODY_MAPPING)
-
-
-def create_custody() -> None:
-    # luksFormat on an open file destroys it silently, so only a new file is formatted.
-    if secret_preflight.exists(CUSTODY_FILE):
-        raise migration.MigrationError(f"{CUSTODY_FILE} exists; refusing to format it")
-    print(
-        f"\nSecrets need encrypted custody outside this disk. This creates a new "
-        f"{CUSTODY_SIZE} encrypted file, {CUSTODY_FILE}. Keep its passphrase outside "
-        "this computer: losing it loses everything in custody."
-    )
-    if input("Type CREATE CUSTODY to continue: ") != "CREATE CUSTODY":
-        raise Stopped("Custody was not created.")
-    interactive("truncate", "-s", CUSTODY_SIZE, str(CUSTODY_FILE))
-    interactive(
-        "cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode",
-        "--verify-passphrase", str(CUSTODY_FILE),
-    )  # fmt: skip
-    interactive("cryptsetup", "open", str(CUSTODY_FILE), CUSTODY_MAPPING)
-    interactive("mkfs.ext4", "-q", f"/dev/mapper/{CUSTODY_MAPPING}")
-    mount_custody()
-    setup.success(f"Custody created at {CUSTODY_DIRECTORY}.")
-
-
-def ensure_custody() -> Path:
-    """Reuse, reopen or create the default custody; never format an existing file."""
-    if not custody_mounted():
-        if not secret_preflight.exists(CUSTODY_FILE):
-            create_custody()
-        elif quiet("cryptsetup", "isLuks", str(CUSTODY_FILE)):
-            open_custody()
-        else:
+    def verify_mapping(self) -> None:
+        status = secret_preflight.privileged("cryptsetup", "status", self.mapping)
+        backing = [
+            line.split(":", 1)[1].strip()
+            for line in status.stdout.decode().splitlines()
+            if line.strip().startswith("device:")
+        ]
+        if (
+            status.returncode
+            or len(backing) != 1
+            or recovery_custody.loop_backing_file(backing[0]) != self.image
+        ):
             raise migration.MigrationError(
-                f"{CUSTODY_FILE} is not a LUKS file; move it aside and rerun"
+                f"{self.device} does not open {self.image}; stop and inspect custody"
             )
-    if not secret_preflight.is_directory(CUSTODY_DIRECTORY):
-        user, group = str(os.getuid()), str(os.getgid())
+
+    def mount_filesystem(self) -> None:
+        interactive("mkdir", "-p", str(self.mount))
         interactive(
-            "install", "-d", "-m", "0700", "-o", user, "-g", group,
-            str(CUSTODY_DIRECTORY),
-        )  # fmt: skip
-    return CUSTODY_DIRECTORY
+            "mount", "-o", "nosuid,nodev,noexec", str(self.device), str(self.mount)
+        )
+
+    def open(self) -> None:
+        if not self.device.exists():
+            print(f"Enter the custody passphrase for {self.image}.")
+            interactive("cryptsetup", "open", str(self.image), self.mapping)
+        self.verify_mapping()
+        self.mount_filesystem()
+
+    def close(self) -> None:
+        interactive("umount", str(self.mount))
+        interactive("cryptsetup", "close", self.mapping)
+
+    def create(self) -> None:
+        if self.image.exists() or self.image.is_symlink() or self.device.exists():
+            raise migration.MigrationError(
+                f"Custody already exists at {self.image} or {self.device}; "
+                "refusing to format"
+            )
+        print(
+            f"Create encrypted credential custody for {self.host} at {self.image}. "
+            "Choose a new custody passphrase and keep it outside this computer."
+        )
+        if input("Type CREATE CUSTODY to continue: ") != "CREATE CUSTODY":
+            raise Stopped("Custody was not created.")
+        # Exclusive creation protects existing custody and overlapping runs.
+        fd = os.open(self.image, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "wb") as image:
+            image.truncate(2 * 1024**3)
+        interactive(
+            "cryptsetup",
+            "luksFormat",
+            "--type",
+            "luks2",
+            "--batch-mode",
+            "--verify-passphrase",
+            str(self.image),
+        )
+        interactive("cryptsetup", "open", str(self.image), self.mapping)
+        self.verify_mapping()
+        interactive("mkfs.ext4", "-q", str(self.device))
+        self.mount_filesystem()
+        setup.success(f"Custody created at {self.directory}.")
+
+    def ensure(self) -> Path:
+        if not quiet("mountpoint", "-q", str(self.mount)):
+            if self.image.exists() or self.image.is_symlink():
+                migration.private_path(self.image)
+                if not quiet("cryptsetup", "isLuks", str(self.image)):
+                    raise migration.MigrationError(
+                        f"{self.image} is not a LUKS file; preserve it and inspect "
+                        "the interrupted custody setup"
+                    )
+                self.open()
+            else:
+                self.create()
+        else:
+            migration.private_path(self.image)
+            self.verify_mapping()
+            source = secret_preflight.privileged(
+                "findmnt", "-rn", "-M", str(self.mount), "-o", "SOURCE"
+            )
+            if source.returncode or (
+                Path(source.stdout.decode().strip()).resolve() != self.device.resolve()
+            ):
+                raise migration.MigrationError(f"Unexpected filesystem at {self.mount}")
+        if not secret_preflight.is_directory(self.directory):
+            interactive(
+                "install",
+                "-d",
+                "-m",
+                "0700",
+                "-o",
+                str(os.getuid()),
+                "-g",
+                str(os.getgid()),
+                str(self.directory),
+            )
+        return self.directory
 
 
-def fill_custody(state: Path, custody: Path, *, reopenable: bool) -> None:
-    """Copy what is missing, then prove the copies survive closing the volume."""
+def fill_custody(state: Path, custody: Path, volume: CustodyVolume | None) -> None:
     missing = secret_preflight.missing_copies(state, custody)
     if not missing:
         return
-    print(f"\nThese {len(missing)} secrets are not in custody yet:")
-    for live, _ in missing:
-        print(f"  {live}")
-    print(f"Copying them to {custody}; the originals are not changed.")
+    print(f"Copying {len(missing)} required credential files into {custody}.")
     for live, copy in missing:
         secret_preflight.copy_to_custody(live, copy)
-    setup.success(f"Copied {len(missing)} secrets into custody.")
-    if reopenable:
-        print("\nClosing and reopening custody to prove the copies were stored.")
-        close_custody()
-        open_custody()
+    if volume is not None:
+        print("Reopen the custody volume to verify the passphrase.")
+        volume.close()
+        volume.open()
 
 
 def scan_for_patient_data() -> tuple[int, list[str]]:
@@ -363,8 +413,9 @@ def ask_checks(
         (c for c in step.required_checks if c not in answers),
         key=lambda c: CHECK_ORDER.index(c) if c in CHECK_ORDER else len(CHECK_ORDER),
     )
-    for number, check in enumerate(remaining, 1):
-        print(f"\n--- Check {number} of {len(remaining)}: {check} ---")
+    pending = {}
+    for check in remaining:
+        print(f"\n{check}")
         print(descriptions[check])
         detail = measured_detail(check, spec, state, automatic)
         backup = detail if check == BACKUP_CHECK and isinstance(detail, dict) else None
@@ -373,18 +424,36 @@ def ask_checks(
             print(detail)
         if check in PHYSICAL_INSTRUCTIONS:
             print(PHYSICAL_INSTRUCTIONS[check])
-        risk = backup is not None and backup["status"] == "risk-accepted"
-        expected = "ACKNOWLEDGED" if risk else "VERIFIED"
-        prompt = (
-            "Type ACKNOWLEDGED to record this risk decision, or press Enter to stop: "
-            if risk
-            else "Type VERIFIED only if you did this, or press Enter to stop: "
-        )
-        if input(prompt) != expected:
-            raise Stopped("Your earlier answers are saved.")
-        answers[check] = {"confirmed_at": time.time(), "detail": detail}
+        answer = {"detail": detail}
         if backup is not None:
-            answers[check]["backup"] = backup
+            answer["backup"] = backup
+            if backup["status"] == "risk-accepted":
+                if (
+                    input("Type ACKNOWLEDGED to record going without a backup: ")
+                    != "ACKNOWLEDGED"
+                ):
+                    raise Stopped("No backup risk decision was recorded.")
+                answers[check] = answer | {"confirmed_at": time.time()}
+                continue
+        pending[check] = answer
+    if (
+        pending
+        and input(
+            "Type VERIFIED if you completed this checklist, or press Enter to pause: "
+        )
+        != "VERIFIED"
+    ):
+        raise Stopped(
+            "The checklist is still pending. Previously saved answers are retained."
+        )
+    confirmed_at = time.time()
+    answers.update(
+        {
+            name: answer | {"confirmed_at": confirmed_at}
+            for name, answer in pending.items()
+        }
+    )
+    if remaining:
         migration.atomic_json(
             state / ANSWERS, {"plan_id": step.plan_id, "checks": answers}
         )
@@ -414,14 +483,22 @@ def write_notes(state: Path, answers: dict) -> Path:
     return notes
 
 
-def recovery_stage(spec: dict, state: Path, custody: Path | None) -> None:
-    reopenable = custody is None
-    directory = custody or ensure_custody()
+def credential_preflight(spec: dict, state: Path, custody: Path | None) -> Path:
+    volume = CustodyVolume(state.parent, spec["host"]) if custody is None else None
+    directory = volume.ensure() if volume is not None else custody
+    assert directory is not None
     if not setup.preflight_passed(state):
+        plan = migration.load_plan(state)
+        secret_preflight.require_custody_directory(directory, plan)
         for path in secret_preflight.restore_lost_salts(state, directory):
             print(f"Restored {path} from custody.")
-        fill_custody(state, directory, reopenable=reopenable)
+        fill_custody(state, directory, volume)
         secret_preflight.run(state, directory)
+    return directory
+
+
+def recovery_stage(spec: dict, state: Path, custody: Path | None) -> None:
+    directory = credential_preflight(spec, state, custody)
     step = setup.next_step(state)
     automatic = None
     if BACKUP_CHECK in step.required_checks and BACKUP_CHECK not in load_answers(
@@ -431,13 +508,17 @@ def recovery_stage(spec: dict, state: Path, custody: Path | None) -> None:
     answers = ask_checks(spec, state, step, automatic)
     assessor = os.environ.get("USER") or input("Name of the operator: ").strip()
     setup.record_review(
-        state, step, assessor, write_notes(state, answers),
+        state,
+        step,
+        assessor,
+        write_notes(state, answers),
         artifacts=(state / ANSWERS,),
     )
 
 
 def run(
-    host: str, config: Path, *, device: str | None = None, custody: Path | None = None
+    host: str, config: Path, *, device: str | None = None, custody: Path | None = None,
+    preflight_only: bool = False,
 ) -> None:
     if not sys.stdin.isatty():
         raise migration.MigrationError(
@@ -446,6 +527,21 @@ def run(
     spec, state = setup.target_spec(config, host)
     setup.show_target(spec)
     recovery_media.setup(spec, state, apply=True, device=device)
+    if preflight_only:
+        plan = setup.saved_plan(state)
+        if plan is None or plan["spec"] != spec:
+            raise migration.MigrationError(
+                "Use the existing plan's staged checkout for preflight"
+            )
+        migration.verify_source(plan, state)
+        setup.snapshot_disks(plan)
+        setup.success("The target disks match the saved plan.")
+        credential_preflight(spec, state, custody)
+        step = setup.next_step(state)
+        print(f"Next step: {step.stage or step.action.value}. {step.reason}")
+        if step.stage == "recovery":
+            print("Record the backup restore and boot checks before conversion.")
+        return
     setup.refresh_plan(state, spec)
     if not (state / "plan.json").exists():
         setup.save_plan(spec, state)

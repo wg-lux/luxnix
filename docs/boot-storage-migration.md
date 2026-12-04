@@ -35,9 +35,12 @@ SDDM shows the account chooser, with auto-login disabled.
 The initrd unlocks the LUKS2 header on the configured root partition and boots
 only from it. An unmigrated host with existing encrypted containers can retain
 `legacy-containers`; a host without them must complete the preservation workflow
-before activating `boot-luks`. The target-host preflight admits only generations that match the physical disk
-(see [boot storage recovery](boot-storage-recovery.md)). The plaintext bridge
-`plaintextRootBridge` exists for disposable test machines only.
+before activating a standard `boot-luks` generation. The target-host preflight admits
+only generations that match the physical disk (see
+[boot storage recovery](boot-storage-recovery.md)). gc-06 temporarily sets
+`plaintextRootBridge` to boot its existing plaintext root. Services guarded by
+encrypted-storage verification stay stopped on plaintext root. Remove the
+inventory setting and regenerate before building the encrypted cutover generation.
 
 Plymouth uses the graphical `bgrt` theme (firmware logo, spinner and password
 field) and waits for the passphrase without a limit. Without a usable

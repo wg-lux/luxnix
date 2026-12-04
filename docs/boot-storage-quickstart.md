@@ -85,6 +85,9 @@ profile alone.
 
 ## Preserve an existing installation
 
+If the migration RAM terminal is already open, go straight to the
+[console checklist](migration-environment.md#already-at-the-ram-terminal).
+
 The in-place converter handles the plaintext Btrfs root and independent Btrfs
 data partitions. The standard setup uses two machines: your controller and the
 target, on one wired network

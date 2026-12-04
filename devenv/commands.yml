@@ -332,7 +332,8 @@ commands:
     effects:
       - Guide resumes the configured host workflow; checks require the operator's actual results, with ACKNOWLEDGED for a backup risk waiver and VERIFIED for completed checks. Encryption retains its installer-only identity checks and typed approval.
       - Identity salts need no operator decision; the host creates, recovers and keeps them automatically on encrypted storage.
-      - Guide creates the default custody file only after typed approval, never formats an existing file, and copies secrets missing from custody without asking.
+      - Guide creates per-host custody only after typed approval. It preserves existing images and copies missing credentials to verified encrypted custody.
+      - Guide --preflight-only checks the saved disks and credential custody without recording a recovery review or starting conversion.
       - Explicit planning or the migration guide can replace an outdated unstarted plan under the execution serialization boundary, retaining <state>.superseded-<id>. Inspection never replaces plans, and started plans cannot be replaced.
       - Setup-media previews USB/removable filesystems; apply mounts one existing filesystem at /recovery, requires 1 GiB free, prepares private state and continues planning. Multiple candidates require --device; no formatting or automatic install.
       - Observe runs on the target and emits reviewed disk/hardware facts as YAML without writes; no substitute disk selection.
