@@ -8,6 +8,11 @@ with lib;
 with lib.luxnix;
 let
   cfg = config.user.admin;
+  client = config.user.client;
+  canRestoreClient =
+    client.enable
+    && client.hashedPasswordFile != null
+    && builtins.hasAttr client.hashedPasswordFile config.luxnix.storage.operatorUnlocked.migration.accountHashes;
   # Only reference sslCert group if it exists
   sslCertGroupName =
     if (config.users.groups ? sslCert) then config.users.groups.sslCert.name else null;
@@ -37,6 +42,44 @@ let
         echo "ERROR: run as root: sudo luxnix-admin-password" >&2
         exit 2
       fi
+      case "$#:$*" in
+        0:) ;;
+        1:--restore-client-hash)
+          ${
+            if canRestoreClient then
+              ''
+                target=${escapeShellArg client.hashedPasswordFile}
+                directory="$(dirname -- "$target")"
+                mkdir -p -- "$directory"
+                password_file="$(mktemp -- "$directory/.client-password.XXXXXX")"
+                trap 'rm -f -- "$password_file"' EXIT
+                if ! ${pkgs.getent}/bin/getent -s files shadow ${escapeShellArg client.name} |
+                  cut -d : -f 2 > "$password_file"; then
+                  echo "ERROR: no local shadow entry for the configured client account." >&2
+                  exit 1
+                fi
+                ${import ../password-check.nix {
+                  inherit lib pkgs;
+                  account = client.name;
+                  passwordFile = null;
+                }}
+                ln -T -- "$password_file" "$target"
+                echo "Client boot hash restored to $target."
+                exit 0
+              ''
+            else
+              ''
+                echo "ERROR: this generation has no configured client boot hash to restore." >&2
+                exit 1
+              ''
+          }
+          ;;
+        *)
+          echo "Usage: sudo luxnix-admin-password [--restore-client-hash]" >&2
+          exit 2
+          ;;
+      esac
+
       # shellcheck disable=SC2209
       account=${escapeShellArg cfg.name}
       host=${escapeShellArg config.networking.hostName}

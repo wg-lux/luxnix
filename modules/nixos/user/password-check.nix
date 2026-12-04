@@ -3,13 +3,14 @@
   lib,
   pkgs,
   account,
+  # Explicit recovery sets password_file to a private staging file.
   passwordFile,
 }:
 ''
   # Literal account name, not command substitution.
   # shellcheck disable=SC2209
   account=${lib.escapeShellArg account}
-  password_file=${lib.escapeShellArg passwordFile}
+  ${lib.optionalString (passwordFile != null) "password_file=${lib.escapeShellArg passwordFile}"}
   if [ ! -f "$password_file" ] || [ ! -s "$password_file" ]; then
     echo "ERROR: password hash file is missing or empty for $account. Refusing activation; use explicit account recovery." >&2
     exit 1

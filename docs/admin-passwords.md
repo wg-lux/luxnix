@@ -404,6 +404,26 @@ when their credentials are uncompromised and the custodian has reconciled any
 changes already adopted by live accounts. Keep retiring encryption keys while
 retained backups depend on them; encryption-key migration is a separate operation.
 
+### Restore a missing client boot hash
+
+If `clientCredential` reports a missing hash and the client account already has
+a working local password, run this on the affected host from an authenticated
+recovery session:
+
+```bash
+sudo luxnix-admin-password --restore-client-hash
+```
+
+If the running generation lacks this option, build the selected host's system
+closure and run its `sw/bin/luxnix-admin-password --restore-client-hash` with
+`sudo`. The command validates the local shadow hash and installs a root-only
+copy at the configured client boot hash path, normally
+`/var/lib/luxnix-account/client-password.hash`. It preserves the live password
+and refuses an existing destination, including an empty file. If the account
+has no usable local hash, use the independent recovery session to reconcile
+the live account and boot copy with the credential from trusted custody before
+retrying activation.
+
 The source review and remaining controlled acceptance requirements are recorded
 in `secrets-management.yml` at the repository root. Local tests do not establish
 production login rejection, session termination or measured recovery time.

@@ -826,6 +826,14 @@ native_commands:
     implementation: modules/nixos/luxnix/operator-unlocked-storage/boot.nix
     documentation: docs/boot-storage-migration.md
 
+  - id: local-account-password
+    summary: Explicitly rotate the local admin password or restore an absent client boot hash from local shadow.
+    risk: sensitive-local-state
+    operator_confirmation_required: true
+    usage: sudo luxnix-admin-password [--restore-client-hash]
+    implementation: modules/nixos/user/admin/default.nix
+    documentation: docs/admin-passwords.md
+
   - id: setup-boot-password
     installed_layout: boot-luks
     summary: Prompt privately to verify or add a root disk passphrase while retaining existing recovery slots.
