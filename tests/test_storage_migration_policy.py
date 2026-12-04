@@ -27,6 +27,14 @@ def test_policy_is_yaml_compatible_and_shared_by_snapshot_and_archive():
                 'snapshot': f'{policy.snapshot_parent(source, "reviewed-01")}/{name}'})
 
 
+def test_rebuildable_sources_are_snapshotted_but_not_backed_up():
+    assert set(policy.rebuildable()) == {'/nix', '/var/log'}
+    for host in policy.supported_hosts():
+        backed_up = set(policy.backup_sources(host).values())
+        assert '/' in backed_up and not backed_up & set(policy.rebuildable())
+        assert backed_up < set(policy.snapshot_sources(host).values())
+
+
 def test_unreviewed_hosts_components_and_paths_are_rejected():
     with pytest.raises(ValueError, match='reviewed migration coverage'):
         policy.snapshot_sources('new-host')

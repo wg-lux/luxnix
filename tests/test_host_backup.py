@@ -129,25 +129,44 @@ def names(calls):
     ]
 
 
-def test_size_estimate_counts_shared_root_once_and_includes_separate_data(monkeypatch):
-    from types import SimpleNamespace
+def test_size_estimate_measures_only_backed_up_sources(monkeypatch):
+    seen = []
 
-    def filesystem(path):
-        data = path == "/data/raid01"
-        return SimpleNamespace(
-            f_blocks=1000,
-            f_bfree=100,
-            f_frsize=GIB if data else GIB // 2,
-        )
+    def du(command, **kwargs):
+        seen.append(command)
+        sources = command[command.index("--block-size=1") + 1 :]
+        sizes = {"/": 50 * GIB, "/home": 100 * GIB, "/persist": GIB, "/data/raid01": 900 * GIB}
+        out = "".join(f"{sizes[s]}\t{s}\n" for s in sources)
+        # Files vanishing on a live system make du exit 1 with valid totals.
+        return backup.subprocess.CompletedProcess(command, 1, stdout=out)
 
-    monkeypatch.setattr(backup.os, "statvfs", filesystem)
+    monkeypatch.setattr(backup, "tool", lambda name: name)
+    monkeypatch.setattr(backup.secret_preflight, "root_prefix", lambda: [])
+    monkeypatch.setattr(backup.subprocess, "run", du)
+    assert backup.needed_bytes("gc-10") == int(1051 * GIB * 1.25) + 4 * GIB
+    measured = seen[0][seen[0].index("--block-size=1") + 1 :]
+    assert "/nix" not in measured and "/var/log" not in measured
+    assert "-sx" in seen[0]
+
+
+def test_size_estimate_fails_loudly_when_du_cannot_measure(monkeypatch):
+    monkeypatch.setattr(backup, "tool", lambda name: name)
+    monkeypatch.setattr(backup.secret_preflight, "root_prefix", lambda: [])
     monkeypatch.setattr(
-        backup,
-        "mount_identity",
-        lambda path: {"uuid": "data" if path == "/data/raid01" else "root"},
-    )
-    # Five root subvolumes share 450 GiB; the separate data filesystem uses 900.
-    assert backup.needed_bytes("gc-10") == int(1350 * GIB * 1.25) + 4 * GIB
+        backup.subprocess, "run",
+        lambda command, **k: backup.subprocess.CompletedProcess(command, 2, stdout=""),
+    )  # fmt: skip
+    with pytest.raises(migration.MigrationError, match="measure"):
+        backup.needed_bytes("gc-10")
+
+
+def test_rebuildable_snapshots_are_not_copied_or_verified():
+    report = {"snapshots": [
+        {"source": "/", "name": "root", "snapshot": "/s/root"},
+        {"source": "/nix", "name": "nix", "snapshot": "/s/nix"},
+        {"source": "/var/log", "name": "var-log", "snapshot": "/s/var-log"},
+    ]}  # fmt: skip
+    assert [item["source"] for item in backup.kept(report)] == ["/"]
 
 
 def test_first_backup_creates_an_encrypted_container_then_copies_and_verifies(

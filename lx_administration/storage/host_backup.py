@@ -20,7 +20,6 @@ import time
 from lx_administration.storage import boot_migration as migration
 from lx_administration.storage import migration_boot, recovery_media, secret_preflight
 from lx_administration.storage.migration_policy import backup_sources, rebuildable
-from lx_administration.storage.snapshot import mount_identity
 from lx_administration.utils.file_operations import atomic_create_file
 
 GIB = 1024**3
@@ -100,17 +99,28 @@ def ensure_key(custody: Path, host: str) -> Path:
 
 
 def needed_bytes(host: str) -> int:
-    """Include every backed-up filesystem, counting shared subvolumes only once."""
-    devices = set()
-    used = 0
-    for path in backup_sources(host).values():
-        # Btrfs subvolume st_dev/statfs IDs differ; use the observed filesystem UUID.
-        uuid = mount_identity(path)["uuid"]
-        if uuid in devices:
-            continue
-        devices.add(uuid)
-        info = os.statvfs(path)
-        used += (info.f_blocks - info.f_bfree) * info.f_frsize
+    """The size of what is copied: each backed-up source, not its whole filesystem.
+
+    du -x stays inside each Btrfs subvolume, so the Nix store and logs on the same
+    filesystem as root are not counted. Files vanishing on a live system make du
+    exit 1; its totals are still the measurement.
+    """
+    result = subprocess.run(
+        [
+            *secret_preflight.root_prefix(),
+            tool("du"),
+            "-sx",
+            "--block-size=1",
+            *backup_sources(host).values(),
+        ],
+        text=True,
+        stdout=subprocess.PIPE,
+        check=False,
+    )
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    if result.returncode not in {0, 1} or len(lines) != len(backup_sources(host)):
+        raise migration.MigrationError("Could not measure the data to back up")
+    used = sum(int(line.split()[0]) for line in lines)
     return int(used * 1.25) + 4 * GIB
 
 
