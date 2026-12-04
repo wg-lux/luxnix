@@ -99,19 +99,21 @@ def seed_assessment(state, stage, tmp_path):
     return report, artifact
 
 
-@pytest.mark.parametrize("kind", ["risk-accepted", "restore-tested"])
+@pytest.mark.parametrize(
+    "kind", ["risk-accepted", "operator-reviewed", "restore-tested"]
+)
 def test_status_distinguishes_reviewed_backup_outcomes(state, tmp_path, kind):
     root, plan, progress = state
     seed_assessment(state, "recovery", tmp_path)
     backup = {
         "status": kind,
         "accepted_by": "Test operator" if kind == "risk-accepted" else None,
-        "location": "/independent-backup" if kind == "restore-tested" else None,
+        "location": "/independent-backup" if kind != "risk-accepted" else None,
         "restore_test": (
             "Isolated data/key restore" if kind == "restore-tested" else None
         ),
         "verification": (
-            "operator-reported" if kind == "restore-tested" else "not-performed"
+            "operator-reported" if kind != "risk-accepted" else "not-performed"
         ),
     }
     path = root / migration.RECOVERY_CHECKS

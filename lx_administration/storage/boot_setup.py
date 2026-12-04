@@ -239,14 +239,14 @@ def show_target(spec: dict, *, stream: TextIO | None = None) -> None:
     migration.require_in_place(spec)
     mode = "in-place"
     message = (
-        "ENCRYPT EXISTING DATA IN PLACE: nothing is formatted; make a TESTED "
-        "BACKUP FIRST. Hardware failure can damage data. Older boot entries stop "
-        "working once root is encrypted. No formatter is available."
+        "ENCRYPT EXISTING DATA IN PLACE. Hardware failure can damage data. "
+        "Older boot entries stop working once root is encrypted. "
+        "The target disk is preserved in place."
     )
     print(f"Data policy ({mode}): {message}", file=stream)
     print(
-        "No files are backed up by this setup command. Recovery credentials are "
-        "required in every mode. A backup for another computer does not count.",
+        "The guide checks this machine's secrets backup and records the data "
+        "backup decision before encryption.",
         file=stream,
     )
 
@@ -1393,6 +1393,16 @@ def drive(state: Path, config: Path) -> None:
     visited = set()
     while True:
         step = next_step(state)
+        if (
+            step.action == Action.ASSESS
+            and step.stage == "recovery"
+            and migration.installer_environment()
+        ):
+            print(
+                "Backup approval is pending. Return to the installed system "
+                f"and run {MIGRATE} to review the backup before encryption."
+            )
+            return
         show_step(step, state, config)
         marker = (step.action, step.stage)
         if marker in visited:

@@ -115,29 +115,29 @@ def checks(monkeypatch, tmp_path):
     return tmp_path
 
 
-def test_only_typed_verified_confirms_a_check(monkeypatch, checks):
+def test_only_explicit_backup_acceptance_confirms_a_check(monkeypatch, checks):
     for reply in ("", "yes", "verified", "y"):
         answers(monkeypatch, reply)
         with pytest.raises(guide.Stopped):
-            guide.ask_checks({}, checks, step(["console_boot_tested"]))
+            guide.ask_checks({}, checks, step(["luxnix_recovery_usb_booted"]))
     assert not (checks / guide.ANSWERS).exists()
 
 
 def test_recovery_checks_use_one_confirmation_and_resume(monkeypatch, checks):
-    required = ["console_boot_tested", "trusted_installer_tested"]
+    required = ["luxnix_recovery_usb_booted", "minimal_usb_booted"]
     answers(monkeypatch, "")
     with pytest.raises(guide.Stopped):
         guide.ask_checks({}, checks, step(required))
     assert not (checks / guide.ANSWERS).exists()
-    answers(monkeypatch, "VERIFIED")
+    answers(monkeypatch, "ACCEPT BACKUP")
     assert set(guide.ask_checks({}, checks, step(required))) == set(required)
     answers(monkeypatch)
     assert set(guide.ask_checks({}, checks, step(required))) == set(required)
 
 
 def test_answers_do_not_carry_to_another_plan_or_past_a_day(monkeypatch, checks):
-    answers(monkeypatch, "VERIFIED")
-    guide.ask_checks({}, checks, step(["console_boot_tested"]))
+    answers(monkeypatch, "ACCEPT BACKUP")
+    guide.ask_checks({}, checks, step(["luxnix_recovery_usb_booted"]))
     assert guide.load_answers(checks, "plan-a")
     assert not guide.load_answers(checks, "plan-b")
     now = guide.time.time()
@@ -150,11 +150,11 @@ def test_measured_checks_come_before_the_reboot(monkeypatch, checks):
     monkeypatch.setattr(
         guide, "measured_detail", lambda check, *a: asked.append(check) or ""
     )
-    answers(monkeypatch, *["VERIFIED"] * 2)
+    answers(monkeypatch, *["ACCEPT BACKUP"] * 2)
     guide.ask_checks(
-        {}, checks, step(["trusted_installer_tested", "in_place_backup_acknowledged"])
+        {}, checks, step(["minimal_usb_booted", "in_place_backup_acknowledged"])
     )
-    assert asked == ["in_place_backup_acknowledged", "trusted_installer_tested"]
+    assert asked == ["in_place_backup_acknowledged", "minimal_usb_booted"]
 
 
 def test_backup_on_the_encrypted_disk_is_refused(monkeypatch, tmp_path):
@@ -182,15 +182,18 @@ def test_going_without_a_backup_must_name_who_accepts_it(monkeypatch):
     }
 
 
-def test_untested_backup_does_not_count(monkeypatch, tmp_path):
+def test_untested_backup_can_be_reviewed_visually(monkeypatch, tmp_path):
     monkeypatch.setattr(guide.secret_preflight, "exists", lambda path: True)
     monkeypatch.setattr(
         guide.recovery_custody, "storage_disks", lambda path: {"/dev/usb"}
     )
     monkeypatch.setattr(guide, "measure_size", lambda path: "1G")
     answers(monkeypatch, str(tmp_path), "")
-    with pytest.raises(guide.Stopped):
-        guide.ask_backup({"disks": []})
+    backup = guide.ask_backup({"disks": []})
+    assert backup["status"] == "operator-reviewed"
+    assert backup["restore_test"] is None
+    assert backup["verification"] == "operator-reported"
+    assert str(tmp_path) in guide.backup_detail(backup)
 
 
 def test_tested_backup_records_human_evidence_not_automated_proof(
@@ -215,7 +218,7 @@ def test_tested_backup_records_human_evidence_not_automated_proof(
     "status,confirmation,label",
     [
         ("risk-accepted", "ACKNOWLEDGED", "risk accepted; backup not verified"),
-        ("restore-tested", "VERIFIED", "restore test reported by operator"),
+        ("restore-tested", "ACCEPT BACKUP", "restore test reported by operator"),
     ],
 )
 def test_saved_backup_outcomes_remain_distinct(
@@ -253,7 +256,7 @@ def test_waiver_cannot_be_recorded_as_a_verified_backup(monkeypatch, checks):
             "verification": "not-performed",
         },
     )
-    answers(monkeypatch, "VERIFIED")
+    answers(monkeypatch, "ACCEPT BACKUP")
     with pytest.raises(guide.Stopped):
         guide.ask_checks({}, checks, step([guide.BACKUP_CHECK]))
     assert not (checks / guide.ANSWERS).exists()
@@ -271,20 +274,6 @@ def test_old_free_text_backup_answer_has_unknown_verification(tmp_path):
     )
     assert "backup verification unknown" in notes.read_text()
     assert "confirmed" not in notes.read_text()
-
-
-def test_custody_receipt_does_not_claim_application_data_recovery(tmp_path):
-    (tmp_path / migration.PREFLIGHT_RECEIPT).write_text(
-        json.dumps(
-            {
-                "custody": "/custody",
-                "items": [{"status": "verified"}],
-            }
-        )
-    )
-    detail = guide.measured_detail("vault_recovery_tested", {}, tmp_path)
-    assert "verifies credential custody only" in detail
-    assert "no application-data backup or restore is established" in detail
 
 
 def test_interactive_failure_does_not_claim_a_partially_changed_target_is_unchanged(
@@ -438,14 +427,12 @@ def test_usb_boots_are_physical_tests_asked_last(monkeypatch, checks):
     monkeypatch.setattr(
         guide, "measured_detail", lambda check, *a: asked.append(check) or ""
     )
-    answers(monkeypatch, *["VERIFIED"] * 4)
+    answers(monkeypatch, "ACCEPT BACKUP")
     guide.ask_checks({}, checks, step([
-        "minimal_usb_booted", "trusted_installer_tested",
-        "luxnix_recovery_usb_booted", guide.BACKUP_CHECK,
+        "minimal_usb_booted", "luxnix_recovery_usb_booted", guide.BACKUP_CHECK,
     ]))  # fmt: skip
     assert asked == [
         guide.BACKUP_CHECK, "luxnix_recovery_usb_booted", "minimal_usb_booted",
-        "trusted_installer_tested",
     ]  # fmt: skip
     assert set(guide.PHYSICAL_INSTRUCTIONS) >= set(asked[1:])
 
@@ -461,7 +448,7 @@ def test_a_failed_automatic_backup_falls_back_to_the_questions(monkeypatch, caps
 
 def test_copy_verified_outcome_is_saved_with_its_own_label(monkeypatch, checks):
     monkeypatch.setattr(guide, "measured_detail", lambda *a: AUTOMATIC)
-    answers(monkeypatch, "VERIFIED")
+    answers(monkeypatch, "ACCEPT BACKUP")
     saved = guide.ask_checks({}, checks, step([guide.BACKUP_CHECK]))
     assert saved[guide.BACKUP_CHECK]["backup"] == AUTOMATIC
     assert (

@@ -37,9 +37,8 @@ the handoff before proceeding.
 
 | What the guide reports | What to do |
 | --- | --- |
-| **Recovery review** and secret preflight is missing or expired | If no conversion has started, return to the installed system. In the reviewed checkout, run `devenv shell luxnix migrate` to verify encrypted credential custody and complete the recovery review. Then [re-arm the one-shot entry](#two-machines-the-standard-setup) and boot it again. Keep the existing plan. |
-| **Recovery review** and secret preflight has passed | Complete the listed checks and record the results. Use the guided command below to enter the results and confirm each check you performed. If an independent backup restore or either recovery USB boot test is still due for your host, pause and complete it before confirming. |
-| **Next step: provision**, with no interruption reported | Confirm the tested backup and recovery access are ready, then use the guided command below. Enter the LUKS passphrase at the prompt, privately. |
+| **Recovery review** or **Backup approval is pending** | Return to the installed system and run `devenv shell luxnix migrate` from the reviewed checkout. Review the encrypted credential backup and the recorded data-backup outcome. Then [re-arm the one-shot entry](#two-machines-the-standard-setup) and boot it again. Keep the existing plan. |
+| **Next step: provision**, with no interruption reported | Run `luxnix-migration run --apply`, check the target disk serials and give typed approval. Enter the LUKS passphrase at the prompt privately. |
 | Conversion already started, **Access is prepared**, or recovery is requested | Stay in RAM. If access is prepared, run the [prepared review](boot-storage-migration.md#prepared-review-in-the-ram-environment). For a reported interruption, follow [interrupted setup](boot-storage-migration.md#interrupted-setup) using the existing plan and journal. |
 
 ### Run the machine checks over SSH
@@ -53,9 +52,9 @@ devenv shell luxnix migrate --preflight-only
 
 This verifies the selected disks and writes a credential preflight receipt
 when the custody copies and the administrator password pass. It leaves the
-recovery review open. A restore test and firmware USB boots require their own
-evidence. The normal migration guide presents the recovery checklist together
-for a single confirmation after the checks are complete.
+backup review open. Run `devenv shell luxnix migrate` to see the backup details
+and approve them. A host configured to require a restore test or firmware USB
+boots still requests those checks.
 
 Default custody is per host, under `/recovery/luxnix-state/luxnix-custody-HOST.luks`.
 The prompt names the file you are opening. Its passphrase is separate from
@@ -136,9 +135,11 @@ Each step names where it runs.
    devenv shell luxnix migrate
    ```
 
-   It mounts the recovery drive, saves the plan, updates the encrypted backup and
-   asks for the checks only you can confirm. It pauses with *Conversion runs in the
-   RAM environment*. Nothing on the disk has changed yet.
+   The guide saves the plan and prepares the encrypted secrets backup on the
+   recovery drive. Review the displayed copy and data-backup results and confirm
+   what you saw. When the guide prints *Conversion runs in the RAM environment*,
+   the target disk is ready for the next step. Encryption starts only when you
+   run `luxnix-migration run --apply` there and approve the displayed target.
 
 4. **Target: prepare the firmware boot.**
 

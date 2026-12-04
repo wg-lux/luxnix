@@ -343,6 +343,48 @@ def test_controller_copy_is_decrypted_with_the_key_copy(
     assert receipt["controller"] == {"present": True, "records_decrypted": 1}
 
 
+@pytest.mark.parametrize("match", [True, False])
+def test_guided_controller_backup_is_checked_and_reused(
+    environment, tmp_path, monkeypatch, capsys, match
+):
+    state, custody, _, home = controller(environment, tmp_path, monkeypatch)
+    monkeypatch.setattr(preflight.resource, "setrlimit", lambda *args: None)
+    key = (home / ".lxv.key").read_bytes()
+    ciphertext = b"synthetic authenticated ciphertext"
+    calls = []
+
+    def crypt(args, *, data):
+        calls.append(args[1])
+        if args == ["age", "--passphrase"]:
+            assert data == key
+            return ciphertext
+        assert args == ["age", "--decrypt"]
+        assert data == ciphertext
+        return key if match else b"wrong key"
+
+    monkeypatch.setattr(recovery_custody, "run", crypt)
+    shutil.rmtree(custody / "controller" / ".lxv")
+    archive = custody / "controller" / "lxv.key.age"
+    if not match:
+        with pytest.raises(preflight.PreflightError, match="differs from the live key"):
+            preflight.run(state, custody, prepare_controller=True)
+        assert not archive.exists()
+        assert not (state / migration.PREFLIGHT_RECEIPT).exists()
+        return
+
+    receipt = preflight.run(state, custody, prepare_controller=True)
+    assert receipt["controller"] == {"present": True, "records_decrypted": 1}
+    assert archive.read_bytes() == ciphertext
+    assert archive.stat().st_mode & 0o777 == 0o600
+    before = archive.stat().st_ino
+    preflight.run(state, custody, prepare_controller=True)
+    assert archive.stat().st_ino == before
+    assert calls == ["--passphrase", "--decrypt", "--decrypt"]
+    output = capsys.readouterr().out
+    assert key.decode() not in output
+    assert "Admin vault records opened from backup: 1" in output
+
+
 def test_key_copy_sharing_media_with_the_vault_copy_is_refused(
     environment, tmp_path, monkeypatch
 ):

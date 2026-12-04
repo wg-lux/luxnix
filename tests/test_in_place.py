@@ -145,18 +145,15 @@ def test_in_place_skips_restore_stages_and_requires_backup_notice():
     assert migration.stage_order(plan) == ("recovery", "prepared")
     checks = migration.required_checks("recovery", plan)
     assert {"in_place_backup_acknowledged", "plaintext_remnants_reviewed"} <= checks
-    assert "vault_recovery_tested" in checks
     assert "selected_disks_disposal_authorized" not in checks
-    prepared = migration.required_checks("prepared", plan)
-    assert "container_data_consolidated" in prepared
-    assert "database_restored" not in prepared
+    assert migration.required_checks("prepared", plan) == set()
 
 
 def test_operator_is_told_to_back_up_and_nothing_says_erase(capsys):
     setup.show_target(spec())
     output = capsys.readouterr().out
-    assert "TESTED BACKUP FIRST" in output
-    assert "nothing is formatted" in output
+    assert "Hardware failure can damage data" in output
+    assert "The target disk is preserved in place" in output
     assert "erases" not in output
 
 

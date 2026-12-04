@@ -41,9 +41,9 @@ def _read_key(path: str | Path) -> VaultSecret:
 
 
 def decrypt_secret(
-    file: str | Path, key: str | Path, vault_id: str = MASTER_VAULT_ID
+    file: str | Path, key: str | Path | bytes, vault_id: str = MASTER_VAULT_ID
 ) -> bytes:
-    """Decrypt with exactly the declared key and identity, without CLI defaults."""
+    """Authenticate a record with an explicit key path or a key recovered in memory."""
     source = _absolute_path(file)
     if source.is_symlink() or not source.is_file():
         raise FileNotFoundError("Secret must be an existing regular, non-symlink file")
@@ -57,7 +57,12 @@ def decrypt_secret(
         raise ValueError(
             "Unexpected vault identity; explicit legacy migration required"
         )
-    secret = _read_key(key)
+    if isinstance(key, bytes):
+        if not key.strip():
+            raise ValueError("Vault key must not be empty")
+        secret = VaultSecret(key.strip())
+    else:
+        secret = _read_key(key)
     try:
         return VaultLib([(vault_id, secret)]).decrypt(data)
     except AnsibleError:

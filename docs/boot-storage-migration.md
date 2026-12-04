@@ -213,10 +213,11 @@ boot_storage:
 | `first_cold_boot: console` | Adds `first_cold_boot_attended` to acceptance and reminds the operator after installation: the first encrypted cold boot is attended at the physical console, not started or unlocked remotely. |
 
 The block becomes part of the plan, so adding or changing it requires a new plan.
-gc-06 is enrolled with all four strict settings. Its inherited legacy container
-entries are cleared because inspection confirmed those images are absent.
-gc-06 has no reviewed automatic backup coverage in `migration-policy.yml`.
-Supply an independent, restore-tested backup before conversion.
+gc-06 requires a staged migration boot. Its inherited legacy container entries
+are cleared because inspection confirmed those images are absent. The guide
+shows the available backup options. When automatic data backup coverage is
+unavailable, the operator can visually review a backup on another disk, report a
+tested restore, or accept by name the risk of converting without a backup.
 
 To publish a plan without entering the guided backup and conversion steps, run
 `devenv shell boot-storage-setup plan --host gc-06` from the reviewed checkout
@@ -350,9 +351,10 @@ paths, stop writers before dumps or filesystem capture, and prove recovery by
 restoring to an isolated encrypted target, querying PostgreSQL and decrypting old
 media.
 
-The guide records each backup outcome as `copy-verified` (the automatic backup),
-`restore-tested` (operator-reported) or, by a named decision confirmed with
-`ACKNOWLEDGED`, as `risk-accepted`. A host with
+The guide records the automatic backup as `copy-verified`, an external backup
+accepted by sight as `operator-reviewed`, and an operator-reported restore as
+`restore-tested`. It records the named decision to proceed without a backup as
+`risk-accepted` after the operator types `ACKNOWLEDGED`. A host with
 [`backup: restore-tested`](#strict-admission-per-host) accepts only
 `restore-tested`. Custody and
 a passing preflight cover credentials; the data backup is its own evidence.
@@ -364,10 +366,24 @@ reopening. For custom custody:
 devenv shell luxnix storage preflight --custody <private-encrypted-directory>
 ```
 
-A controller holding `~/.lxv` also passes `--vault-key-custody <key-copy>` on a
-different physical disk; that key must decrypt the copied vault on its own. Custody
-is private, encrypted and independent of every target disk. Close and reopen it to
-prove the recovery credential, and keep an existing custody file as it is.
+On a controller, `luxnix migrate` copies the admin vault into encrypted custody
+and encrypts its key separately as `controller/lxv.key.age`. Enter a separate
+passphrase for that file and keep the passphrase off both machines and media.
+The guide asks for it again, checks the recovered key in memory and opens the
+copied vault records. It preserves any existing key archive. To use an existing
+private key copy on a different encrypted drive, run the advanced preflight
+command with `--vault-key-custody <key-copy>`.
+
+Look over the guide's backup results before typing `ACCEPT BACKUP`. The output
+shows which credential copies matched, whether the copied vault opened, and
+how the data backup was reviewed. This review records what you saw. A complete recovery still involves
+restoring the machine and its data.
+
+To recover the archived key, open custody on a trusted machine and decrypt
+`controller/lxv.key.age` with `age --decrypt` into a **new private file on
+encrypted storage**. Keep the recovered key separate from the copied vault and
+use it to open the records. Direct the command's output to that private file
+and keep the passphrase and key out of the terminal output and logs.
 
 Preflight derives the required credentials from the evaluated host: admin and
 client hashes, application keys and every salt generation, recipient keys,

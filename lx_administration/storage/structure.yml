@@ -36,7 +36,7 @@ entrypoints:
     purpose: Encrypt independent Btrfs root and data partitions in place with LUKS2, resume interruptions, enroll secondary keys on encrypted root, move container data onto its destination filesystem and retire containers after acceptance.
   - name: secret-preflight
     file: secret_preflight.py
-    purpose: Verify from the evaluated host configuration that only the secrets it needs exist, match and decrypt on independent encrypted custody, then write the receipt recovery review requires.
+    purpose: Verify required secrets on independent encrypted custody, prepare a separate passphrase-encrypted controller key when guided, and write the receipt recovery review requires.
   - name: disk-password-custody
     file: password_custody.py
     purpose: Privately prompt and disclose verified disk credentials once until acknowledged, with receipts bound to encrypted vault records.
@@ -66,7 +66,7 @@ entrypoints:
     purpose: In-place-only LUKS2 setup, typed journals and verified non-formatting recovery; no Disko executor. Provides read-only journal inspection and replaces outdated unstarted plans only during explicit migration setup. Stops before planning when this host's live root is already LUKS2 and it has no plan.
   - name: boot-migration
     file: boot_migration.py
-    purpose: Bind in-place LUKS2 plans to hardware checks, reviewed evidence and install-only actions; old destructive plans are read-only evidence.
+    purpose: Bind in-place LUKS2 plans to hardware checks, backup review outcomes, and install-only actions; old destructive plans are read-only evidence.
   - name: storage-readiness
     file: readiness.py
     purpose: Collect observations or reject incomplete host, layout and disk-identity admission without changing storage.

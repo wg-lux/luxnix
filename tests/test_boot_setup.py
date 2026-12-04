@@ -803,21 +803,13 @@ def test_unset_admission_keeps_existing_plan_specs_unchanged():
         )
 
 
-GC_06_ADMISSION = {
-    "backup": "restore-tested",
-    "recovery_usb_boots": "both",
-    "staged_boot": "required",
-    "first_cold_boot": "console",
-}
-
-
-def test_gc_06_can_only_be_enrolled_with_strict_admission():
-    """gc-06 has no reviewed automatic backup coverage; see boot-storage-migration."""
+def test_gc_06_requires_staged_boot_and_uses_guided_backup_review():
+    """Staged boot protects the restart path during in-place conversion."""
     config = Path(__file__).resolve().parents[1] / "autoconf/config.yml"
     raw = yaml.safe_load(config.read_text())
     hosts = (raw.get("boot_storage") or {}).get("hosts") or {}
     if "gc-06" in hosts:
-        assert hosts["gc-06"].get("admission") == GC_06_ADMISSION
+        assert hosts["gc-06"]["admission"] == {"staged_boot": "required"}
 
 
 @pytest.mark.parametrize(
@@ -1229,6 +1221,29 @@ def test_workflow_orders_provision_access_review_install(
         "review",
         "install",
     ]
+
+
+def test_installer_run_pauses_before_writes_when_backup_approval_is_pending(
+    workflow_environment, monkeypatch, capsys
+):
+    root, plan, calls = workflow_environment
+    monkeypatch.setattr(migration, "installer_environment", lambda: True)
+    monkeypatch.setattr(
+        setup, "next_step", lambda _: setup.NextStep(
+            action=setup.Action.ASSESS,
+            stage="recovery",
+            host=plan["spec"]["host"],
+            plan_id=plan["plan_id"],
+            reason="review",
+        ),
+    )
+    monkeypatch.setattr(
+        setup, "write_notes", lambda _: pytest.fail("must exit for review")
+    )
+    monkeypatch.setattr(setup, "advance", lambda *a, **k: pytest.fail("must not write"))
+    setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
+    assert calls == ["media"]
+    assert "Backup approval is pending" in capsys.readouterr().out
 
 
 def test_workflow_apply_requires_terminal_before_media(

@@ -10,7 +10,7 @@ responsibilities:
 boundaries:
   - Never log plaintext secrets or substitute placeholder keys
   - Do not bypass encrypted-at-rest or host identity boundaries
-  - Key reads require the shared encrypted storage verifier; key writes use guarded private file publication
+  - Persistent key reads require the shared encrypted storage verifier; recovery can authenticate records with a key already decrypted in memory
 entrypoints:
   - name: exclusive-psk-publication
     file: psk.py

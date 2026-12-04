@@ -54,10 +54,7 @@ boot_storage:
       installation: in-place
       source_retention: in-place
       admission:
-        backup: restore-tested
-        recovery_usb_boots: both
         staged_boot: required
-        first_cold_boot: console
       disks:
         - path: /dev/disk/by-id/nvme-SAMSUNG_MZVL81T0HELB-00BTW_S7HZNX0X331248
           serial: 'S7HZNX0X331248'

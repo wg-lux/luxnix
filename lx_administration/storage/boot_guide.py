@@ -273,7 +273,7 @@ def ask_backup(spec: dict, automatic: dict | None = None) -> dict:
             "restore_test": None,
             "verification": "not-performed",
         }
-    return restore_tested_backup(spec, location)
+    return inspect_external_backup(spec, location)
 
 
 def ask_restore_tested_backup(spec: dict, automatic: dict | None) -> dict:
@@ -287,10 +287,12 @@ def ask_restore_tested_backup(spec: dict, automatic: dict | None) -> dict:
     location = input("Absolute path of the restore-tested backup: ").strip()
     if not location:
         raise Stopped("This host converts only after a restore-tested backup.")
-    return restore_tested_backup(spec, location)
+    return inspect_external_backup(spec, location, require_restore=True)
 
 
-def restore_tested_backup(spec: dict, location: str) -> dict:
+def inspect_external_backup(
+    spec: dict, location: str, *, require_restore: bool = False
+) -> dict:
     path = Path(location)
     if not path.is_absolute() or not secret_preflight.exists(path):
         raise migration.MigrationError(f"{location} is not an existing absolute path")
@@ -302,15 +304,18 @@ def restore_tested_backup(spec: dict, location: str) -> dict:
     print("Measuring the backup...")
     size = measure_size(path)
     print(f"Backup size: {size} | Space used on root: {root_used()}")
-    print("The backup is on a different disk. Only you can prove it restores.")
-    tested = input("How did you test restoring it? (no secrets) ").strip()
-    if not tested:
+    print("Check that this path contains the backup for this machine.")
+    prompt = "How did you test restoring it? Enter no secrets"
+    if not require_restore:
+        prompt += ", or press Enter to record a visual review only"
+    tested = input(f"{prompt}: ").strip()
+    if require_restore and not tested:
         raise Stopped("A backup counts only once a restore has been tested.")
     return {
-        "status": "restore-tested",
+        "status": "restore-tested" if tested else "operator-reviewed",
         "accepted_by": None,
         "location": location,
-        "restore_test": tested,
+        "restore_test": tested or None,
         "verification": "operator-reported",
     }
 
@@ -326,6 +331,8 @@ def backup_detail(backup: dict) -> str:
             f"No data backup. Risk accepted by: {backup['accepted_by']}. "
             "No data restoration has been verified."
         )
+    if backup["status"] == "operator-reviewed":
+        return f"Backup visually reviewed at {backup['location']}. Restore untested."
     return (
         f"Data backup at {backup['location']}. Restore test reported by the operator: "
         f"{backup['restore_test']}. This is human evidence, not automated verification."
@@ -389,8 +396,7 @@ def ask_checks(
     )
     pending = {}
     for check in remaining:
-        print(f"\n{check}")
-        print(descriptions[check])
+        print(f"\n{descriptions[check]}")
         detail = measured_detail(check, spec, state, automatic)
         backup = detail if check == BACKUP_CHECK and isinstance(detail, dict) else None
         if backup is not None:
@@ -413,9 +419,10 @@ def ask_checks(
     if (
         pending
         and input(
-            "Type VERIFIED if you completed this checklist, or press Enter to pause: "
+            "Review the backup results above. Type ACCEPT BACKUP if they are correct "
+            "and you completed any requested checks, or press Enter to pause: "
         )
-        != "VERIFIED"
+        != "ACCEPT BACKUP"
     ):
         raise Stopped(
             "The checklist is still pending. Previously saved answers are retained."
@@ -446,6 +453,7 @@ def write_notes(state: Path, answers: dict) -> Path:
                     "encrypted copy verified by checksum; restore not tested"
                 ),
                 "risk-accepted": "risk accepted; backup not verified",
+                "operator-reviewed": "backup visually reviewed; restore untested",
                 "restore-tested": "restore test reported by operator",
             }.get(answer.get("backup", {}).get("status"), "backup verification unknown")
         lines.append(f"{when} {check}: {label}. {answer['detail']}".rstrip())
@@ -467,12 +475,16 @@ def credential_preflight(spec: dict, state: Path, custody: Path | None) -> Path:
         for path in secret_preflight.restore_lost_salts(state, directory):
             print(f"Restored {path} from custody.")
         fill_custody(state, directory, volume)
-        secret_preflight.run(state, directory)
+        secret_preflight.run(state, directory, prepare_controller=True)
+    else:
+        print("The saved secrets backup check is still current.")
     return directory
 
 
 def recovery_stage(spec: dict, state: Path, custody: Path | None) -> None:
+    print("\n1. Prepare and check the encrypted secrets backup.")
     directory = credential_preflight(spec, state, custody)
+    print("\n2. Review the backup results before approving migration preparation.")
     step = setup.next_step(state)
     automatic = None
     if BACKUP_CHECK in step.required_checks and BACKUP_CHECK not in load_answers(
