@@ -192,17 +192,18 @@ Each step names where it runs.
 
    Then type `ENCRYPT IN PLACE` and the passphrases privately. The workflow runs in the
    tmux session `luxnix-migration`; after a dropped connection, reconnect as in
-   step 5 and run the same command to return to it. Do the
+   step 5 and run the same command to return to it. The
    [prepared review](boot-storage-migration.md#prepared-review-in-the-ram-environment)
-   in this session when it asks. Stay connected until installation reports the new
+   runs automatically. Stay connected until installation reports the new
    boot default.
 
 7. **Target: cold boot and unlock.** Power the target off and on, then enter the
    root passphrase on the boot splash (or over remote unlock, if configured).
 
-8. **Controller → target: accept.** Connect to the installed host as in step 2,
-   test login, sudo and application data, and run `devenv shell luxnix migrate`
-   again to record acceptance. Keep backups and custody.
+8. **Controller → target: accept.** Connect to the installed host as in step 2
+   and run `devenv shell luxnix migrate` again. It records acceptance when the
+   [acceptance criteria](boot-storage-migration.md#order) hold. Keep backups and
+   custody.
 
 The firmware path is recommended for gc-05 and gc-09: it resets the hardware
 before starting the RAM kernel. UAS recovery discovery and console access have
@@ -225,9 +226,9 @@ interface with `--interface` if route discovery is ambiguous.
 
 Keep the recovery drive attached, mains power connected and the laptop awake.
 After entering RAM, mount the recovery filesystem at `/recovery` if it is not
-already mounted, then use `luxnix-migration run --apply`. After conversion, follow
-the [prepared-review commands](boot-storage-migration.md#prepared-review-in-the-ram-environment)
-on that same screen. Stay in RAM until the install reports the new boot default;
+already mounted, then use `luxnix-migration run --apply`. After conversion, the
+[prepared review](boot-storage-migration.md#prepared-review-in-the-ram-environment)
+runs automatically on that same screen. Stay in RAM until the install reports the new boot default;
 then cold-boot, unlock and test login locally. Do not select the old plaintext
 generation after root encryption.
 

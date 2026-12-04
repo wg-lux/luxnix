@@ -20,6 +20,7 @@ import stat
 import subprocess
 import sys
 import time
+import uuid
 
 import yaml
 
@@ -27,30 +28,18 @@ from lx_administration.secret_storage import encrypted_storage, filesystem_devic
 from lx_administration.storage import migration_lifecycle as lifecycle
 from lx_administration.storage.cutover import atomic_json
 
-# Preservation has two preparation stages. Fresh installation owns its own
-# admission contract and never records migration assessments.
+# Human checks per stage: only decisions the tooling cannot measure. Everything
+# measurable (secret preflight, disk identity, boot contract, password receipt,
+# consolidation, booted system, mounts, failed units) is an automated gate.
+# Console access and the installer seeing the drives are proven by booting the
+# RAM environment itself. Fresh installation owns its own admission contract.
 STAGES = {
     "recovery": (
-        "console_boot_tested",
-        "trusted_installer_tested",
-        "independent_credentials_tested",
-        "vault_recovery_tested",
         "in_place_backup_acknowledged",
         "plaintext_remnants_reviewed",
     ),
-    "prepared": (
-        "target_layout_reviewed",
-        "recovery_slots_tested",
-        "boot_artifacts_reviewed",
-        "container_data_consolidated",
-    ),
-    "acceptance": (
-        "offline_cold_boot_passed",
-        "secondary_unlock_passed",
-        "application_verified",
-        "failure_tests_passed",
-        "recovery_test_passed",
-    ),
+    "prepared": (),
+    "acceptance": (),
     "install-recovery": ("partial_install_reviewed", "safe_to_retry_install_only"),
 }
 ORDER = ("recovery", "prepared")
@@ -83,6 +72,8 @@ ALL_CHECKS = frozenset(
 )
 
 MAX_AGE = 24 * 60 * 60
+ATTESTATION_KINDS = frozenset({"human-attestation", "automated-check"})
+AUTOMATED_ASSESSOR = "luxnix automated checks"
 DMI_UUID = Path("/sys/class/dmi/id/product_uuid")
 INSTALL_LOCK = Path("/run/lock/luxnix-boot-install.lock")
 _state_locks: ContextVar[tuple[tuple[tuple[int, int], int], ...]] = ContextVar(
@@ -864,11 +855,11 @@ def check_attestation(
         "Assessment",
     )
     if (
-        record["kind"] != "human-attestation"
-        or set(record["checks"]) != required_checks(stage, plan)
+        record["kind"] not in ATTESTATION_KINDS
+        or not set(record["checks"]) >= required_checks(stage, plan)
         or not record["artifacts"]
     ):
-        raise MigrationError("Invalid human assessment")
+        raise MigrationError("Invalid assessment record")
     for artifact in record["artifacts"]:
         path = Path(artifact["path"])
         private_path(path)
@@ -974,7 +965,16 @@ def require_preflight(state: Path) -> None:
         preflight_artifacts(state, load_plan(state))
 
 
-def attest(state: Path, stage: str, evidence_path: Path, assessor: str) -> None:
+def attest(
+    state: Path,
+    stage: str,
+    evidence_path: Path,
+    assessor: str,
+    *,
+    kind: str = "human-attestation",
+) -> None:
+    if kind not in ATTESTATION_KINDS:
+        raise MigrationError(f"Unknown assessment kind {kind}")
     if (
         not assessor.strip()
         or len(assessor) > 200
@@ -1021,9 +1021,13 @@ def attest(state: Path, stage: str, evidence_path: Path, assessor: str) -> None:
                 "without evidence is insufficient"
             )
         order = stage_order(plan)
+        started = conversion_started(state)
         if stage in order:
             for prior in order[: order.index(stage)]:
-                check_attestation(prior, plan, progress)
+                # A started conversion keeps its recovery approval (check_gates).
+                check_attestation(
+                    prior, plan, progress, fresh=not (started and prior == "recovery")
+                )
         elif stage == "acceptance" and progress["install"]["status"] != "complete":
             raise MigrationError(
                 "Complete installation before recording physical acceptance"
@@ -1061,7 +1065,7 @@ def attest(state: Path, stage: str, evidence_path: Path, assessor: str) -> None:
             progress["attestations"].pop("install-recovery", None)
         progress["attestations"][stage] = {
             "plan_id": plan["plan_id"],
-            "kind": "human-attestation",
+            "kind": kind,
             "assessor": assessor,
             "recorded_at": time.time(),
             "artifacts": artifacts,
@@ -1679,6 +1683,70 @@ def install(
             "planned encrypted system. Do not remove recovery copies; perform "
             "the separate cold-boot acceptance checks."
         )
+
+
+def prepared_review(state: Path, root: Path = Path("/mnt")) -> Path:
+    """Measure the prepared target before install; any failure stops here.
+
+    Replaces the four manual prepared-review assessments: disk identities and
+    secondary keys, the planned closure and root-storage contract, the password
+    receipt matching the current LUKS header, retained containers, consolidation
+    evidence and inactive swap. Returns the private report it wrote.
+    """
+    with locked_state(state):
+        plan = load_plan(state)
+        progress = load_progress(state, plan)
+        verify_source(plan, state)
+        journal = json.loads((state / "provision.json").read_text())
+        if journal.get("phase") != "complete":
+            raise MigrationError("Root encryption is not complete; nothing to review")
+        disks = probe_disks(plan)
+        identities = verify_target(plan, disks)
+        require_closure(plan, root)
+        guard = verify_root_guard(plan, root)
+        layout = plan["config"]["in_place"]
+        for volume in layout["containers"]:
+            if not (root / volume["container"].lstrip("/")).is_file():
+                raise MigrationError(
+                    f"Retained container is missing: {volume['name']}; keep "
+                    "containers until acceptance"
+                )
+        markers = root / "var/lib/luxnix-in-place"
+        for target in layout["binds"]:
+            marker = markers / target.strip("/").replace("/", "__")
+            if not (root / target.lstrip("/")).is_dir() or not marker.is_file():
+                raise MigrationError(f"Consolidation evidence is missing: {target}")
+        swaps = Path("/proc/swaps").read_text().splitlines()[1:]
+        if any(line.split()[0].startswith("/dev/") and "zram" not in line for line in swaps):
+            raise MigrationError("A disk swap device is active; turn it off first")
+        del progress
+    report = state / f"prepared-automated-{uuid.uuid4().hex}.json"
+    atomic_json(
+        report,
+        {
+            "schema_version": 1,
+            "plan_id": plan["plan_id"],
+            "closure": plan["config"]["closure"],
+            "mounts": identities,
+            "root_guard": guard,
+            "containers_retained": len(layout["containers"]),
+            "consolidated_targets": list(layout["binds"]),
+            "recorded_at": time.time(),
+        },
+    )
+    evidence = state / f"prepared-evidence-{uuid.uuid4().hex}.json"
+    atomic_json(
+        evidence,
+        {
+            "schema_version": 1,
+            "plan_id": plan["plan_id"],
+            "stage": "prepared",
+            "checks": dict.fromkeys(sorted(required_checks("prepared", plan)), True),
+            "artifacts": [str(report)],
+        },
+    )
+    attest(state, "prepared", evidence, AUTOMATED_ASSESSOR, kind="automated-check")
+    return report
 
 
 def require_closure(plan: dict, root: Path) -> None:

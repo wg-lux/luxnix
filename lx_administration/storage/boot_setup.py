@@ -11,6 +11,7 @@ import re
 import shlex
 import socket
 import subprocess
+import time
 import sys
 from typing import Literal, TextIO
 from uuid import uuid4
@@ -661,8 +662,9 @@ def next_step(state: Path) -> NextStep:
                 **base,
                 action=Action.ACCEPT,
                 stage="acceptance",
-                reason="Perform physical boot/application/recovery acceptance; "
-                "keep recovery copies. No automatic reboot.",
+                reason="Cold boot and unlock at the console, log in, then rerun "
+                "luxnix migrate: it checks the booted system, encrypted root, mounts, "
+                "unlocked volumes and failed units. Keep recovery copies.",
                 required_checks=sorted(migration.required_checks("acceptance", plan)),
             )
         if progress["install"]["status"] in {"running", "interrupted"}:
@@ -724,9 +726,9 @@ def next_step(state: Path) -> NextStep:
                 **base,
                 action=Action.PREPARE_ACCESS,
                 stage="prepared",
-                reason="Stage original or explicitly enrolled credentials and "
-                "secondary keys; verify the boot password receipt. "
-                f"Access preparation preserves existing credentials. {error}",
+                reason="Prepare access (existing credentials are preserved), then "
+                "the automated review checks the target before install. "
+                f"{error}",
                 required_checks=sorted(migration.required_checks("prepared", plan)),
             )
         return NextStep(
@@ -758,6 +760,8 @@ def advance(state: Path, *, apply: bool = False) -> NextStep:
             if step.action == Action.PREPARE_ACCESS:
                 migration.prepare_access(state, expected_mounts=recorded)
                 success("Access is prepared.")
+                report = migration.prepared_review(state)
+                success(f"The prepared target passed every automated check ({report}).")
             else:
                 migration.install(state, expected_mounts=recorded)
                 success(
@@ -1186,6 +1190,81 @@ def record_review(
     )
 
 
+def acceptance_findings(plan: dict) -> list[str]:
+    """What is wrong on the booted encrypted host; empty means accepted.
+
+    The booted generation and encrypted root are checked by attest() through
+    verify_booted(); this adds the declared mounts, unlocked secondary volumes and
+    failed units, which are the observable signs of a working boot.
+    """
+    findings = []
+    for mount, expected in plan["config"]["mounts"].items():
+        if expected["fsType"] != "tmpfs" and not os.path.ismount(mount):
+            findings.append(f"{mount} is not mounted")
+    for line in plan["config"]["crypttab"].splitlines():
+        if line.strip() and not Path("/dev/mapper", line.split()[0]).exists():
+            findings.append(f"encrypted volume {line.split()[0]} is not unlocked")
+    failed = subprocess.run(
+        ["systemctl", "list-units", "--failed", "--plain", "--no-legend", "--no-pager"],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    if failed.returncode:
+        findings.append("systemctl could not list failed units")
+    findings += [f"failed unit: {line.split()[0]}" for line in failed.stdout.splitlines() if line.strip()]
+    return findings
+
+
+def accept_installed(state: Path) -> None:
+    """Automated acceptance; only admission-required physical facts are asked."""
+    step = next_step(state)
+    with migration.locked_state(state):
+        plan = migration.load_plan(state)
+    migration.verify_booted(plan)
+    findings = acceptance_findings(plan)
+    if findings:
+        raise migration.MigrationError(
+            "Acceptance failed: " + "; ".join(findings),
+            fix="fix the cause (journalctl -b -u <unit>), then rerun " + MIGRATE,
+        )
+    descriptions = guidance()
+    for check in step.required_checks:
+        print(descriptions[check])
+        if input("Type VERIFIED only if this happened: ") != "VERIFIED":
+            raise migration.MigrationError("Acceptance not recorded")
+    report = state / f"acceptance-automated-{uuid4().hex}.json"
+    migration.atomic_json(
+        report,
+        {
+            "schema_version": 1,
+            "plan_id": plan["plan_id"],
+            "closure": plan["config"]["closure"],
+            "checks": ["booted-planned-system", "encrypted-root", "mounts",
+                       "unlocked-volumes", "no-failed-units"],
+            "human_checks": list(step.required_checks),
+            "recorded_at": time.time(),
+        },
+    )  # fmt: skip
+    evidence = state / f"acceptance-evidence-{uuid4().hex}.json"
+    migration.atomic_json(
+        evidence,
+        {
+            "schema_version": 1,
+            "plan_id": plan["plan_id"],
+            "stage": "acceptance",
+            "checks": dict.fromkeys(step.required_checks, True),
+            "artifacts": [str(report)],
+        },
+    )
+    operator = os.environ.get("USER") or "unknown operator"
+    migration.attest(
+        state,
+        "acceptance",
+        evidence,
+        f"{migration.AUTOMATED_ASSESSOR} (run by {operator})",
+        kind="human-attestation" if step.required_checks else "automated-check",
+    )
+
+
 def current_host(config_path: Path) -> str:
     hosts = AutoconfConfig.load(config_path).boot_storage.hosts
     hostname = socket.gethostname().split(".", 1)[0]
@@ -1341,10 +1420,12 @@ def drive(state: Path, config: Path) -> None:
                 return
         elif step.action == Action.PREPARE:
             prepare(state)
-        if step.action in {Action.ASSESS, Action.PREPARE_ACCESS, Action.ACCEPT}:
-            if step.action == Action.ACCEPT and acceptance_recorded(state):
-                success(f"Physical acceptance is recorded. {RETIRE_HINT}")
-                return
+        if step.action == Action.ACCEPT:
+            if not acceptance_recorded(state):
+                accept_installed(state)
+            success(f"Acceptance is recorded. {RETIRE_HINT}")
+            return
+        if step.action == Action.ASSESS:
             report = state / f"{step.stage}-notes.txt"
             if not report.is_file() and not write_notes(report):
                 print(
@@ -1362,9 +1443,6 @@ def drive(state: Path, config: Path) -> None:
                     "An operator name is required; no review recorded"
                 )
             review(state, assessor, report)
-            if step.action == Action.ACCEPT:
-                print(RETIRE_HINT)
-                return
 
 
 def main(argv: list[str] | None = None) -> None:

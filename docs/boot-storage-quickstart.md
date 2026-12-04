@@ -89,7 +89,8 @@ If the migration RAM terminal is already open, go straight to the
 [console checklist](migration-environment.md#already-at-the-ram-terminal).
 
 The in-place converter handles the plaintext Btrfs root and independent Btrfs
-data partitions. The standard setup uses two machines: your controller and the
+data partitions. Follow [the order](boot-storage-migration.md#order); deploy every
+pending change first. The standard setup uses two machines: your controller and the
 target, on one wired network
 ([step by step](migration-environment.md#two-machines-the-standard-setup)). If
 `luxnix migrate` stops before planning, it lists the missing configuration;
@@ -102,10 +103,10 @@ explains each item.
 2. **Plan and back up.** Connect the recovery drive and run
    `devenv shell luxnix migrate` from the reviewed clean checkout as your normal
    user. Confirm the host and serials. The guide prepares custody, then updates an
-   encrypted backup of this machine on the recovery drive: a consistent snapshot
-   (application services pause briefly), only the changes since the last backup,
-   each file verified by checksum. It then asks for the checks only you can
-   confirm. Type `VERIFIED` for completed checks; Enter pauses and keeps progress.
+   encrypted backup of the data that cannot be recreated (not the Nix store or
+   logs): a consistent snapshot (application services pause briefly), only the
+   changes since the last backup, each file verified by checksum. It then asks two
+   decisions: the backup and whether patient data was ever on the plaintext root. Type `VERIFIED` for completed checks; Enter pauses and keeps progress.
    Saving the plan copies its exact source to
    `/recovery/luxnix-state/sources/<revision>`.
 3. **Convert.** On the target run
@@ -123,11 +124,13 @@ explains each item.
    It runs the plan's own source. Record the recovery review there if it is still
    open, confirm `ENCRYPT IN PLACE` and enter the passphrases. From the first disk
    write until installation, every reboot returns to this environment. Continue in
-   the same session through access preparation, the prepared review and
+   the same session through access preparation, the automated prepared review and
    installation.
-4. **Accept.** Cold boot, unlock, test login, sudo and SSH, and open old application
-   data. Run `devenv shell luxnix migrate` again to record acceptance. Keep backups
-   and custody.
+4. **Accept.** Cold boot and unlock at the console, log in, then run
+   `devenv shell luxnix migrate` again. It records acceptance automatically when
+   the planned system booted from the encrypted root, every mount and encrypted
+   volume is up and no unit failed
+   ([criteria](boot-storage-migration.md#order)). Keep backups and custody.
 5. **Retire.** After acceptance, preview `devenv shell luxnix retire-containers`;
    `--apply` asks for typed approval before deleting the old container files.
 

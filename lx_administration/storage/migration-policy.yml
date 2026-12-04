@@ -7,6 +7,7 @@
   ],
   "snapshot_roots": {"/data/raid01": "/data/raid01/.luxnix-migration-snapshots"},
   "inner_mounts": ["/var/lib/luxnix-app-storage", "/var/lib/luxnix-secrets"],
+  "rebuildable": ["/nix", "/var/log"],
   "hosts": {
     "gc-09": {"root": "/", "home": "/home", "nix": "/nix", "persist": "/persist", "var-log": "/var/log"},
     "gc-10": {"root": "/", "home": "/home", "nix": "/nix", "persist": "/persist", "var-log": "/var/log", "data-raid01": "/data/raid01"}

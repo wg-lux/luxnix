@@ -40,6 +40,20 @@ def snapshot_sources(host):
         raise ValueError('Host has no reviewed migration coverage') from error
 
 
+def rebuildable():
+    """Sources a rebuild recreates (store, logs); snapshotted, never backed up."""
+    paths = tuple(load_policy().get('rebuildable', ()))
+    if any(not p.startswith('/') or p == '/' for p in paths):
+        raise ValueError('Invalid rebuildable source path')
+    return paths
+
+
+def backup_sources(host):
+    """The sources whose data cannot be recreated and must be backed up."""
+    skip = set(rebuildable())
+    return {n: s for n, s in snapshot_sources(host).items() if s not in skip}
+
+
 def inner_mounts():
     return tuple(load_policy()['inner_mounts'])
 

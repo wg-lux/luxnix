@@ -72,6 +72,41 @@ alternatives. `devenv shell luxnix status` shows progress without changing state
 `devenv shell luxnix storage <action>` and `devenv shell boot-storage-setup` expose
 the administrator interface.
 
+### Order
+
+The order is the contract. Nothing irreversible happens before step 5, and each
+step requires the previous one.
+
+| # | Where | Step | Done when |
+| --- | --- | --- | --- |
+| 1 | controller | Deploy every pending change and confirm the host is healthy | The host runs the current commit and `systemctl --failed` is empty. After step 3, normal rebuilds are refused (`root-not-luks`). |
+| 2 | controller | Choose the passphrase and keep it off the host; the guide runs the secret preflight | The preflight receipt is all verified (automated) |
+| 3 | controller | Inventory `boot-luks` plus disk facts, Autoconf, commit | `autoconf:check` passes and the checkout is clean |
+| 4 | target | `devenv shell luxnix migrate`: plan, backup, two decisions | Plan saved, backup checksum-verified or risk owner named, plaintext-data question answered |
+| 5 | target console | Boot the RAM environment and type its approval phrase | This proves console access and that the installer sees the drives |
+| 6 | RAM | `luxnix-migration run --apply`: convert, automated review, install | Every automated check passes; the boot default is the encrypted generation |
+| 7 | target console | Cold boot, unlock, log in, rerun `devenv shell luxnix migrate` | Automated acceptance passes (below) |
+| 8 | target | `devenv shell luxnix retire-containers --apply` | Only after acceptance |
+
+Human input is limited to: the disk serials (typed approval), the backup decision,
+the plaintext patient-data question, the passphrases and being at the console for
+steps 5 and 7. Strict per-host admission adds its own checks.
+
+The backup covers only data that cannot be recreated. Sources listed under
+`rebuildable` in `lx_administration/storage/migration-policy.yml` (the Nix store
+and logs) are snapshotted for consistency but neither copied nor verified.
+
+**Acceptance criteria.** On the installed host, `devenv shell luxnix migrate`
+records acceptance only when all of these hold:
+
+- `/run/booted-system` and `/run/current-system` are the planned closure;
+- `/` is the `cryptroot` mapping and the root guard reports no findings;
+- every declared non-tmpfs mount is mounted;
+- every `crypttab` volume is unlocked;
+- `systemctl --failed` lists nothing.
+
+Failure-injection and recovery drills are fleet tests, not per-host acceptance.
+
 ### Selecting a host for migration
 
 A host whose running root is already LUKS2 and that has no migration plan has
@@ -154,6 +189,7 @@ unmounted, swap off and no conflicting mappings.
 ### Strict admission per host
 
 A host can require more than the fleet contract before its root is converted.
+Use this only where the extra time is justified.
 Add an `admission` block to `boot_storage.hosts.<host>`; each omitted field keeps
 the fleet default, and a host without the block plans exactly as before:
 
@@ -246,133 +282,26 @@ afterwards `devenv shell luxnix retire-containers` previews their removal, and
 
 ### Prepared review in the RAM environment
 
-Run these after **Root encryption finished** and **Access is prepared**, before
-installation. If the guide is asking for notes, submit an empty description to
-pause first; run commands at the RAM root shell, then return to the guide. Keep
-power connected and stay in RAM until installation confirms the new boot default.
-These checks work at the laptop's physical console; SSH is optional.
+The prepared review is automated. After **Access is prepared**,
+`luxnix-migration run --apply` checks the target before installation and stops on
+the first failure:
 
-Set the host and pinned source from the saved plan, not the RAM image's version:
+| Check | Pass criterion |
+| --- | --- |
+| Disk identity and layout | Every planned mount, Btrfs member and LUKS2 device matches the plan; secondary keys unlock their devices |
+| Boot artifacts | The planned closure is registered, its root-storage contract selects `boot-luks` and the guard reports no findings |
+| Passphrase | The password receipt matches the current LUKS UUID and header |
+| Data | Every declared container is still present and every consolidated target has its consolidation marker |
+| Swap | No disk swap device is active |
 
-```sh
-export LX_MIGRATION_HOST="$(python3 -c 'import json; print(json.load(open("/etc/luxnix/migration.json"))["host"])')"
-export LX_MIGRATION_STATE="/recovery/luxnix-state/$LX_MIGRATION_HOST"
-export PYTHONPATH="$(python3 -c 'import json,os; from pathlib import Path; s=Path(os.environ["LX_MIGRATION_STATE"]); print(s.parent/"sources"/json.loads((s/"plan.json").read_text())["source"]["revision"])')"
-```
+The result is a private report `prepared-automated-<id>.json` in the state
+directory, recorded as an automated assessment. Installation runs the same disk,
+closure and guard checks again immediately before writing.
 
-**Boot artifacts, receipt and target layout.** This read-only check uses the
-planned closure, validates its registration, mounts, administrator credentials,
-secondary keys, disk identity, LUKS state, kernel/initrd space and password receipt.
-Reading the contract inside `/mnt` resolves the target's absolute store symlinks;
-a plain `cat /mnt/nix/store/.../etc/...` can follow them into the RAM store.
-
-```sh
-python3 - <<'PY'
-import json, os, subprocess
-from pathlib import Path
-from lx_administration.storage import boot_migration as m, root_guard as g
-
-state = Path(os.environ['LX_MIGRATION_STATE'])
-with m.locked_state(state):
-    plan = m.load_plan(state)
-    m.verify_source(plan, state)
-    journal = json.loads((state / 'provision.json').read_text())
-    if journal['phase'] != 'complete':
-        raise SystemExit('STOP: conversion is not complete')
-    m.verify_target(plan, m.probe_disks(plan))
-    m.require_closure(plan, Path('/mnt'))
-    system = plan['config']['closure']
-    contract = json.loads(subprocess.check_output([
-        'chroot', '/mnt', system + '/sw/bin/cat',
-        system + '/etc/luxnix/root-storage.json'], text=True))
-    seen = g.observe(contract, root=Path('/mnt'), system=system)
-    findings = g.assess(contract, seen, action='boot', system=system,
-                        first_install=True, require_receipt=True)
-    if findings:
-        raise SystemExit('\n'.join(f'{f.code}: {f.message}' for f in findings))
-    print('Layout:', contract['layout'], 'bootloader:', contract['bootloader']['kind'])
-    print('Initrd:', contract['initrd'], 'receipt:', seen['receipt'])
-    layout = plan['config']['in_place']
-    print('Declared containers:', len(layout['containers']))
-    for volume in layout['containers']:
-        if not Path('/mnt' + volume['container']).is_file():
-            raise SystemExit('STOP: retained container is missing: ' + volume['name'])
-    for target in layout['binds']:
-        marker = Path('/mnt/var/lib/luxnix-in-place') / target.strip('/').replace('/', '__')
-        if not Path('/mnt' + target).is_dir() or not marker.is_file():
-            raise SystemExit('STOP: consolidation evidence is missing: ' + target)
-        print('Consolidated target to inspect:', '/mnt' + target)
-    print('PASS: planned closure, encrypted mounts, access, receipt and consolidation evidence')
-PY
-```
-
-Then compare the mount graph:
-
-```sh
-lsblk -o NAME,TYPE,FSTYPE,SIZE,MOUNTPOINTS
-findmnt -R /mnt
-swapon --show
-```
-
-Require exit status zero and no guard findings. For the manual-passphrase layout,
-the contract must select `boot-luks`, `systemd-boot` (or the reviewed Secure Boot
-loader), `unlocks_root: True`, and `plaintext_bridge: False`. Root and its declared
-Btrfs subvolumes must use `cryptroot`; `/mnt/boot` must be the selected ESP. Swap
-must remain inactive (`swapon --show` prints no devices). The receipt must match
-the current LUKS UUID and header, not merely exist. This review checks planned
-artifacts; the new boot entry and physical cold boot are verified after install.
-
-**Container data.** A complete conversion includes the converter's checksum
-comparison. For each reported target, inspect the expected directories on the
-encrypted root and retain the original container. If the plan declares zero
-containers, record that fact. Where containers were explicitly discarded, cite
-that operator decision; do not claim that their contents were copied or retained.
-
-**Independent recovery credentials.** At the private RAM terminal, retrieve the
-credential from its independent custody and test it without closing `cryptroot`:
-
-```sh
-LX_MIGRATION_ROOT_DEVICE="$(python3 -c 'import json,os; print(json.load(open(os.environ["LX_MIGRATION_STATE"]+"/plan.json"))["config"]["in_place"]["root_device"])')"
-cryptsetup open --type luks2 --test-passphrase "$LX_MIGRATION_ROOT_DEVICE"
-```
-
-Require exit status zero. Repeat for every separately enrolled recovery credential
-and declared secondary volume. A conversion password and its backup can be the
-same credential; do not claim an additional recovery slot unless one was enrolled
-and independently tested. Keep credentials out of arguments, notes and logs. Copy
-the saved `header-after-conversion-*/luks.header` into independent encrypted
-custody; an external plaintext drive alone is not encrypted custody.
-
-**Record the four assessments.** In the guide's dated description, state what you
-actually tested for `boot_artifacts_reviewed`, `target_layout_reviewed`,
-`recovery_slots_tested` and `container_data_consolidated`. Include exit results,
-the reviewed plan/closure, custody location and any authorized container discard;
-no passwords, key contents or patient data. Then confirm only performed checks.
-To return to the guide:
-
-```sh
-luxnix-migration run --apply
-```
-
-Alternatively, write private dated notes and run the explicit review:
-
-```sh
-umask 077
-cat > "$LX_MIGRATION_STATE/prepared-notes.txt"  # type actual results; finish with Ctrl-D
-luxnix-migration review --assessor "$(id -un)" --report "$LX_MIGRATION_STATE/prepared-notes.txt"
-luxnix-migration advance                    # preview the next step
-luxnix-migration advance --apply            # installation still asks for typed approval
-```
-
-If the notes were recorded by root on behalf of another operator, name that
-operator as assessor. Stop on failed checks. In particular, a missing-contract
-error from the pinned installer's verifier must be resolved before installation,
-even if reading the contract via `chroot` succeeds. Do not replace a started plan,
-edit its source copy or mark a failed check verified to get past the error.
-The corrected verifier resolves both the closure's `etc` link and the contract
-file's store link inside the target root; boot-default handover uses the same
-resolver. An older pinned plan needs a reviewed runtime repair with recorded
-original/replacement function hashes, preserving its immutable source and checks.
+Copy the saved `header-after-conversion-*/luks.header` into encrypted custody;
+with a passphrase valid now it opens the disk. If a check fails, fix the cause in
+the same RAM session and rerun `luxnix-migration run --apply`. Do not replace a
+started plan or edit its source copy to get past a failure.
 
 ### Legacy mount overrides
 
@@ -467,7 +396,7 @@ exactly `schema_version: 1`, `plan_id`, `stage`, `checks` and private absolute
 
 From trusted media, `check --stage provision` validates prerequisites. After
 conversion, `prepare-access` keeps or restores the admin hash and can create the
-dedicated initrd SSH identity; then record the prepared review and pass
+dedicated initrd SSH identity; the automated prepared review then records itself; pass
 `check --stage install`. The install step verifies hardware, mounts, keys and
 access before and after `nixos-install`, under a machine-wide lock. Signed first
 installation follows the [signing workflow](secure-boot.md).

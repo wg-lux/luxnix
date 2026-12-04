@@ -30,16 +30,12 @@ ANSWERS = migration.RECOVERY_CHECKS
 GUIDED_NOTES = "recovery-notes-guided.txt"
 ANSWER_LIFETIME = 24 * 3600
 BACKUP_CHECK = "in_place_backup_acknowledged"
-# Measured checks first, so a reboot for the physical tests comes last.
+# Decisions first; the optional USB boots (strict admission only) need reboots.
 CHECK_ORDER = (
     BACKUP_CHECK,
     "plaintext_remnants_reviewed",
-    "independent_credentials_tested",
-    "vault_recovery_tested",
-    "console_boot_tested",
     "luxnix_recovery_usb_booted",
     "minimal_usb_booted",
-    "trusted_installer_tested",
 )
 PATIENT_DATA_PATTERNS = (
     "*.mp4", "*.avi", "*.mov", "*.mkv", "*.dcm", "*.dicom", "*.nii", "*.nii.gz",
@@ -352,28 +348,10 @@ def measured_detail(
             "formats, deleted files and paths hidden under mounts."
         )
         return f"File-type search of unencrypted root found {total} candidate files."
-    if check in {"independent_credentials_tested", "vault_recovery_tested"}:
-        receipt = json.loads((state / migration.PREFLIGHT_RECEIPT).read_text())
-        verified = sum(i["status"] == "verified" for i in receipt["items"])
-        detail = (
-            f"Preflight verified {verified} of {len(receipt['items'])} required "
-            f"secrets in {receipt['custody']}, outside the selected disks, and the "
-            "admin password against its saved hash. This verifies credential custody "
-            "only; no application-data backup or restore is established."
-        )
-        items = receipt["items"]
-        fresh = [i["path"] for i in items if i["status"] == "salt-regenerated"]
-        if fresh:
-            detail += f" New salts will be created for: {', '.join(fresh)}."
-        print(detail)
-        if check == "independent_credentials_tested":
-            print("Yours to confirm: the custody passphrase is off this computer.")
-        return detail
     return ""
 
 
 PHYSICAL_INSTRUCTIONS = {
-    "console_boot_tested": "Do this at the machine with a keyboard and screen.",
     "luxnix_recovery_usb_booted": (
         "Boot the LuxNix recovery USB from the firmware menu, check it, boot back "
         "and rerun this command. It remembers your answers."
@@ -381,10 +359,6 @@ PHYSICAL_INSTRUCTIONS = {
     "minimal_usb_booted": (
         "Boot the NixOS Minimal USB from the firmware menu, check it, boot back "
         "and rerun this command. It remembers your answers."
-    ),
-    "trusted_installer_tested": (
-        "Reboot into the installer, check it sees both drives, boot back into this "
-        "system, then rerun this same command. It remembers your answers."
     ),
 }
 

@@ -19,7 +19,7 @@ import time
 
 from lx_administration.storage import boot_migration as migration
 from lx_administration.storage import migration_boot, recovery_media, secret_preflight
-from lx_administration.storage.migration_policy import snapshot_sources
+from lx_administration.storage.migration_policy import backup_sources, rebuildable
 from lx_administration.storage.snapshot import mount_identity
 from lx_administration.utils.file_operations import atomic_create_file
 
@@ -100,10 +100,10 @@ def ensure_key(custody: Path, host: str) -> Path:
 
 
 def needed_bytes(host: str) -> int:
-    """Include every captured filesystem, counting shared subvolumes only once."""
+    """Include every backed-up filesystem, counting shared subvolumes only once."""
     devices = set()
     used = 0
-    for path in snapshot_sources(host).values():
+    for path in backup_sources(host).values():
         # Btrfs subvolume st_dev/statfs IDs differ; use the observed filesystem UUID.
         uuid = mount_identity(path)["uuid"]
         if uuid in devices:
@@ -203,8 +203,14 @@ def capture(host: str) -> dict:
     return report
 
 
+def kept(report: dict) -> list[dict]:
+    """Snapshots worth a backup; the Nix store and logs are rebuilt, not restored."""
+    skip = set(rebuildable())
+    return [item for item in report["snapshots"] if item["source"] not in skip]
+
+
 def copy(report: dict, mount: Path) -> None:
-    for item in report["snapshots"]:
+    for item in kept(report):
         source, target = item["snapshot"].rstrip("/") + "/", mount / item["name"]
         print(f"Updating the backup of {item['source']}...")
         as_root("mkdir", "-p", str(target))
@@ -213,7 +219,7 @@ def copy(report: dict, mount: Path) -> None:
 
 def verify(report: dict, mount: Path) -> None:
     """Every file's checksum must equal the snapshot's; any difference stops."""
-    for item in report["snapshots"]:
+    for item in kept(report):
         source, target = item["snapshot"].rstrip("/") + "/", mount / item["name"]
         print(f"Verifying the backup of {item['source']} by checksum...")
         changes = as_root(
@@ -265,7 +271,7 @@ def run(spec: dict, state: Path, custody: Path) -> dict:
             "host": host,
             "container": str(container(host)),
             "snapshot": report["identifier"],
-            "components": [item["source"] for item in report["snapshots"]],
+            "components": [item["source"] for item in kept(report)],
             "verified_at": time.time(),
         }
         migration.atomic_json(state / SUMMARY, summary)
