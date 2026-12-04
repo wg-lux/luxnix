@@ -99,89 +99,7 @@ def seed_assessment(state, stage, tmp_path):
     return report, artifact
 
 
-@pytest.mark.parametrize(
-    "kind", ["risk-accepted", "operator-reviewed", "restore-tested"]
-)
-def test_status_distinguishes_reviewed_backup_outcomes(state, tmp_path, kind):
-    root, plan, progress = state
-    seed_assessment(state, "recovery", tmp_path)
-    backup = {
-        "status": kind,
-        "accepted_by": "Test operator" if kind == "risk-accepted" else None,
-        "location": "/independent-backup" if kind != "risk-accepted" else None,
-        "restore_test": (
-            "Isolated data/key restore" if kind == "restore-tested" else None
-        ),
-        "verification": (
-            "operator-reported" if kind != "risk-accepted" else "not-performed"
-        ),
-    }
-    path = root / migration.RECOVERY_CHECKS
-    path.write_text(
-        json.dumps(
-            {
-                "plan_id": plan["plan_id"],
-                "checks": {"in_place_backup_acknowledged": {"backup": backup}},
-            }
-        )
-    )
-    # A provisional answer alone is never a reviewed recovery assessment.
-    assert migration.data_recovery(root, plan, progress)["status"] == "unknown"
-    progress["attestations"]["recovery"]["artifacts"].append(
-        {
-            "path": str(path),
-            "sha256": migration.file_digest(path),
-        }
-    )
-    migration.atomic_json(root / "progress.json", progress)
-    outcome = migration.status(root)["data_recovery"]
-    assert outcome == backup | {"current_backup_availability": "not-inspected"}
-    # Changing an answer after its review invalidates the outcome.
-    path.write_text(path.read_text() + " ")
-    assert migration.data_recovery(root, plan, progress)["status"] == "unknown"
-
-
-@pytest.mark.parametrize(
-    "failure", ["legacy", "wrong-plan", "invalid-claim", "expired"]
-)
-def test_missing_or_invalid_backup_evidence_remains_unknown(state, tmp_path, failure):
-    root, plan, progress = state
-    seed_assessment(state, "recovery", tmp_path)
-    answer = {"detail": "Historical free-text acknowledgement"}
-    if failure != "legacy":
-        answer["backup"] = {
-            "status": "risk-accepted",
-            "accepted_by": "Test operator",
-            "location": None,
-            "restore_test": None,
-            "verification": (
-                "verified" if failure == "invalid-claim" else "not-performed"
-            ),
-        }
-    path = root / migration.RECOVERY_CHECKS
-    path.write_text(
-        json.dumps(
-            {
-                "plan_id": (
-                    "another-plan" if failure == "wrong-plan" else plan["plan_id"]
-                ),
-                "checks": {"in_place_backup_acknowledged": answer},
-            }
-        )
-    )
-    progress["attestations"]["recovery"]["artifacts"].append(
-        {
-            "path": str(path),
-            "sha256": migration.file_digest(path),
-        }
-    )
-    if failure == "expired":
-        progress["attestations"]["recovery"]["recorded_at"] -= migration.MAX_AGE + 1
-    assert migration.data_recovery(root, plan, progress)["status"] == "unknown"
-
-
 STRICT_ADMISSION = {
-    "backup": "restore-tested",
     "recovery_usb_boots": "both",
     "staged_boot": "required",
     "first_cold_boot": "console",
@@ -199,41 +117,6 @@ def strict(state):
     migration.atomic_json(root / "plan.json", plan)
     migration.atomic_json(root / "progress.json", progress)
     return root, plan, progress
-
-
-def reviewed_backup(state, tmp_path, status):
-    root, plan, progress = state
-    seed_assessment(state, "recovery", tmp_path)
-    backup = {
-        "risk-accepted": {
-            "status": "risk-accepted", "accepted_by": "Test operator",
-            "location": None, "restore_test": None, "verification": "not-performed",
-        },
-        "copy-verified": {
-            "status": "copy-verified", "accepted_by": None,
-            "location": "/recovery/backup", "restore_test": None,
-            "verification": "checksum-compared",
-        },
-        "restore-tested": {
-            "status": "restore-tested", "accepted_by": None,
-            "location": "/independent-backup",
-            "restore_test": "Restored data and keys to an isolated target",
-            "verification": "operator-reported",
-        },
-    }[status]  # fmt: skip
-    path = root / migration.RECOVERY_CHECKS
-    path.write_text(
-        json.dumps(
-            {
-                "plan_id": plan["plan_id"],
-                "checks": {"in_place_backup_acknowledged": {"backup": backup}},
-            }
-        )
-    )
-    progress["attestations"]["recovery"]["artifacts"].append(
-        {"path": str(path), "sha256": migration.file_digest(path)}
-    )
-    migration.atomic_json(root / "progress.json", progress)
 
 
 def test_fleet_default_admission_adds_no_checks(state):
@@ -260,8 +143,8 @@ def test_strict_admission_requires_both_usb_boots_and_an_attended_cold_boot(stat
 @pytest.mark.parametrize(
     "policy",
     [
-        {"backup": "restore-tested"},
-        STRICT_ADMISSION | {"backup": "waived"},
+        {"staged_boot": "required"},
+        STRICT_ADMISSION | {"staged_boot": "unknown"},
         STRICT_ADMISSION | {"extra": "x"},
     ],
 )
@@ -269,50 +152,6 @@ def test_incomplete_or_unknown_admission_is_rejected(state, policy):
     _, plan, _ = state
     with pytest.raises(migration.MigrationError, match="[Aa]dmission"):
         migration.validate_spec(plan["spec"] | {"admission": policy})
-
-
-@pytest.mark.parametrize("status", ["risk-accepted", "copy-verified", None])
-def test_strict_host_refuses_conversion_without_a_restore_tested_backup(
-    state, tmp_path, status
-):
-    root, plan, progress = strict(state)
-    if status:
-        reviewed_backup((root, plan, progress), tmp_path, status)
-    with pytest.raises(migration.MigrationError, match="restore-tested"):
-        migration.require_restore_tested_backup(root, plan, progress)
-
-
-def test_strict_host_admits_a_reviewed_restore_tested_backup(state, tmp_path):
-    root, plan, progress = strict(state)
-    reviewed_backup((root, plan, progress), tmp_path, "restore-tested")
-    migration.require_restore_tested_backup(root, plan, progress)
-
-
-def test_fleet_default_still_admits_a_recorded_waiver(state, tmp_path):
-    root, plan, progress = state
-    reviewed_backup(state, tmp_path, "risk-accepted")
-    migration.require_restore_tested_backup(root, plan, progress)
-
-
-@pytest.mark.parametrize(("phase", "gated"), [(None, True), ("running", False)])
-def test_backup_gate_applies_only_before_the_first_disk_write(
-    state, monkeypatch, phase, gated
-):
-    root, plan, progress = state
-    if phase:
-        migration.atomic_json(root / "provision.json", {"phase": phase})
-    gates = []
-    monkeypatch.setattr(migration, "check_attestation", lambda *a, **k: None)
-    monkeypatch.setattr(
-        migration, "require_restore_tested_backup", lambda *a: gates.append(a)
-    )
-    for name in ("require_in_place", "validate_selection", "verify_installer"):
-        monkeypatch.setattr(migration, name, lambda *a: None)
-    monkeypatch.setattr(migration, "probe_disks", lambda *a: {1})
-    migration.check_gates(plan, progress, "provision", root)
-    migration.check_gates(plan, progress, "install", root)
-    # Gated once, at provision, and never once the disk is changing.
-    assert len(gates) == (1 if gated else 0)
 
 
 def test_reject_missing_and_changed_prior_evidence(state, tmp_path, monkeypatch):
@@ -342,13 +181,20 @@ def test_human_assessment_requires_exact_checks_and_artifacts(state, tmp_path):
         migration.attest(root, "recovery", report, "Test reviewer")
 
 
-def test_only_strict_admission_adds_recovery_checks(state):
-    _, plan, _ = state
-    assert migration.required_checks("recovery", plan) == set()
-    strict = {**plan, "spec": {**plan["spec"], "admission": {"backup": "restore-tested"}}}
-    assert migration.required_checks("recovery", strict) == {
-        "in_place_backup_acknowledged"
-    }
+def test_saved_plan_with_retired_backup_policy_keeps_its_identity(state):
+    root, plan, _ = state
+    policy = migration.ADMISSION_DEFAULTS
+    plan["spec"]["admission"] = policy | {"backup": "restore-tested"}
+    plan["plan_id"] = migration.digest(
+        {key: value for key, value in plan.items() if key != "plan_id"}
+    )
+    migration.atomic_json(root / "plan.json", plan)
+
+    loaded = migration.load_plan(root)
+    assert loaded == plan
+    current = plan["spec"] | {"admission": policy}
+    assert migration.current_spec(loaded["spec"]) == current
+    assert migration.required_checks("recovery", loaded) == set()
 
 
 def test_identical_assessment_does_not_refresh_clock(state, tmp_path, monkeypatch):
@@ -1191,35 +1037,6 @@ def test_unproven_boot_handover_leaves_install_interrupted(
     with pytest.raises(migration.MigrationError, match="another entry"):
         migration.install(root)
     assert migration.load_progress(root, plan)["install"]["status"] == "interrupted"
-
-
-def test_a_checksum_verified_copy_is_a_distinct_backup_outcome(state, monkeypatch):
-    root, plan, progress = state
-    record = {
-        "plan_id": plan["plan_id"],
-        "checks": {
-            "in_place_backup_acknowledged": {
-                "backup": {
-                    "status": "copy-verified",
-                    "accepted_by": None,
-                    "location": "/recovery/luxnix-backup-gc-09.luks",
-                    "restore_test": None,
-                    "verification": "checksum-compared",
-                }
-            }
-        },
-    }
-    migration.atomic_json(root / migration.RECOVERY_CHECKS, record)
-    progress["attestations"]["recovery"] = {
-        "artifacts": [{"path": str(root / migration.RECOVERY_CHECKS)}]
-    }
-    monkeypatch.setattr(migration, "check_attestation", lambda *a, **k: None)
-    outcome = migration.data_recovery(root, plan, progress)
-    assert outcome["status"] == "copy-verified"
-    assert outcome["verification"] == "checksum-compared"
-    record["checks"]["in_place_backup_acknowledged"]["backup"]["restore_test"] = "x"
-    migration.atomic_json(root / migration.RECOVERY_CHECKS, record)
-    assert migration.data_recovery(root, plan, progress)["status"] == "unknown"
 
 
 def test_older_stricter_assessment_still_satisfies_reduced_checks(state, tmp_path):

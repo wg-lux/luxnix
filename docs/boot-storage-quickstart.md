@@ -103,9 +103,9 @@ explains each item.
 2. **Plan.** Connect the recovery drive and run
    `devenv shell luxnix migrate` from the reviewed clean checkout as your normal
    user. Confirm the host and serials. The guide prepares custody and verifies the
-   secret preflight, then records the recovery stage itself; it takes no data
-   backup, so make any backup you want before converting. Only a host with strict
-   admission is asked further checks (type `VERIFIED`; Enter pauses).
+   secret preflight, then records the recovery stage. Make and test any data
+   backup independently before converting. If the host requires firmware USB
+   boot checks, complete them and type `VERIFIED`. Press Enter to pause.
    Saving the plan copies its exact source to
    `/recovery/luxnix-state/sources/<revision>`.
 3. **Convert.** On the target run
@@ -120,11 +120,11 @@ explains each item.
    luxnix-migration run --apply
    ```
 
-   It runs the plan's own source. Record the recovery review there if it is still
-   open, confirm `ENCRYPT IN PLACE` and enter the passphrases. From the first disk
-   write until installation, every reboot returns to this environment. Continue in
-   the same session through access preparation, the automated prepared review and
-   installation.
+   It runs the plan's own source. If recovery preparation is pending, return to
+   the installed system and run `devenv shell luxnix migrate`. In RAM, confirm
+   `ENCRYPT IN PLACE` and enter the passphrases. From the first disk write until
+   installation, every reboot returns to this environment. Continue in the same
+   session through access preparation, the automated prepared review and installation.
 4. **Accept.** Cold boot and unlock at the console, log in, then run
    `devenv shell luxnix migrate` again. It records acceptance automatically when
    the planned system booted from the encrypted root, every mount and encrypted

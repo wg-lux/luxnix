@@ -184,6 +184,6 @@ Set these in the host's inventory only:
 | `rootIdentity.disk` | Persistent disk path, overriding the Disko-derived one |
 | `rootIdentity.requirePersistentDisk` | Require a `/dev/disk/by-id` disk path |
 | `rootIdentity.luksUUID` | Pin the root LUKS2 UUID after conversion |
-| `plaintextRootBridge` | Temporary plaintext-root boot on gc-06 and disposable test machines. Remove before building the encrypted cutover generation. |
+| `plaintextRootBridge` | Boot either disk state: unlock LUKS2 when present, otherwise mount a plaintext root of the configured type. For hosts awaiting or undergoing conversion (gc-06). Forbidden once `rootIdentity.luksUUID` is pinned. |
 
 A cold boot on the machine itself is the final proof; tests and VMs prepare for it.

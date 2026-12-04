@@ -220,11 +220,15 @@ def test_first_install_needs_no_prior_receipt_or_generation():
     assert codes(spec("boot-luks"), observed, first_install=True) == set()
 
 
-def test_plaintext_bridge_is_explicit_and_ends_at_encryption():
+def test_plaintext_bridge_boots_either_disk_state():
+    """One generation must boot before and after conversion: no lockout either way."""
     s = spec("boot-luks")
     s["initrd"]["plaintext_bridge"] = True
     assert "root-not-luks" not in codes(s, seen(guard.PLAINTEXT))
-    assert "plaintext-bridge" in codes(s, seen(guard.ENCRYPTED))
+    assert "plaintext-bridge" not in codes(s, seen(guard.ENCRYPTED))
+    # Without the bridge a plaintext disk stays refused.
+    s["initrd"]["plaintext_bridge"] = False
+    assert "root-not-luks" in codes(s, seen(guard.PLAINTEXT))
 
 
 def test_esp_capacity_reserves_margin():

@@ -58,7 +58,7 @@ entrypoints:
     purpose: Verify child-held operation locks, truthful partial-failure diagnostics, compared data consolidation and acceptance-gated container retirement.
   - name: boot-guide
     file: test_boot_guide.py
-    purpose: Preserve existing custody and distinguish accepted backup risk from operator-reported restore evidence without answering for the operator.
+    purpose: Preserve existing custody, verify automatic recovery review after secret preflight, and require explicit confirmation of configured USB boot checks.
   - name: luxnix-command
     file: test_luxnix_cli.py
     purpose: Verify fresh installation is the nonmutating default, preservation requires an explicit command, and status never creates or refreshes plans.

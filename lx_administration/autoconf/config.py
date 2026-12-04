@@ -154,8 +154,8 @@ class BootStorageAdmission(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    # restore-tested: no waiver and no copy-only backup admits conversion.
-    backup: Literal["any", "restore-tested"] = "any"
+    # Accept legacy YAML without carrying its retired setting into new plans.
+    backup: Literal["any", "restore-tested"] = Field(default="any", exclude=True)
     # both: the LuxNix recovery image and the NixOS Minimal USB were booted here.
     recovery_usb_boots: Literal["not-required", "both"] = "not-required"
     # required: conversion runs only from this host's staged migration entry,

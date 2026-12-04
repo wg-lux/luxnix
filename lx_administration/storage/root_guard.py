@@ -587,15 +587,11 @@ def encrypted_findings(spec: dict, seen: dict) -> list[Finding]:
         return [
             Finding("luks-header", "The root partition has no readable LUKS2 header")
         ]
+    # An enabled plaintextRootBridge is no finding here: the initrd unlocks any
+    # LUKS2 header first and a failed unlock never falls through to plaintext, so
+    # the same generation boots before and after conversion. Pinning
+    # rootIdentity.luksUUID ends the bridge at evaluation (root-guard.nix).
     findings = []
-    if initrd["plaintext_bridge"]:
-        findings.append(
-            Finding(
-                "plaintext-bridge",
-                "This initrd can boot plaintext root, but the disk is now encrypted; "
-                "disable plaintextRootBridge",
-            )
-        )
     if luks["reencrypting"]:
         findings.append(
             Finding(

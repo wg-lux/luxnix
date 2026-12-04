@@ -35,9 +35,13 @@ SDDM shows the account chooser, with auto-login disabled.
 The initrd unlocks the LUKS2 header on the configured root partition. A host
 with legacy encrypted containers can retain `legacy-containers` until it
 migrates. The target-host preflight checks that a candidate generation matches
-the physical disk before activation. During migration, an explicitly
-configured `plaintextRootBridge` allows the old root to boot. Remove it before
-building the encrypted generation. See [boot storage recovery](boot-storage-recovery.md).
+the physical disk before activation. With `plaintextRootBridge`, one
+generation boots whatever the disk holds: the initrd checks the root partition,
+unlocks a LUKS2 header (a failed unlock never falls back to plaintext) and mounts
+only a plaintext root of the configured filesystem type unencrypted, with a console
+warning. Anything else is refused. The bridge can therefore stay on through the
+conversion; after acceptance, pin `rootIdentity.luksUUID`, which makes evaluation
+fail until the bridge is removed. See [boot storage recovery](boot-storage-recovery.md).
 
 The service storage checks are advisory. A failed check is visible in the
 journal and in `systemctl --failed`, and the service still starts when its
@@ -91,11 +95,10 @@ step requires the previous one.
 | 7 | target console | Cold boot, unlock, log in, rerun `devenv shell luxnix migrate` | Automated acceptance passes (below) |
 | 8 | target | `devenv shell luxnix retire-containers --apply` | Only after acceptance |
 
-Human input is limited to: the disk serials (typed approval), the passphrases and
-being at the console for steps 5 and 7. The guide takes no data backup and asks no
-backup or patient-data question; make any backup you want before step 5. A host
-whose admission sets `backup: restore-tested` is asked to name a restore-tested
-backup, and `recovery_usb_boots: both` adds the two USB boot checks.
+The operator confirms the disk serials, enters the passphrases and attends steps
+5 and 7 at the console. Make and test any data backup independently before
+conversion. A host whose admission sets `recovery_usb_boots: both` also requires
+the two USB boot checks.
 
 **Acceptance criteria.** On the installed host, `devenv shell luxnix migrate`
 records acceptance only when all of these hold:
@@ -200,7 +203,6 @@ boot_storage:
     <host>:
       # hardware_uuid, root_encryption, installation, source_retention, disks
       admission:
-        backup: restore-tested        # default: any
         recovery_usb_boots: both      # default: not-required
         staged_boot: required         # default: advisory
         first_cold_boot: console      # default: any
@@ -208,19 +210,16 @@ boot_storage:
 
 | Setting | Effect |
 | --- | --- |
-| `backup: restore-tested` | The guide offers no waiver, and the automatic copy counts only when named again after its restore was tested. Provisioning refuses to start unless the reviewed recovery assessment records a `restore-tested` backup on a disk outside the selected ones. A conversion that already started is never blocked from finishing. |
 | `recovery_usb_boots: both` | Adds `luxnix_recovery_usb_booted` and `minimal_usb_booted` to the recovery assessment: both [recovery USBs](boot-storage-recovery.md#build-recovery-media-first) were booted from the firmware menu on this machine. |
 | `staged_boot: required` | Conversion runs only from this host's staged migration entry (`devenv shell migration-boot prepare`), checked through `LoaderEntrySelected` before the typed approval and passphrases. If the boot default then cannot be held on that entry, it stops before any disk write instead of warning. |
 | `first_cold_boot: console` | Adds `first_cold_boot_attended` to acceptance and reminds the operator after installation: the first encrypted cold boot is attended at the physical console, not started or unlocked remotely. |
 
-The block becomes part of the plan, so adding or changing it requires a new plan.
+The block becomes part of the plan, so changing an active setting requires a new
+plan. The retired `backup` setting can be removed from older configurations.
 gc-06 requires a staged migration boot. Its inherited legacy container entries
-are cleared because inspection confirmed those images are absent. The guide
-shows the available backup options. When automatic data backup coverage is
-unavailable, the operator can visually review a backup on another disk, report a
-tested restore, or accept by name the risk of converting without a backup.
+are cleared because inspection confirmed those images are absent.
 
-To publish a plan without entering the guided backup and conversion steps, run
+To publish a plan without entering the guided recovery and conversion steps, run
 `devenv shell boot-storage-setup plan --host gc-06` from the reviewed checkout
 with its recovery drive mounted. Follow with
 `devenv shell boot-storage-setup status --host gc-06` to check the plan and the
@@ -325,40 +324,12 @@ or disable the storage guards. Legacy-container hosts still need their mounts.
 
 ### Recovery and secret preflight
 
-Before asking about the backup, the guide updates one encrypted backup of the host
-on the recovery drive, `luxnix-backup-<host>.luks`:
-
-1. A LUKS2 container opened with a random key kept in encrypted custody
-   (`<custody>/host-backup-<host>.key`); it grows when the host's data grows.
-2. A consistent capture through `snapshot.py`: declared writers stop briefly,
-   inner filesystems freeze, read-only snapshots are taken, services restart.
-3. `rsync` copies only what changed and removes what was deleted, then a
-   `--checksum` comparison verifies every file against the snapshot.
-4. Only the newest capture snapshots stay on the host.
-
-New keys use the operator-owned custody root even when older host folders belong
-to root. Existing `<custody>/<host>/host-backup.key` credentials are reused. A
-missing key for an existing container, conflicting keys or inaccessible storage
-stops the backup without generating a replacement or changing ownership.
-
-The guide offers this backup first, recorded as `copy-verified`; another tested
-backup can be named instead. A verified copy is a strong start, and a tested
-restore remains the proof.
-
 Before conversion, make and test a consistent data backup. Keep LUKS headers,
 original application master keys, historical keys and salts, and account
 credentials on independent encrypted media. Inventory nested mounts and database
 paths, stop writers before dumps or filesystem capture, and prove recovery by
 restoring to an isolated encrypted target, querying PostgreSQL and decrypting old
 media.
-
-The guide records the automatic backup as `copy-verified`, an external backup
-accepted by sight as `operator-reviewed`, and an operator-reported restore as
-`restore-tested`. It records the named decision to proceed without a backup as
-`risk-accepted` after the operator types `ACKNOWLEDGED`. A host with
-[`backup: restore-tested`](#strict-admission-per-host) accepts only
-`restore-tested`. Custody and
-a passing preflight cover credentials; the data backup is its own evidence.
 
 The guide prepares or opens custody, copies only missing credentials and verifies
 reopening. For custom custody:
@@ -375,11 +346,6 @@ copied vault records. It preserves any existing key archive. For extra
 protection, keep a spare key on a separate encrypted drive. The advanced
 preflight checks that copy when you supply `--vault-key-custody <key-copy>`.
 Run `luxnix migrate` to prepare a guided vault backup.
-
-Look over the guide's backup results before typing `ACCEPT BACKUP`. The output
-shows which credential copies matched, whether the copied vault opened, and
-how the data backup was reviewed. A complete recovery still involves restoring
-the machine and its data.
 
 To recover the archived key, open custody on a trusted machine and decrypt
 `controller/lxv.key.age` with `age --decrypt` into a **new private file on

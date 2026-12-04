@@ -264,7 +264,7 @@ def prune(current: str) -> None:
 
 
 def run(spec: dict, state: Path, custody: Path) -> dict:
-    """Capture, upsert and verify; returns the guide's backup outcome."""
+    """Capture, update and verify an encrypted host backup."""
     host = spec["host"]
     print(
         f"\nBacking up {host} to the recovery drive, encrypted. Only changes since "

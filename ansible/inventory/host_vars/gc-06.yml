@@ -42,7 +42,8 @@ host_services:
 host_luxnix:
   # Live inspection confirmed the inherited legacy LUKS images are absent.
   storage.operatorUnlocked.layout: '"boot-luks"'
-  # Allow the existing plaintext root until the reviewed LUKS2 cutover.
+  # Boot whichever root the disk holds (plaintext now, LUKS2 after conversion).
+  storage.operatorUnlocked.plaintextRootBridge: "true"
   storage.operatorUnlocked.volumes: "{ }"
   storage.operatorUnlocked.bindMounts: "{ }"
   # Vault enrollment verified by the operator (2026-10-23); the center identity

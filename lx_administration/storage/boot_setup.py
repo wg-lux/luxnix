@@ -245,8 +245,7 @@ def show_target(spec: dict, *, stream: TextIO | None = None) -> None:
     )
     print(f"Data policy ({mode}): {message}", file=stream)
     print(
-        "The guide checks this machine's secrets backup and records the data "
-        "backup decision before encryption.",
+        "The guide verifies independent credential custody before encryption.",
         file=stream,
     )
 
@@ -1029,10 +1028,10 @@ def _refresh_plan(state: Path, spec: dict) -> None:
     plan = saved_plan(state)
     if plan is None:
         return
+    saved_spec = migration.current_spec(plan["spec"])
     changed = sorted(
-        key
-        for key in plan["spec"].keys() | spec.keys()
-        if plan["spec"].get(key) != spec.get(key)
+        key for key in saved_spec.keys() | spec.keys()
+        if saved_spec.get(key) != spec.get(key)
     )
     untouched = False
     if plan_has_started(state):
@@ -1525,8 +1524,8 @@ def drive(state: Path, config: Path, *, retry_install: bool = False) -> None:
         visited.add(marker)
         if step.action == Action.ASSESS and in_ram and step.stage == "recovery":
             print(
-                "Backup approval is pending. Return to the installed system "
-                f"and run `{MIGRATE}` to review the backup before encryption."
+                "Recovery review is pending. Return to the installed system "
+                f"and run `{MIGRATE}` to complete recovery preparation."
             )
             return
         if step.action in {Action.RECOVER, Action.INSTALL_RECOVERY}:

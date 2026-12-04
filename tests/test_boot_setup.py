@@ -793,11 +793,12 @@ def test_unset_admission_keeps_existing_plan_specs_unchanged():
     host = BootStorageHost.model_validate(HOST_SETTINGS)
     assert "admission" not in host.model_dump(mode="json", exclude_none=True)
     strict = BootStorageHost.model_validate(
-        HOST_SETTINGS | {"admission": {"backup": "restore-tested"}}
+        HOST_SETTINGS
+        | {"admission": {"backup": "restore-tested", "staged_boot": "required"}}
     ).model_dump(mode="json", exclude_none=True)
     # Unset fields carry their fleet defaults, so the spec is always complete.
     assert strict["admission"] == migration.ADMISSION_DEFAULTS | {
-        "backup": "restore-tested"
+        "staged_boot": "required"
     }
     migration.validate_spec(strict | {"schema_version": 1, "host": "gc-06",
                                       "checkout": "/release"})  # fmt: skip
@@ -807,7 +808,7 @@ def test_unset_admission_keeps_existing_plan_specs_unchanged():
         )
 
 
-def test_gc_06_requires_staged_boot_and_uses_guided_backup_review():
+def test_gc_06_requires_staged_boot():
     """Staged boot protects the restart path during in-place conversion."""
     config = Path(__file__).resolve().parents[1] / "autoconf/config.yml"
     raw = yaml.safe_load(config.read_text())
@@ -1193,7 +1194,7 @@ def test_workflow_orders_provision_access_and_install(
     assert calls == ["media", "provision", "prepare-access", "install"]
 
 
-def test_installer_run_pauses_before_writes_when_backup_approval_is_pending(
+def test_installer_run_pauses_before_writes_when_recovery_review_is_pending(
     workflow_environment, monkeypatch, capsys
 ):
     root, plan, calls = workflow_environment
@@ -1213,7 +1214,7 @@ def test_installer_run_pauses_before_writes_when_backup_approval_is_pending(
     monkeypatch.setattr(setup, "advance", lambda *a, **k: pytest.fail("must not write"))
     setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
     assert calls == ["media"]
-    assert "Backup approval is pending" in capsys.readouterr().out
+    assert "Recovery review is pending" in capsys.readouterr().out
 
 
 def test_completed_install_rerun_in_ram_only_shows_normal_boot(

@@ -295,7 +295,7 @@ commands:
     effects:
       - Observation is the unprivileged default; admission requires one host, its existing layout and exact attached disk serials.
       - Admission uses root to inspect storage and test existing keys without disclosing them; changes no storage or services.
-      - Successful baseline admission does not approve installation, recovery custody or backup restore.
+      - Successful baseline admission does not approve installation or recovery custody.
 
   - id: luxnix
     summary: Fresh encrypted installation by default; preservation requires an explicit command.
@@ -330,7 +330,7 @@ commands:
       - Provisioning runs only on the verified target in a trusted installer with fresh recovery evidence and unmounted selected disks.
       - Only installation in-place and source_retention in-place are accepted; destructive plans are retired.
     effects:
-      - Guide resumes the configured host workflow; checks require the operator's actual results, with ACKNOWLEDGED for a backup risk waiver and ACCEPT BACKUP to approve the displayed review. Encryption retains its installer-only identity checks and typed approval.
+      - Guide verifies independent credential custody and requests firmware USB boot confirmation where configured. Encryption requires installer-only identity checks and typed approval.
       - Identity salts need no operator decision; the host creates, recovers and keeps them automatically on encrypted storage.
       - Guide creates per-host custody only after typed approval. It preserves existing images and copies missing credentials to verified encrypted custody.
       - Guide --preflight-only checks the saved disks and credential custody without recording a recovery review or starting conversion.

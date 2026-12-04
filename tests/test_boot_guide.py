@@ -104,176 +104,45 @@ def step(checks):
     )
 
 
-@pytest.fixture
-def checks(monkeypatch, tmp_path):
-    monkeypatch.setattr(guide, "measured_detail", lambda check, *a: f"measured {check}")
-    monkeypatch.setattr(
-        guide.migration,
-        "atomic_json",
-        lambda path, value: (path.write_text(json.dumps(value))),
-    )
-    return tmp_path
-
-
-def test_only_explicit_backup_acceptance_confirms_a_check(monkeypatch, checks):
+def test_only_explicit_verification_confirms_a_usb_boot(monkeypatch, tmp_path):
+    pending = step(["luxnix_recovery_usb_booted"])
     for reply in ("", "yes", "verified", "y"):
         answers(monkeypatch, reply)
         with pytest.raises(guide.Stopped):
-            guide.ask_checks({}, checks, step(["luxnix_recovery_usb_booted"]))
-    assert not (checks / guide.ANSWERS).exists()
+            guide.ask_checks(tmp_path, pending)
+    assert not (tmp_path / guide.ANSWERS).exists()
 
 
-def test_recovery_checks_use_one_confirmation_and_resume(monkeypatch, checks):
-    required = ["luxnix_recovery_usb_booted", "minimal_usb_booted"]
-    answers(monkeypatch, "")
-    with pytest.raises(guide.Stopped):
-        guide.ask_checks({}, checks, step(required))
-    assert not (checks / guide.ANSWERS).exists()
-    answers(monkeypatch, "ACCEPT BACKUP")
-    assert set(guide.ask_checks({}, checks, step(required))) == set(required)
+def test_recovery_checks_use_one_confirmation_and_resume(monkeypatch, tmp_path, capsys):
+    required = ["minimal_usb_booted", "luxnix_recovery_usb_booted"]
+    answers(monkeypatch, "VERIFIED")
+    assert set(guide.ask_checks(tmp_path, step(required))) == set(required)
+    output = capsys.readouterr().out
+    assert output.index("Boot the LuxNix recovery USB") < output.index(
+        "Boot the NixOS Minimal USB"
+    )
     answers(monkeypatch)
-    assert set(guide.ask_checks({}, checks, step(required))) == set(required)
+    assert set(guide.ask_checks(tmp_path, step(required))) == set(required)
 
 
-def test_answers_do_not_carry_to_another_plan_or_past_a_day(monkeypatch, checks):
-    answers(monkeypatch, "ACCEPT BACKUP")
-    guide.ask_checks({}, checks, step(["luxnix_recovery_usb_booted"]))
-    assert guide.load_answers(checks, "plan-a")
-    assert not guide.load_answers(checks, "plan-b")
-    now = guide.time.time()
-    monkeypatch.setattr(guide.time, "time", lambda: now + guide.ANSWER_LIFETIME + 1)
-    assert not guide.load_answers(checks, "plan-a")
-
-
-def test_measured_checks_come_before_the_reboot(monkeypatch, checks):
-    asked = []
-    monkeypatch.setattr(
-        guide, "measured_detail", lambda check, *a: asked.append(check) or ""
-    )
-    answers(monkeypatch, *["ACCEPT BACKUP"] * 2)
-    guide.ask_checks(
-        {}, checks, step(["minimal_usb_booted", "in_place_backup_acknowledged"])
-    )
-    assert asked == ["in_place_backup_acknowledged", "minimal_usb_booted"]
-
-
-def test_backup_on_the_encrypted_disk_is_refused(monkeypatch, tmp_path):
-    monkeypatch.setattr(guide.secret_preflight, "exists", lambda path: True)
-    monkeypatch.setattr(
-        guide.recovery_custody, "storage_disks", lambda path: {"/dev/sys"}
-    )
-    answers(monkeypatch, str(tmp_path))
-    with pytest.raises(migration.MigrationError, match="not a backup"):
-        guide.ask_backup({"disks": [{"path": "/dev/sys"}]})
-
-
-def test_going_without_a_backup_must_name_who_accepts_it(monkeypatch):
-    answers(monkeypatch, "", "")
-    with pytest.raises(guide.Stopped):
-        guide.ask_backup({"disks": []})
-    answers(monkeypatch, "", "A. Operator")
-    backup = guide.ask_backup({"disks": []})
-    assert backup == {
-        "status": "risk-accepted",
-        "accepted_by": "A. Operator",
-        "location": None,
-        "restore_test": None,
-        "verification": "not-performed",
-    }
-
-
-def test_untested_backup_can_be_reviewed_visually(monkeypatch, tmp_path):
-    monkeypatch.setattr(guide.secret_preflight, "exists", lambda path: True)
-    monkeypatch.setattr(
-        guide.recovery_custody, "storage_disks", lambda path: {"/dev/usb"}
-    )
-    monkeypatch.setattr(guide, "measure_size", lambda path: "1G")
-    answers(monkeypatch, str(tmp_path), "")
-    backup = guide.ask_backup({"disks": []})
-    assert backup["status"] == "operator-reviewed"
-    assert backup["restore_test"] is None
-    assert backup["verification"] == "operator-reported"
-    assert str(tmp_path) in guide.backup_detail(backup)
-
-
-def test_tested_backup_records_human_evidence_not_automated_proof(
+def test_saved_answers_only_supply_current_checks_for_the_same_plan(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(guide.secret_preflight, "exists", lambda path: True)
-    monkeypatch.setattr(
-        guide.recovery_custody, "storage_disks", lambda path: {"/dev/usb"}
+    pending = step(["luxnix_recovery_usb_booted"])
+    answers(monkeypatch, "VERIFIED")
+    saved = guide.ask_checks(tmp_path, pending)
+    legacy_check = "in_place_backup_acknowledged"
+    guide.migration.atomic_json(
+        tmp_path / guide.ANSWERS,
+        {"plan_id": pending.plan_id, "checks": saved | {legacy_check: {}}},
     )
-    monkeypatch.setattr(guide, "measure_size", lambda path: "1G")
-    answers(
-        monkeypatch, str(tmp_path), "Stopped writers; restored data and keys offline"
+    assert guide.load_answers(tmp_path, pending) == saved
+    assert not guide.load_answers(
+        tmp_path, pending.model_copy(update={"plan_id": "plan-b"})
     )
-    backup = guide.ask_backup({"disks": []})
-    assert backup["status"] == "restore-tested"
-    assert backup["verification"] == "operator-reported"
-    assert backup["location"] == str(tmp_path)
-    assert "not automated verification" in guide.backup_detail(backup)
-
-
-@pytest.mark.parametrize(
-    "status,confirmation,label",
-    [
-        ("risk-accepted", "ACKNOWLEDGED", "risk accepted; backup not verified"),
-        ("restore-tested", "ACCEPT BACKUP", "restore test reported by operator"),
-    ],
-)
-def test_saved_backup_outcomes_remain_distinct(
-    monkeypatch, checks, status, confirmation, label
-):
-    backup = {
-        "status": status,
-        "accepted_by": "Operator" if status == "risk-accepted" else None,
-        "location": "/backup" if status == "restore-tested" else None,
-        "restore_test": (
-            "Offline data and key restore" if status == "restore-tested" else None
-        ),
-        "verification": (
-            "operator-reported" if status == "restore-tested" else "not-performed"
-        ),
-    }
-    monkeypatch.setattr(guide, "measured_detail", lambda *a: backup)
-    answers(monkeypatch, confirmation)
-    saved = guide.ask_checks({}, checks, step([guide.BACKUP_CHECK]))
-    record = json.loads((checks / guide.ANSWERS).read_text())
-    assert record["checks"][guide.BACKUP_CHECK]["backup"] == backup
-    assert guide.load_answers(checks, "plan-a") == saved
-    assert label in guide.write_notes(checks, saved).read_text()
-
-
-def test_waiver_cannot_be_recorded_as_a_verified_backup(monkeypatch, checks):
-    monkeypatch.setattr(
-        guide,
-        "measured_detail",
-        lambda *a: {
-            "status": "risk-accepted",
-            "accepted_by": "Operator",
-            "location": None,
-            "restore_test": None,
-            "verification": "not-performed",
-        },
-    )
-    answers(monkeypatch, "ACCEPT BACKUP")
-    with pytest.raises(guide.Stopped):
-        guide.ask_checks({}, checks, step([guide.BACKUP_CHECK]))
-    assert not (checks / guide.ANSWERS).exists()
-
-
-def test_old_free_text_backup_answer_has_unknown_verification(tmp_path):
-    notes = guide.write_notes(
-        tmp_path,
-        {
-            guide.BACKUP_CHECK: {
-                "confirmed_at": guide.time.time(),
-                "detail": "Old backup acknowledgement",
-            }
-        },
-    )
-    assert "backup verification unknown" in notes.read_text()
-    assert "confirmed" not in notes.read_text()
+    now = guide.time.time()
+    monkeypatch.setattr(guide.time, "time", lambda: now + guide.ANSWER_LIFETIME + 1)
+    assert not guide.load_answers(tmp_path, pending)
 
 
 def test_interactive_failure_does_not_claim_a_partially_changed_target_is_unchanged(
@@ -350,85 +219,6 @@ def test_bare_preservation_helper_does_not_begin_migration(monkeypatch, capsys):
     assert "usage:" in capsys.readouterr().out
 
 
-AUTOMATIC = {
-    "status": "copy-verified",
-    "accepted_by": None,
-    "location": "/recovery/luxnix-backup-gc-09.luks",
-    "restore_test": None,
-    "verification": "checksum-compared",
-}
-
-
-def test_the_verified_backup_is_offered_first(monkeypatch, capsys):
-    answers(monkeypatch, "")
-    assert guide.ask_backup({"disks": []}, AUTOMATIC) == AUTOMATIC
-    out = capsys.readouterr().out
-    assert "verified file by file" in out and "No restore was tested" in out
-
-
-def test_another_backup_can_still_be_named(monkeypatch, tmp_path):
-    monkeypatch.setattr(guide.secret_preflight, "exists", lambda p: True)
-    monkeypatch.setattr(guide.recovery_custody, "storage_disks", lambda p: set())
-    monkeypatch.setattr(guide, "measure_size", lambda p: "1G")
-    monkeypatch.setattr(guide, "root_used", lambda: "1G")
-    answers(monkeypatch, str(tmp_path), "Restored into a spare machine")
-    backup = guide.ask_backup({"disks": []}, AUTOMATIC)
-    assert backup["status"] == "restore-tested" and backup["location"] == str(tmp_path)
-
-
-RESTORE_TESTED_HOST = {"disks": [], "admission": {"backup": "restore-tested"}}
-
-
-@pytest.mark.parametrize("automatic", [None, AUTOMATIC])
-def test_restore_tested_host_offers_no_waiver_and_no_copy_alone(
-    monkeypatch, capsys, automatic
-):
-    # Enter neither waives nor accepts the automatic copy; nothing more is asked.
-    answers(monkeypatch, "")
-    with pytest.raises(guide.Stopped, match="restore-tested"):
-        guide.ask_backup(RESTORE_TESTED_HOST, automatic)
-    assert "Who accepts this risk" not in capsys.readouterr().out
-
-
-def test_restore_tested_host_still_needs_the_restore_described(monkeypatch, tmp_path):
-    monkeypatch.setattr(guide.secret_preflight, "exists", lambda p: True)
-    monkeypatch.setattr(guide.recovery_custody, "storage_disks", lambda p: set())
-    monkeypatch.setattr(guide, "measure_size", lambda p: "1G")
-    monkeypatch.setattr(guide, "root_used", lambda: "1G")
-    answers(monkeypatch, str(tmp_path), "")
-    with pytest.raises(guide.Stopped):
-        guide.ask_backup(RESTORE_TESTED_HOST, AUTOMATIC)
-    answers(monkeypatch, str(tmp_path), "Restored data and keys to a spare disk")
-    backup = guide.ask_backup(RESTORE_TESTED_HOST, AUTOMATIC)
-    assert backup["status"] == "restore-tested"
-
-
-def test_usb_boots_are_physical_tests_asked_last(monkeypatch, checks):
-    asked = []
-    monkeypatch.setattr(
-        guide, "measured_detail", lambda check, *a: asked.append(check) or ""
-    )
-    answers(monkeypatch, "ACCEPT BACKUP")
-    guide.ask_checks({}, checks, step([
-        "minimal_usb_booted", "luxnix_recovery_usb_booted", guide.BACKUP_CHECK,
-    ]))  # fmt: skip
-    assert asked == [
-        guide.BACKUP_CHECK, "luxnix_recovery_usb_booted", "minimal_usb_booted",
-    ]  # fmt: skip
-    assert set(guide.PHYSICAL_INSTRUCTIONS) >= set(asked[1:])
-
-
-def test_copy_verified_outcome_is_saved_with_its_own_label(monkeypatch, checks):
-    monkeypatch.setattr(guide, "measured_detail", lambda *a: AUTOMATIC)
-    answers(monkeypatch, "ACCEPT BACKUP")
-    saved = guide.ask_checks({}, checks, step([guide.BACKUP_CHECK]))
-    assert saved[guide.BACKUP_CHECK]["backup"] == AUTOMATIC
-    assert (
-        "verified by checksum; restore not tested"
-        in guide.write_notes(checks, saved).read_text()
-    )
-
-
 def test_recovery_records_itself_after_the_preflight(monkeypatch, tmp_path):
     """Without strict admission nothing is asked: no backup, no questions."""
     recorded = []
@@ -445,23 +235,22 @@ def test_recovery_records_itself_after_the_preflight(monkeypatch, tmp_path):
     )  # fmt: skip
     guide.recovery_stage({"host": "gc-09"}, tmp_path, tmp_path / "custody")
     assert recorded == [(migration.AUTOMATED_ASSESSOR, "automated-check")]
-    assert not hasattr(guide, "automatic_backup")
 
 
 def test_strict_admission_still_asks_its_checks(monkeypatch, tmp_path):
     asked = []
     monkeypatch.setattr(guide, "credential_preflight", lambda *a: tmp_path / "custody")
     monkeypatch.setattr(
-        guide.setup, "next_step", lambda state: step([guide.BACKUP_CHECK])
+        guide.setup, "next_step", lambda state: step(["luxnix_recovery_usb_booted"])
     )
     monkeypatch.setattr(
-        guide, "ask_checks", lambda spec, state, s: asked.append(s.required_checks) or {}
+        guide, "ask_checks", lambda state, s: asked.append(s.required_checks) or {}
     )
     monkeypatch.setattr(guide, "write_notes", lambda state, a: tmp_path / "notes")
     monkeypatch.setattr(guide.setup, "record_review", lambda *a, **k: None)
     monkeypatch.setenv("USER", "operator")
     guide.recovery_stage({"host": "gc-06"}, tmp_path, tmp_path / "custody")
-    assert asked == [[guide.BACKUP_CHECK]]
+    assert asked == [["luxnix_recovery_usb_booted"]]
 
 
 def test_preflight_only_does_not_record_a_review_or_advance(monkeypatch, tmp_path):
@@ -477,7 +266,7 @@ def test_preflight_only_does_not_record_a_review_or_advance(monkeypatch, tmp_pat
     monkeypatch.setattr(
         guide, "credential_preflight", lambda *a: events.append("custody")
     )
-    monkeypatch.setattr(setup, "next_step", lambda state: step([guide.BACKUP_CHECK]))
+    monkeypatch.setattr(setup, "next_step", lambda state: step([]))
     monkeypatch.setattr(setup, "drive", lambda *a: pytest.fail("must not advance"))
     monkeypatch.setattr(
         setup, "record_review", lambda *a: pytest.fail("must not attest")

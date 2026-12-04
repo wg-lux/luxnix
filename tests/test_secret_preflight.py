@@ -513,7 +513,11 @@ def test_review_stops_before_any_prompt_without_a_receipt(
     environment, tmp_path, monkeypatch
 ):
     state, plan, _, _ = environment
-    plan["spec"].update(installation="in-place", source_retention="in-place")
+    plan["spec"].update(
+        installation="in-place",
+        source_retention="in-place",
+        admission=migration.ADMISSION_DEFAULTS | {"recovery_usb_boots": "both"},
+    )
     plan["plan_id"] = migration.digest(
         {k: v for k, v in plan.items() if k != "plan_id"}
     )
@@ -559,15 +563,21 @@ def test_attest_cannot_bypass_the_missing_receipt(preservation, tmp_path):
     assert migration.load_progress(state, plan)["attestations"] == {}
 
 
-def test_attestation_binds_the_receipt_so_later_edits_invalidate_it(
-    receipt, tmp_path
+def test_guided_recovery_records_verified_credentials_without_prompting(
+    receipt, monkeypatch
 ):
+    from lx_administration.storage import boot_guide
+
     state, plan, path = receipt
-    migration.attest(
-        state, "recovery", recovery_evidence(tmp_path, plan), "Test reviewer"
-    )
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("unexpected prompt"))
+    boot_guide.recovery_stage(plan["spec"], state, path.parent)
     progress = migration.load_progress(state, plan)
     migration.check_attestation("recovery", plan, progress)
+    assert progress["attestations"]["recovery"]["kind"] == "automated-check"
+    assert setup.next_step(state).action == setup.Action.PREPARE
+    status = migration.status(state)
+    assert status["assessments"]["recovery"] == "automated checks recorded"
+    assert "data_recovery" not in status
     assert any(
         Path(a["path"]).name == migration.PREFLIGHT_RECEIPT
         for a in progress["attestations"]["recovery"]["artifacts"]

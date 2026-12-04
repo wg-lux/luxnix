@@ -255,8 +255,8 @@ in
           wheelPath = mkOption {
             type = types.nullOr types.path;
             default = pkgs.fetchurl {
-              url = "https://files.pythonhosted.org/packages/94/23/f6ae923e73810f7670e393fecd44c84bb1c2321c2cec8130f86ae950ed3f/lx_annotate-1.9.1-py3-none-any.whl";
-              hash = "sha256-GntIZomvKcbbLqKvKbQp3x/kKo5aJmqe4O+vf/eRG/E=";
+              url = "https://files.pythonhosted.org/packages/6e/33/83a58e0a5cb328d8ad35115b0f879337c353b8907bf31231dd31223cf9b7/lx_annotate-1.9.2-py3-none-any.whl";
+              hash = "sha256-2VOMXdRO1ML/2iQJIidr+4FZG/MqHkx7G84/HEC+U9w=";
             };
             description = "Path to the lx-annotate wheel artifact used in wheel mode.";
           };

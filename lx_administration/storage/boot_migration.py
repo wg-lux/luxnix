@@ -44,20 +44,17 @@ ORDER = ("recovery", "prepared")
 # Per-host admission (boot_storage.hosts.<host>.admission); defaults keep the
 # fleet contract above.
 ADMISSION_DEFAULTS = {
-    "backup": "any",
     "recovery_usb_boots": "not-required",
     "staged_boot": "advisory",
     "first_cold_boot": "any",
 }
 ADMISSION_VALUES = {
-    "backup": {"any", "restore-tested"},
     "recovery_usb_boots": {"not-required", "both"},
     "staged_boot": {"advisory", "required"},
     "first_cold_boot": {"any", "console"},
 }
 # (setting, value) -> (stage, additional human checks)
 ADMISSION_CHECKS = {
-    ("backup", "restore-tested"): ("recovery", ("in_place_backup_acknowledged",)),
     ("recovery_usb_boots", "both"): (
         "recovery",
         ("luxnix_recovery_usb_booted", "minimal_usb_booted"),
@@ -605,6 +602,16 @@ def validate_selection(spec: dict, config: dict) -> None:
         )
 
 
+def current_spec(spec: dict) -> dict:
+    """Compare saved plan inputs without the retired data-backup policy."""
+    policy = spec.get("admission")
+    if isinstance(policy, dict) and "backup" in policy:
+        policy = dict(policy)
+        del policy["backup"]
+        return spec | {"admission": policy}
+    return spec
+
+
 def validate_spec(spec: dict) -> None:
     optional = (
         set(spec) & {"root_encryption", "installation", "admission"}
@@ -680,7 +687,7 @@ def validate_spec(spec: dict) -> None:
     ) != len(spec["disks"]):
         raise MigrationError("Duplicate target disk identity")
     if "admission" in spec:
-        policy = spec["admission"]
+        policy = current_spec(spec)["admission"]
         exact_keys(policy, set(ADMISSION_VALUES), "Admission policy")
         if spec.get("installation") != "in-place" or any(
             policy[k] not in values for k, values in ADMISSION_VALUES.items()
@@ -695,12 +702,13 @@ def create_plan(spec_path: Path, state: Path) -> dict:
 
 def plan_spec(spec: dict, state: Path) -> dict:
     """Plan from validated operator input, with the same private state guards."""
+    spec = current_spec(spec)
     require_in_place(spec)
     validate_spec(spec)
     with locked_state(state, create=True):
         if (state / "plan.json").exists():
             existing = load_plan(state)
-            if existing["spec"] != spec:
+            if current_spec(existing["spec"]) != spec:
                 raise MigrationError(
                     "This plan is immutable; use a new private state "
                     "directory for a different target or release"
@@ -818,21 +826,7 @@ def required_checks(stage: str, plan: dict) -> set[str]:
 
 def admission(spec: dict) -> dict:
     """The host's admission settings, with fleet defaults for unset ones."""
-    return ADMISSION_DEFAULTS | (spec.get("admission") or {})
-
-
-def require_restore_tested_backup(state: Path, plan: dict, progress: dict) -> None:
-    """Refuse conversion without the reviewed, restore-tested backup a host requires."""
-    if admission(plan["spec"])["backup"] != "restore-tested":
-        return
-    outcome = data_recovery(state, plan, progress)["status"]
-    if outcome != "restore-tested":
-        raise MigrationError(
-            f"{plan['spec']['host']} requires an independent, restore-tested data "
-            f"backup before conversion; the reviewed backup outcome is {outcome}",
-            fix="restore the backup to an isolated target, then rerun the guide "
-            "and name that backup with how its restore was tested",
-        )
+    return ADMISSION_DEFAULTS | (current_spec(spec).get("admission") or {})
 
 
 def check_attestation(
@@ -1498,9 +1492,6 @@ def check_gates(
         check_attestation(
             prior, plan, progress, fresh=not (started and prior == "recovery")
         )
-    # Before the first disk write only: a started conversion must still finish.
-    if stage == "provision" and state is not None and not started:
-        require_restore_tested_backup(state, plan, progress)
     if plan["config"]["secure_boot"]:
         raise MigrationError(
             "Signed first installation needs a supported controller-signing "
@@ -1847,75 +1838,6 @@ def verify_root_guard(plan: dict, root: Path, *, action: str = "boot") -> dict:
     return {"luks_uuid": seen["luks"]["uuid"], "partition": seen["partition"]}
 
 
-def data_recovery(state: Path, plan: dict, progress: dict) -> dict:
-    """Report reviewed human evidence separately from credential custody."""
-    unknown = {
-        "status": "unknown",
-        "verification": "unavailable",
-        "note": "No reviewed, plan-bound data-backup outcome is available.",
-    }
-    path = state / RECOVERY_CHECKS
-    try:
-        check_attestation(
-            "recovery",
-            plan,
-            progress,
-            fresh=progress["install"]["status"] != "complete",
-        )
-        artifacts = progress["attestations"]["recovery"]["artifacts"]
-        if not any(item["path"] == str(path) for item in artifacts):
-            return unknown
-        saved = json.loads(path.read_text())
-        if saved["plan_id"] != plan["plan_id"]:
-            return unknown
-        backup = saved["checks"]["in_place_backup_acknowledged"]["backup"]
-        exact_keys(
-            backup,
-            {"status", "accepted_by", "location", "restore_test", "verification"},
-            "Backup outcome",
-        )
-        if backup["status"] == "risk-accepted":
-            valid = (
-                isinstance(backup["accepted_by"], str)
-                and bool(backup["accepted_by"].strip())
-                and backup["location"] is None
-                and backup["restore_test"] is None
-                and backup["verification"] == "not-performed"
-            )
-        elif backup["status"] == "copy-verified":
-            valid = (
-                backup["accepted_by"] is None
-                and isinstance(backup["location"], str)
-                and Path(backup["location"]).is_absolute()
-                and backup["restore_test"] is None
-                and backup["verification"] == "checksum-compared"
-            )
-        elif backup["status"] == "operator-reviewed":
-            valid = (
-                backup["accepted_by"] is None
-                and isinstance(backup["location"], str)
-                and Path(backup["location"]).is_absolute()
-                and backup["restore_test"] is None
-                and backup["verification"] == "operator-reported"
-            )
-        elif backup["status"] == "restore-tested":
-            valid = (
-                backup["accepted_by"] is None
-                and isinstance(backup["location"], str)
-                and Path(backup["location"]).is_absolute()
-                and isinstance(backup["restore_test"], str)
-                and bool(backup["restore_test"].strip())
-                and backup["verification"] == "operator-reported"
-            )
-        else:
-            valid = False
-        if valid:
-            return backup | {"current_backup_availability": "not-inspected"}
-    except (ValueError, KeyError, TypeError, OSError):
-        pass
-    return unknown
-
-
 def status(state: Path) -> dict:
     with locked_state(state):
         plan = load_plan(state)
@@ -1941,7 +1863,12 @@ def status(state: Path) -> dict:
                     progress,
                     fresh=progress["install"]["status"] != "complete",
                 )
-                assessments[stage] = "human evidence recorded; not automated proof"
+                kind = progress["attestations"][stage]["kind"]
+                assessments[stage] = (
+                    "automated checks recorded"
+                    if kind == "automated-check"
+                    else "human evidence recorded; not automated proof"
+                )
             except (ValueError, OSError) as error:
                 assessments[stage] = str(error)
         return {
@@ -1949,7 +1876,6 @@ def status(state: Path) -> dict:
             "plan_id": plan["plan_id"],
             "install": progress["install"]["status"],
             "assessments": assessments,
-            "data_recovery": data_recovery(state, plan, progress),
             "root_encryption": plan["spec"].get("root_encryption", "luks2"),
             "installation": plan["spec"].get("installation", "migration"),
             "stage": lifecycle.load(
