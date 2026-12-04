@@ -57,6 +57,27 @@ The root-layout guard accepts this plaintext layout instead of
 requiring `cryptroot`; it still rejects a configuration that mismatches the disk.
 This exception does not certify backup recovery or transfer readiness.
 
+On December 4, 2026, the live plaintext root held about 634 GiB, including
+PostgreSQL and LX-Annotate. The separate `/archive` Btrfs filesystem held
+about 1.8 TiB. The proposed boot-LUKS target leaves the four archive members
+outside Disko and defines `/archive` as a manual mount. The in-place target
+covers the three NVMe disks, including the three nearly empty data
+filesystems. The current plaintext recovery configuration still mounts the
+archive as before.
+
+Keep a restore-tested backup of the selected NVMe filesystems on independent
+encrypted storage. Allow space for EFI recovery and keep a separate copy of the
+recovery credentials. The recovery boot media carry the tools and plan. The
+archive and data backup can remain on separate storage. Use the RAM environment
+to convert the unmounted root in place.
+
+Before creating or activating a boot-LUKS migration plan, resolve the
+plaintext-root exception and verify the Vault/PKI cutover. In particular,
+verify the Vault seal and recovery credentials off-host, preserve nested
+credential and identity-salt data, and rehearse starting the hub under the
+encrypted configuration. The archive exclusion alone does not clear
+these gates.
+
 On 2026-11-20 a stopped-writer copy of the open application container was
 checksum-verified at `/var/lib/lx-annotate-container-recovery-20261120/data`;
 PostgreSQL was cleanly shut down and the source filesystem read-only during
@@ -417,7 +438,7 @@ export mount. Never force an unmount or move export files.
 
 ## gs-02 Vault container
 
-Until gs-02 is reinstalled, its live Vault CA, server leaf, managed secrets,
+While gs-02 uses the legacy layout, its live Vault CA, server leaf, managed secrets,
 enrollment bundles, site lifecycle state and identity-salt recovery copies are
 in the manually unlocked container `/var/lib/luxnix-vault-tls.luks`. Vault's
 Raft data stays in `/var/lib/vault`, protected by the Vault barrier. The
@@ -457,8 +478,10 @@ the original August CA after TLS maintenance had created a different one.
 1. Take snapshots and verified, restorable backups:
    [snapshot backups](boot-storage-migration.md#snapshot-backups-from-the-existing-gc-09-and-gc-10-installations)
    and, on gs-02, [coordinated hub snapshots](boot-storage-migration.md#coordinated-hub-snapshots).
-2. Reinstall with the [operator checklist](boot-storage-quickstart.md) and restore
-   data and keys into the boot-LUKS layout.
+2. Select [in-place root encryption](boot-storage-migration.md#in-place-root-encryption)
+   if the host passes its preflight. For a fresh install, follow the
+   [operator checklist](boot-storage-quickstart.md) and restore data and keys
+   into the boot-LUKS layout.
 3. Pass cold-boot and [acceptance checks](boot-storage-migration.md#acceptance-recovery-and-rollback-limits).
 4. Remove the host's `legacy-containers` exception through Autoconf, keeping
    old disks until retention removal is approved separately.

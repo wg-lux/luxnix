@@ -48,6 +48,20 @@ boot_storage:
         - path: /dev/disk/by-id/nvme-KINGSTON_OM8PGP4512Q-AI_50026B73829021B8
           serial: '50026B73829021B8'
           size_bytes: 512110190592
+    gc-06:
+      hardware_uuid: 86fff53f-b4be-1146-ad37-bf0ba0473d8e
+      root_encryption: luks2
+      installation: in-place
+      source_retention: in-place
+      admission:
+        backup: restore-tested
+        recovery_usb_boots: both
+        staged_boot: required
+        first_cold_boot: console
+      disks:
+        - path: /dev/disk/by-id/nvme-SAMSUNG_MZVL81T0HELB-00BTW_S7HZNX0X331248
+          serial: 'S7HZNX0X331248'
+          size_bytes: 1024209543168
     gc-09:
       hardware_uuid: e0118e2d-e0c4-9844-a4eb-9fe2b5747b0d
       root_encryption: luks2
@@ -69,9 +83,8 @@ boot_storage:
         - path: /dev/disk/by-id/nvme-Micron_3400_MTFDKBA1T0TFH_213330EC4FFF
           serial: '213330EC4FFF'
           size_bytes: 1024209543168
-    # Measured on gs-02 on 2026-11-20. The four archive HDDs form one
-    # multi-member Btrfs, which the in-place planner refuses; they need the
-    # separate archive procedure before planning can succeed.
+    # Measured on gs-02 on 2026-11-20. The four Btrfs archive members are
+    # outside the boot-LUKS target; migrate the archive separately.
     gs-02:
       hardware_uuid: 03ff0210-04e0-053a-3a06-fb0700080009
       root_encryption: luks2
@@ -87,15 +100,3 @@ boot_storage:
         - path: /dev/disk/by-id/nvme-KINGSTON_SFYRD4000G_50026B7686F7C8E3
           serial: '50026B7686F7C8E3'
           size_bytes: 4000787030016
-        - path: /dev/disk/by-id/ata-ST6000NE000-2KR101_WSD9GTCG
-          serial: 'WSD9GTCG'
-          size_bytes: 6001175126016
-        - path: /dev/disk/by-id/ata-ST6000NE000-2KR101_WSD9GTZ0
-          serial: 'WSD9GTZ0'
-          size_bytes: 6001175126016
-        - path: /dev/disk/by-id/ata-ST6000NE000-2KR101_WSD9J076
-          serial: 'WSD9J076'
-          size_bytes: 6001175126016
-        - path: /dev/disk/by-id/ata-ST6000NE000-2KR101_WSD9MWWY
-          serial: 'WSD9MWWY'
-          size_bytes: 6001175126016

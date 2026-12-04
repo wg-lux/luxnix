@@ -60,7 +60,6 @@ let
     pandoc
     obsidian
     spotify
-    zotero
   ];
 
   cloud = with pkgs; [

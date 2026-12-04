@@ -1,5 +1,8 @@
 { config, lib, ... }:
 let
+  bootLuks =
+    config.luxnix.storage.operatorUnlocked.enable
+    && config.luxnix.storage.operatorUnlocked.layout == "boot-luks";
   # Primary NVMe (EFI + swap + Btrfs root)
   primaryNVME = "/dev/disk/by-id/nvme-KINGSTON_SFYRD4000G_50026B7686F7C454";
 
@@ -7,7 +10,7 @@ let
   dataNVME1 = "/dev/disk/by-id/nvme-KINGSTON_SFYRD4000G_50026B7686F7C8E0";
   dataNVME2 = "/dev/disk/by-id/nvme-KINGSTON_SFYRD4000G_50026B7686F7C8E3";
 
-  # Four 6 TB HDD drives (LUKS + Btrfs RAID1)
+  # Four 6 TB HDDs in one existing Btrfs archive.
   hdd0 = "/dev/disk/by-id/ata-ST6000NE000-2KR101_WSD9GTCG";
   hdd1 = "/dev/disk/by-id/ata-ST6000NE000-2KR101_WSD9GTZ0";
   hdd2 = "/dev/disk/by-id/ata-ST6000NE000-2KR101_WSD9J076";
@@ -201,6 +204,8 @@ in
         };
       };
 
+    }
+    // lib.optionalAttrs (!bootLuks) {
       hdd0 = {
         device = hdd0;
         type = "disk";
@@ -300,6 +305,20 @@ in
   # Mark subvolumes needed for boot
   fileSystems."/persist".neededForBoot = true;
   fileSystems."/var/log".neededForBoot = true;
+
+  # Keep the existing archive outside the encrypted installation and conversion
+  # disk set. An operator can mount it after reviewing the separate archive plan.
+  fileSystems."/archive" = lib.mkIf bootLuks {
+    device = "/dev/disk/by-partlabel/archive_hdd3";
+    fsType = "btrfs";
+    options = [
+      "subvol=archive"
+      "compress=zstd"
+      "noatime"
+      "noauto"
+      "nofail"
+    ];
+  };
 
   # Disk and ZRAM swap settings
   zramSwap = {

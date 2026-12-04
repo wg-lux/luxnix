@@ -174,9 +174,18 @@ boot_storage:
 | `first_cold_boot: console` | Adds `first_cold_boot_attended` to acceptance and reminds the operator after installation: the first encrypted cold boot is attended at the physical console, not started or unlocked remotely. |
 
 The block becomes part of the plan, so adding or changing it requires a new plan.
-gc-06 has no reviewed automatic backup coverage (it is not in
-`migration-policy.yml`). Enroll it only with all four strict settings; a repository
-test refuses any other `admission` for gc-06.
+gc-06 is enrolled with all four strict settings. Its inherited legacy container
+entries are cleared because inspection confirmed those images are absent.
+gc-06 has no reviewed automatic backup coverage in `migration-policy.yml`.
+Supply an independent, restore-tested backup before conversion.
+
+To publish a plan without entering the guided backup and conversion steps, run
+`devenv shell boot-storage-setup plan --host gc-06` from the reviewed checkout
+with its recovery drive mounted. Follow with
+`devenv shell boot-storage-setup status --host gc-06` to check the plan and the
+pending steps. A controller can build the plan using a private configuration
+with a separate state directory. Keep that plan pending until its complete state
+and pinned source are available on the target's independent recovery media.
 
 ### Replacing a saved plan
 

@@ -28,8 +28,22 @@ host_services:
   luxnix.lxAnnotateLocal.django.enrollLegacyDefaultSalt: "true"
   # Würzburg shares one center salt; differing local salts stay as historical keys.
   luxnix.lxAnnotateLocal.django.centerIdentitySalt: "true"
+  # Local Gemma 4 on the NVIDIA GPU, as on gc-02; Ollama stays on loopback.
+  # Reporting needs narrative output, so select the base model rather than the
+  # metadata-only lx-gemma4-e2b-json. See docs/guides/gc-02-reporting-llm.md.
+  luxnix.lxAnnotateLocal.runtime.llm.model: '"gemma4:e2b"'
+  # Consume queued llm_inference jobs whenever LLM is enabled; Ollama starts first.
+  luxnix.lxAnnotateLocal.runtime.llmInferenceWorker.mode: 'lib.mkIf config.services.luxnix.lxAnnotateLocal.runtime.llm.enable "always"'
+  luxnix.ollama.acceleration: '"cuda"'
+  luxnix.ollama.enable: "true"
+  luxnix.ollama.enableModelBootstrap: "true"
+  luxnix.ollama.models: '[ "gemma4:e2b" ]'
 
 host_luxnix:
+  # Live inspection confirmed the inherited legacy LUKS images are absent.
+  storage.operatorUnlocked.layout: '"boot-luks"'
+  storage.operatorUnlocked.volumes: "{ }"
+  storage.operatorUnlocked.bindMounts: "{ }"
   # Vault enrollment verified by the operator (2026-10-23); the center identity
   # salt requires fail-closed machine authentication.
   vault.client.auth.deferUntilProvisioned: "false"

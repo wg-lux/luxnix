@@ -175,7 +175,11 @@ def test_fleet_boot_contract():
     let
       f = builtins.getFlake ("git+file://" + builtins.toString ./.);
       lib = f.inputs.nixpkgs.lib;
-      fleet = lib.filterAttrs (_: h: h.config.luxnix.storage.operatorUnlocked.enable) f.nixosConfigurations;
+      # The gs-02 PKI cutover has its own legacy mount contract. Test its
+      # planned disk boundary separately while that contract is still active.
+      fleet = lib.filterAttrs (name: h:
+        name != "gs-02" && h.config.luxnix.storage.operatorUnlocked.enable
+      ) f.nixosConfigurations;
       # Validate the final architecture even for hosts with an explicit temporary exception.
       hosts = builtins.mapAttrs (_: h: h.extendModules { modules = [{
         luxnix.storage.operatorUnlocked.layout = lib.mkForce "boot-luks";
@@ -213,7 +217,7 @@ def test_fleet_boot_contract():
                             cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stderr
     hosts = json.loads(result.stdout)
-    assert len(hosts) == 15
+    assert len(hosts) == 14
     for host, cfg in hosts.items():
         # The unrelated existing s-04 identity/CRL gate remains a release blocker.
         expected = ["Hub transfer requires authenticated HTTPS CRL endpoints and an independently provisioned crlTlsCaFile."] if host == "s-04" else []
@@ -253,15 +257,40 @@ def test_fleet_boot_contract():
         assert hosts["gc-10"]["devices"][path] == "/dev/mapper/luxnix-app-storage"
     assert hosts["gc-10"]["arrays"] == {}
     assert "/dev/disk/by-partlabel/btrfs_data01_p1" in hosts["gc-10"]["crypttab"]
-    assert "archive_hdd" in hosts["gs-02"]["crypttab"]
-    options = hosts["gs-02"]["mountOptions"]
-    def dependencies(mount):
-        return [option.replace(r"\x2d", "-") for option in options[mount]
-                if option.startswith("x-systemd.requires=")]
-    assert len(dependencies("/data2")) == 1
-    assert "luxnix-data-data2" in dependencies("/data2")[0]
-    assert len(dependencies("/archive")) == 4
-    assert all("luxnix-data-archive" in option for option in dependencies("/archive"))
+
+
+def test_gs02_excludes_archive_from_encrypted_disk_target():
+    expression = r'''
+      let f = builtins.getFlake ("git+file://" + builtins.toString ./.);
+          h = f.nixosConfigurations.gs-02;
+          c = (h.extendModules { modules = [{
+            luxnix.storage.operatorUnlocked.layout =
+              f.inputs.nixpkgs.lib.mkForce "boot-luks";
+          }]; }).config;
+      in {
+        legacyDisks = builtins.attrNames h.config.disko.devices.disk;
+        disks = builtins.attrNames c.disko.devices.disk;
+        archive = { inherit (c.fileSystems."/archive") device options; };
+        data2 = c.fileSystems."/data2".device;
+        root = c.fileSystems."/".device;
+      }
+    '''
+    result = subprocess.run(
+        ["nix", "eval", "--impure", "--json", "--expr", expression],
+        cwd=ROOT, capture_output=True, text=True, timeout=300,
+    )
+    assert result.returncode == 0, result.stderr
+    state = json.loads(result.stdout)
+    assert set(state["legacyDisks"]) - set(state["disks"]) == {
+        "hdd0", "hdd1", "hdd2", "hdd3"
+    }
+    assert set(state["disks"]) == {"primary", "data_aux1_disk", "data_aux2_disk"}
+    assert state["root"] == "/dev/mapper/cryptroot"
+    assert state["data2"] == "/dev/mapper/luxnix-data-data2"
+    assert state["archive"]["device"] == "/dev/disk/by-partlabel/archive_hdd3"
+    assert {"noauto", "nofail"} <= set(state["archive"]["options"])
+    assert not any(opt.startswith("x-systemd.requires=")
+                   for opt in state["archive"]["options"])
 
 
 def test_boot_luks_requires_splash_password_screen():

@@ -79,46 +79,57 @@
   };
 
   services = {
-    luxnix.lxAnnotateLocal = {
-      django = {
-        centerIdentitySalt = true;
-        enrollLegacyDefaultSalt = true;
-      };
-
-      hub = {
-        nodeProvisioning = {
-          enable = true;
-          nodes = [
-            {
-              nodeKey = config.networking.hostName;
-              displayName = "${config.networking.hostName} site node";
-              role = "site_node";
-              centerKey = config.roles.endoreg-client.defaultCenterKey;
-              sharedSecretFile = "/etc/secrets/vault/hub-pki/source-node-secret";
-            }
-            {
-              nodeKey = "gs-02";
-              displayName = "gs-02 central hub";
-              role = "central_hub";
-              baseUrl = "https://gs-02.intern";
-            }
-          ];
+    luxnix = {
+      lxAnnotateLocal = {
+        django = {
+          centerIdentitySalt = true;
+          enrollLegacyDefaultSalt = true;
         };
 
-        outboundTransfer = {
-          caFile = "/etc/secrets/vault/hub-pki/vault-server-ca.pem";
-          enable = true;
-          requireMtls = true;
+        hub = {
+          nodeProvisioning = {
+            enable = true;
+            nodes = [
+              {
+                nodeKey = config.networking.hostName;
+                displayName = "${config.networking.hostName} site node";
+                role = "site_node";
+                centerKey = config.roles.endoreg-client.defaultCenterKey;
+                sharedSecretFile = "/etc/secrets/vault/hub-pki/source-node-secret";
+              }
+              {
+                nodeKey = "gs-02";
+                displayName = "gs-02 central hub";
+                role = "central_hub";
+                baseUrl = "https://gs-02.intern";
+              }
+            ];
+          };
+
+          outboundTransfer = {
+            caFile = "/etc/secrets/vault/hub-pki/vault-server-ca.pem";
+            enable = true;
+            requireMtls = true;
+          };
+        };
+
+        remoteAccess.sshTunnel.enable = true;
+
+        runtime = {
+          ffmpegWorker.cudaVisibleDevices = "0";
+          hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";
+          llm.model = "gemma4:e2b";
+          llmInferenceWorker.mode = lib.mkIf config.services.luxnix.lxAnnotateLocal.runtime.llm.enable "always";
+          mode = "wheel";
+          monitoring.enable = true;
         };
       };
 
-      remoteAccess.sshTunnel.enable = true;
-
-      runtime = {
-        ffmpegWorker.cudaVisibleDevices = "0";
-        hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";
-        mode = "wheel";
-        monitoring.enable = true;
+      ollama = {
+        acceleration = "cuda";
+        enable = true;
+        enableModelBootstrap = true;
+        models = [ "gemma4:e2b" ];
       };
     };
 
@@ -411,54 +422,7 @@
     packages.shared = [ ];
 
     storage.operatorUnlocked = {
-      bindMounts = lib.foldl' lib.recursiveUpdate { } [
-        {
-          "/etc/secrets" = {
-            volume = "luxnix-secrets";
-            directory = "host-secrets";
-          };
-          "/etc/secrets/vault" = {
-            volume = "luxnix-secrets";
-            directory = "managed-secrets";
-          };
-        }
-        (lib.optionalAttrs config.services.postgresql.enable {
-          "/var/lib/postgresql" = {
-            volume = "luxnix-app-storage";
-            directory = "postgresql";
-          };
-        })
-        (lib.optionalAttrs config.services.postgresqlBackup.enable {
-          ${config.services.postgresqlBackup.location} = {
-            volume = "luxnix-app-storage";
-            directory = "postgresql-backups";
-          };
-        })
-        (lib.optionalAttrs config.luxnix.vault.server.enable {
-          ${config.luxnix.vault.serverStoragePath} = {
-            volume = "luxnix-app-storage";
-            directory = if config.luxnix.vault.backend == "openbao" then "openbao-data" else "vault-data";
-          };
-        })
-        (lib.optionalAttrs config.services.luxnix.lxAnnotateLocal.enable {
-          "/var/lib/lx-annotate-identity-salts" = {
-            volume = "luxnix-secrets";
-            directory = "identity-salt-recovery";
-          };
-          "/var/lib/lx-annotate/data/.identity-salt-recovery" = {
-            volume = "luxnix-secrets";
-            directory = "identity-salt-replica";
-          };
-          "/var/endoreg-service-user/lx-annotate-wheel/conf" = {
-            volume = "luxnix-secrets";
-            directory = "wheel-conf";
-          };
-          "/var/lib/lx-annotate" = {
-            volume = "luxnix-app-storage";
-            directory = "application";
-          };
-        })
-      ];
+      bindMounts = { };
       enable = true;
       guardedServices = lib.id (
         let
@@ -524,6 +488,7 @@
           }
         )
       );
+      layout = "boot-luks";
 
       migration = {
         accountHashes =
@@ -541,30 +506,7 @@
       startupServices = lib.filter (
         name: builtins.elem "multi-user.target" config.systemd.services.${name}.wantedBy
       ) (builtins.attrNames config.luxnix.storage.operatorUnlocked.guardedServices);
-      volumes =
-        lib.recursiveUpdate
-          {
-            luxnix-secrets = {
-              mountPoint = "/var/lib/luxnix-secrets";
-              container = "/var/lib/luxnix-secrets.luks";
-              minimumSizeMiB = 256;
-              noexec = true;
-            };
-          }
-          (
-            lib.optionalAttrs
-              (
-                config.services.luxnix.lxAnnotateLocal.enable
-                || config.services.postgresql.enable
-                || config.luxnix.vault.server.enable
-              )
-              {
-                luxnix-app-storage = {
-                  mountPoint = "/var/lib/luxnix-app-storage";
-                  container = "/var/lib/luxnix-app-storage.luks";
-                };
-              }
-          );
+      volumes = { };
     };
 
     vault = {
