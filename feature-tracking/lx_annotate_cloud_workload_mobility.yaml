@@ -1,0 +1,124 @@
+schema_version: '1.0'
+id: lx_annotate_cloud_workload_mobility
+name: LX-Annotate remote annotation and workload mobility
+description: Prepare movable web and worker workloads while preserving authenticated remote annotation
+  and protected storage.
+owners:
+- LuxNix maintainers
+- LX-Annotate maintainers
+production_critical: true
+tracking:
+  state: active
+  history: []
+source_documents:
+- path: docs/lx-annotate-cluster-readiness.md
+  disposition: reference
+  note: Architecture and staged acceptance procedure; readiness remains in this feature record.
+definition_of_done:
+- id: annotation_scope
+  category: requirements
+  title: Remote annotation preserves authenticated HLS and application permissions
+  acceptance:
+  - Document browser annotation scope, separate browser access from machine transfers, and define measurable
+    remote performance acceptance.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review the implementation and execute the documented staging acceptance checks.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: web_delivery
+  category: functionality
+  title: Movable web pods serve protected video and packaged static assets
+  acceptance:
+  - Nginx serves assets collected from the same application image and delegates media authorization to
+    Django.
+  - Web Service routes through the media proxy; protected paths cannot be fetched directly.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review the implementation and execute the documented staging acceptance checks.
+    timeout_seconds: 900
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: test
+      reference: tests/lx-annotate/test_lx_annotate_kubernetes_contract.py
+    note: Source implementation and local delivery tests pass. Application image containing prepare_web_assets
+      is not published; storage permissions and actual browser playback await staging.
+    assessed_by: codex-video-host-20261120
+    assessed_at: '2026-11-20T08:26:34.594131Z'
+- id: delivery_regressions
+  category: testing
+  title: Real proxy regression checks exercise delivery boundaries
+  acceptance:
+  - Execute the pinned Nginx image against synthetic data to verify byte ranges, denied direct access,
+    static assets, and authenticated internal redirects.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review the implementation and execute the documented staging acceptance checks.
+    timeout_seconds: 900
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: tests/lx-annotate/test_kubernetes_media_proxy.py
+    note: Pinned Nginx image executed with rootless Podman; 8 real-proxy checks passed, plus 7 manifest
+      contracts. Synthetic upstream only; no Django authorization or cluster acceptance claimed.
+    assessed_by: codex-video-host-20261120
+    assessed_at: '2026-11-20T08:26:34.314296Z'
+- id: partner_isolation
+  category: security
+  title: Partner access preserves clinical and cryptographic boundaries
+  acceptance:
+  - Verify authorized and unauthorized partner accounts and center scope against the deployed application.
+  - Keep raw media, master keys and machine-transfer authentication outside direct browser access.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review the implementation and execute the documented staging acceptance checks.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: mobility_acceptance
+  category: operations
+  title: Workloads move between two staging nodes without lost work
+  acceptance:
+  - Pin and validate the application artifact, shared storage, external database and broker, and secret
+    delivery.
+  - Drain a staging node during synthetic annotation and worker processing; verify recovery, saved annotations,
+    no duplicate publication, and playback.
+  - Record representative remote startup, seek and annotation-save latency for the agreed concurrent workload,
+    plus a restore drill.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review the implementation and execute the documented staging acceptance checks.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: operator_contract
+  category: documentation
+  title: Document staging prerequisites and honest acceptance limits
+  acceptance:
+  - Document the browser delivery path, verification commands, remaining cluster gates and production
+    non-activation boundary.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review the implementation and execute the documented staging acceptance checks.
+    timeout_seconds: 900
+  assessment:
+    status: verified
+    evidence:
+    - kind: document
+      reference: docs/lx-annotate-cluster-readiness.md
+    note: Documented browser path, pinned-image verification, artifact prerequisites, remote performance
+      measurements and multi-node acceptance limits. Documentation contract passed.
+    assessed_by: codex-video-host-20261120
+    assessed_at: '2026-11-20T08:26:34.870868Z'

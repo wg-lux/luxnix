@@ -4,6 +4,15 @@ exclude_paths:
     - docs/
     - conf/
     - examples/
+    # Non-Ansible YAML: feature-tracker coordination files and release manifests.
+    - feature-tracking/
+    - release-artifacts/
+    # Rewritten by the scripts/python-quality.py ratchet with yaml.safe_dump.
+    - python-quality.yml
+    # Git-ignored local facts and operator plans; never committed or linted.
+    - cmdb/
+    - ansible/cmdb/
 
 skip_list:
+    - yaml[line-length]
     - role-name # Skip the role name validation rule
