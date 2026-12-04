@@ -123,6 +123,18 @@ def test_preview_then_setup_and_repeat_preserve_media(setup_environment):
     assert commands == ["cat"]
 
 
+def test_repeat_reuses_mounted_drive_when_more_drives_are_connected(
+    setup_environment, monkeypatch
+):
+    state, commands, _, selected = setup_environment
+    media.setup(SPEC, state, apply=True)
+    commands.clear()
+    other = selected.model_copy(update={"device": "/dev/another", "uuid": "another"})
+    monkeypatch.setattr(media, "discover", lambda _: [other, selected])
+    media.setup(SPEC, state, apply=True)
+    assert commands == ["cat"]
+
+
 @pytest.mark.parametrize("problem", ["full", "wrong-uuid", "readonly", "target-disk"])
 def test_bad_mount_cannot_create_state(setup_environment, monkeypatch, problem):
     state, commands, records, selected = setup_environment

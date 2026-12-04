@@ -133,14 +133,17 @@ def verify_mount(medium: Medium, excluded: set[int]) -> int:
         or "ro" in record["options"].split(",")
     ):
         raise migration.MigrationError(
-            "Recovery mount identity or write access differs"
+            f"The drive mounted at {MOUNT} is not the selected writable recovery drive",
+            fix="connect the original recovery drive. If another drive is mounted at "
+            f"{MOUNT}, close programs using it and unmount it before rerunning",
         )
     if any(
         migration.device_disks(d) & excluded
         for d in migration.filesystem_devices(record)
     ):
         raise migration.MigrationError(
-            "Recovery filesystem overlaps a target or running-system disk"
+            "The recovery drive shares a disk with the system or an encryption target",
+            fix="connect a separate USB drive and rerun",
         )
     usage = os.statvfs(MOUNT)
     available = usage.f_bavail * usage.f_frsize
@@ -157,8 +160,19 @@ def setup(spec: dict, state: Path, *, apply: bool, device: str | None = None) ->
         raise migration.MigrationError(
             "setup-media requires boot_storage.state_root: /recovery/luxnix-state"
         )
-    medium = select(discover(spec), device)
-    print(medium.model_dump_json(indent=2))
+    candidates = discover(spec)
+    if device is None and len(candidates) > 1:
+        mounted_uuids = {r["uuid"] for r in mounts() if r["target"] == str(MOUNT)}
+        mounted_candidates = [
+            medium for medium in candidates if medium.uuid in mounted_uuids
+        ]
+        if len(mounted_candidates) == 1:
+            device = mounted_candidates[0].device
+    medium = select(candidates, device)
+    print(
+        f"Recovery drive: {medium.device} (serial {medium.serial}, "
+        f"{medium.filesystem}, {medium.size_bytes / 1024**3:.1f} GiB)"
+    )
     if not apply:
         print(
             "Preview only. --apply mounts the existing filesystem, "
@@ -189,7 +203,9 @@ def setup(spec: dict, state: Path, *, apply: bool, device: str | None = None) ->
     if not mounted:
         if MOUNT.exists() and any(MOUNT.iterdir()):
             raise migration.MigrationError(
-                "Refusing to hide existing files under /recovery"
+                "Refusing to hide existing files under /recovery",
+                fix="inspect `ls -la /recovery` and move those files to a safe location "
+                "before rerunning",
             )
         if any(r["target"].startswith(str(MOUNT) + "/") for r in mounts()):
             raise migration.MigrationError("Refusing to cover nested recovery mounts")

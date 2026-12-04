@@ -105,15 +105,18 @@ class Stopped(Exception):
     """The operator paused or must act first; this is not a failure."""
 
 
-def explain_stop(error: BaseException) -> str:
+def explain_stop(error: BaseException, *, retry: str | None = None) -> str:
     """Every stop says what happened, what is kept, and the next thing to run."""
-    fix = getattr(error, "fix", None) or (
-        f"{STATUS_COMMAND}  (reads the saved state and names the next step)"
+    fix = getattr(error, "fix", None) or retry or (
+        f"run {STATUS_COMMAND} to read the saved progress, then use "
+        "`devenv shell luxnix migrate` to continue from the installed system"
     )
+    reason = str(error) or "The terminal closed or the command was interrupted."
+    if isinstance(error, subprocess.CalledProcessError):
+        reason = "A system command failed. Use the error printed above to fix the cause."
     return (
-        f"\nSTOPPED: {error}\n"
-        "Kept: nothing was deleted. Any existing plan, journal and recovery copies "
-        "stay; do not delete them.\n"
+        f"\nSTOPPED: {reason}\n"
+        "Keep the recovery drive connected and retain its saved progress and backups.\n"
         f"Next: {fix}\n"
     )
 
@@ -366,17 +369,17 @@ def publish_source(state: Path, plan: dict) -> Path:
         root.mkdir(mode=0o700)
     private_path(root, directory=True)
     partial = root / f".{target.name}.partial-{os.getpid()}"
-    run(
-        "git",
-        "clone",
-        "--quiet",
-        "--depth",
-        "1",
-        f"file://{plan['spec']['checkout']}",
-        str(partial),
-        timeout=1800,
-    )
     try:
+        run(
+            "git",
+            "clone",
+            "--quiet",
+            "--depth",
+            "1",
+            f"file://{plan['spec']['checkout']}",
+            str(partial),
+            timeout=1800,
+        )
         partial.chmod(0o700)
         if source_identity(partial) != plan["source"]:
             raise MigrationError(
@@ -1533,8 +1536,11 @@ def verify_unmounted_targets(plan: dict) -> None:
             d["type"] == "crypt" or any(d.get("mountpoints") or []) for d in walk(tree)
         ):
             raise MigrationError(
-                "A selected disk still has an open mapping or mounted "
-                "filesystem; provisioning preconditions fail"
+                "A selected disk is still unlocked or mounted",
+                fix="if a previous attempt left it open, boot the temporary "
+                "LuxNix migration system again and run `luxnix-migration run --apply`. "
+                "Keep the recovery drive connected and select the migration "
+                "entry instead of the old installed system.",
             )
 
 

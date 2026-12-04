@@ -144,15 +144,12 @@ Each step names where it runs.
 4. **Target: prepare the firmware boot.**
 
    ```sh
-   devenv shell migration-boot prepare --allow-unverified-boot
    devenv shell migration-boot prepare --allow-unverified-boot --apply
    ```
 
-   Both commands build from the current clean reviewed checkout. The first
-   verifies the image, payload, machine and recovery drive without changing boot
-   state. The second arms the one-shot entry. Neither command reuses an older
-   `~/migration-<host>` bundle or reboots the target. Nix reuses unchanged build
-   outputs. Check the printed settings; `controller_cidr` must be your
+   The command verifies the image, machine and recovery drive before scheduling
+   the migration system for the next boot. It uses the current clean checkout
+   and reuses unchanged Nix build outputs. You restart the machine yourself. Check the printed settings; `controller_cidr` must be your
    controller's wired address. Over VPN, supply
    `--controller-cidr <controller wired ip>/32` on both commands.
 

@@ -419,19 +419,22 @@ installation follows the [signing workflow](secure-boot.md).
 
 ### Interrupted setup
 
-Keep `provision.json`, `progress.json`, the pinned artifacts and the backups; the
-journal records execution and is separate from the backup. Inspect the hardware,
-mount the complete encrypted layout from trusted media, then preview and accept:
+Keep the original recovery drive connected. After an interruption, choose the
+temporary LuxNix migration system in the boot menu and run
+`luxnix-migration run --apply` again. It resumes encryption from the disk's own
+progress record. If encryption already finished, it can open and mount the
+recorded filesystems with your disk passphrase and continue with installation.
 
-```sh
-luxnix-migration recover --assessor <admin>
-luxnix-migration recover --assessor <admin> --apply
-```
+If the command reports that **system installation** was interrupted, first fix
+the error it reported. Then run `luxnix-migration run --apply --retry-install`
+in that same temporary system. It shows what to inspect, records your review,
+and asks you to approve the install-only retry. Keep the saved progress and
+backup files on the recovery drive.
 
-Recovery rechecks identities, filesystems and evidence and asks for exact
-confirmation; it proceeds only on a fully verified layout. An interrupted
-installation needs an `install-recovery` review, then
-`boot-storage-migration install --retry-interrupted`, with the journal kept intact.
+If an administrator needs to accept an already fully encrypted layout after
+verifying it, the read-only preview is
+`luxnix-migration recover --assessor YOUR_NAME`. Repeat it with `--apply`
+only after reviewing its output.
 Fresh-install journals use the path in the [quickstart](boot-storage-quickstart.md).
 
 ### Remote SSH root unlock

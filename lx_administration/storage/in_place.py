@@ -338,6 +338,8 @@ def mount_target(mounts: dict, root: Path) -> None:
         if entry["fsType"] in {"none", "tmpfs"}:
             continue
         target = root / mount.lstrip("/") if mount != "/" else root
+        if not target.is_relative_to(root) or target.resolve() != target:
+            raise InPlaceError(f"Unsafe mount path {target}; review the target layout")
         target.mkdir(parents=True, exist_ok=True)
         options = [o for o in entry["options"] if not o.startswith("x-systemd")]
         options = [o for o in options if o not in {"nofail", "noauto"}]

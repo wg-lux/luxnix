@@ -41,10 +41,11 @@ def test_unknown_commands_show_the_usage(monkeypatch, capsys):
 def test_a_stop_names_what_is_kept_and_the_next_command():
     text = migration.explain_stop(migration.MigrationError("Disk busy", fix="unmount"))
     assert "STOPPED: Disk busy" in text
-    assert "Kept: nothing was deleted" in text
+    assert "retain its saved progress and backups" in text
     assert text.rstrip().endswith("Next: unmount")
     plain = migration.explain_stop(ValueError("Unexpected"))
-    assert f"Next: {migration.STATUS_COMMAND}" in plain
+    assert migration.STATUS_COMMAND in plain
+    assert "devenv shell luxnix migrate" in plain
 
 
 def test_the_command_prints_the_explained_stop(monkeypatch, capsys):

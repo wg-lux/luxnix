@@ -41,7 +41,7 @@ def digest(path: Path) -> str:
 
 RECOVERY_MOUNT_FIX = (
     "mount the recovery drive at its filesystem root first, for example "
-    "`devenv shell boot-storage-setup setup-media --apply` "
+    "`devenv shell luxnix migrate` "
     "(see docs/migration-environment.md, section 1)"
 )
 
@@ -917,7 +917,11 @@ def stage(args) -> None:
     require_default(esp, entry)
     oneshot = loader_variable("LoaderEntryOneShot")
     if oneshot and oneshot != entry:
-        raise ValueError("Another one-shot boot is already armed")
+        raise ValueError(
+            "The computer already has a boot entry scheduled for its next restart. "
+            "In the boot menu, check whether it is the intended LuxNix migration "
+            "entry. Use it if it matches, or let the scheduled boot finish and rerun."
+        )
     require_capacity()
     if not args.apply:
         print(f"Verified {args.host}: stage {entry}; no boot state changed")
@@ -1299,6 +1303,7 @@ def kexec(args) -> None:
 
 
 def main(argv=None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     discovery = commands.add_parser(
@@ -1393,13 +1398,25 @@ def main(argv=None) -> None:
         }[args.command](args)
     except (
         ValueError,
+        KeyboardInterrupt,
         EOFError,
         OSError,
         KeyError,
         sb.SecureBootError,
         subprocess.CalledProcessError,
     ) as error:
-        parser.exit(1, f"Migration boot refused: {error}\n")
+        reason = str(error) or "The terminal closed or the command was interrupted."
+        if isinstance(error, subprocess.CalledProcessError):
+            reason = "The system command above failed."
+        if args.command == "admit":
+            next_step = (
+                "approve the exact phrase at the computer's screen or restart into "
+                "the installed system and run `devenv shell luxnix migrate`"
+            )
+        else:
+            command = shlex.join(["devenv", "shell", "migration-boot", *argv])
+            next_step = f"fix the issue above, then rerun `{command}`"
+        parser.exit(1, f"Migration boot stopped: {reason}\nNext: {next_step}\n")
 
 
 if __name__ == "__main__":

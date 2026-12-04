@@ -50,7 +50,9 @@ def mount_recovery() -> None:
     if recovery["luks_uuid"] is not None:
         raise migration.MigrationError(
             "The recovery drive is encrypted and not mounted",
-            fix=f"unlock it, mount it at {mount}, then run luxnix-migration again",
+            fix=f"run `cryptsetup open /dev/disk/by-uuid/{recovery['luks_uuid']} "
+            f"luxnix-recovery`, then `mount {device} {mount}`, then "
+            "`luxnix-migration run --apply`",
         )
     if not device.exists():
         raise migration.MigrationError(
@@ -162,7 +164,10 @@ def main(argv: list[str] | None = None) -> None:
         state = recovery_media.STATE_ROOT / host
         source = plan_source(state)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
-        sys.exit(migration.explain_stop(error))
+        sys.exit(migration.explain_stop(
+            error, retry="keep the original recovery drive connected, then run "
+            "`luxnix-migration run --apply` again in the temporary system",
+        ))
     detach_from_ssh(argv)
     print(f"Running this plan's own source: {source}", file=sys.stderr)
     command = [sys.executable, "-m", "lx_administration.storage.boot_setup", *argv]

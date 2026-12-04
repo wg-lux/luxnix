@@ -562,7 +562,7 @@ def test_an_unconfigured_host_names_every_missing_step_at_once(tmp_path):
     with pytest.raises(migration.MigrationError, match="no boot storage entry;"):
         setup.target_spec(config_path, "gc-10")
     text = migration.explain_stop(stop.value)
-    assert "Kept: nothing was deleted" in text
+    assert "retain its saved progress and backups" in text
 
 
 def test_an_already_encrypted_host_without_a_plan_is_sent_to_inspection(
@@ -993,6 +993,7 @@ def workflow_environment(state, monkeypatch):
     monkeypatch.setattr(setup.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(recovery_media, "setup", lambda *a, **k: calls.append("media"))
     monkeypatch.setattr(migration, "plan_spec", lambda *a: calls.append("plan"))
+    monkeypatch.setattr(migration, "source_identity", lambda _: plan["source"])
     # Publishing the plan's source has its own coverage in test_boot_migration.py.
     monkeypatch.setattr(migration, "publish_source", lambda *a: None)
     monkeypatch.setattr(setup, "prepare", lambda *a: calls.append("journal"))
@@ -1040,7 +1041,7 @@ def test_retired_mode_stops_before_recovery_discovery(
         setup.Action.INSTALL,
     ],
 )
-def test_installer_guidance_uses_native_python_not_devenv(state, capsys, action):
+def test_installer_guidance_uses_native_python_not_devenv(state, capsys, action, monkeypatch):
     root, plan, _ = state
     step = setup.NextStep(
         action=action,
@@ -1048,17 +1049,24 @@ def test_installer_guidance_uses_native_python_not_devenv(state, capsys, action)
         plan_id=plan["plan_id"],
         reason="Installer required",
     )
+    monkeypatch.setattr(migration, "installer_environment", lambda: True)
     setup.show_step(step, root, Path("/reviewed/config.yml"))
     output = capsys.readouterr().out
     assert "python -m lx_administration.storage.boot_setup" in output
     assert "--config /reviewed/config.yml" in output
-    assert "devenv" not in output
+    next_action = (
+        "luxnix-migration recover" if action == setup.Action.RECOVER
+        else "luxnix-migration run --apply"
+    )
+    assert next_action in output
     assert "Do not guess or mark it VERIFIED" in output
 
 
-def test_workflow_pauses_for_notes_then_installer(
+def test_live_run_uses_the_same_backup_guide_then_hands_off(
     workflow_environment, monkeypatch, capsys
 ):
+    from lx_administration.storage import boot_guide
+
     root, plan, calls = workflow_environment
     step = setup.NextStep(
         action=setup.Action.ASSESS,
@@ -1068,49 +1076,17 @@ def test_workflow_pauses_for_notes_then_installer(
         stage="recovery",
     )
     monkeypatch.setattr(setup, "next_step", lambda p: step)
-    # An empty description pauses without recording anything.
-    monkeypatch.setattr("builtins.input", lambda prompt: "")
-    setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
-    assert calls == ["media", "plan", "journal"]
-    assert "write the completed check results" in capsys.readouterr().out
-    assert not (root / "recovery-notes.txt").exists()
-    (root / "recovery-notes.txt").write_text("Actual results")
-    monkeypatch.setattr("builtins.input", lambda prompt: "operator")
 
-    def reviewed(*args):
-        calls.append("review")
+    def reviewed(spec, state, custody):
+        assert spec == plan["spec"] and state == root and custody is None
+        calls.append("guide")
         step.action = setup.Action.PROVISION
         step.stage = None
 
-    monkeypatch.setattr(setup, "review", reviewed)
-    monkeypatch.setattr(setup.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(boot_guide, "recovery_stage", reviewed)
     setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
-    assert calls[-1] == "review"
-    assert "migration-boot prepare --allow-unverified-boot" in capsys.readouterr().out
-
-
-def test_workflow_takes_notes_in_the_terminal(workflow_environment, monkeypatch):
-    root, plan, calls = workflow_environment
-    step = setup.NextStep(
-        action=setup.Action.ASSESS,
-        host="gc-09",
-        plan_id=plan["plan_id"],
-        reason="review",
-        stage="recovery",
-    )
-    monkeypatch.setattr(setup, "next_step", lambda p: step)
-    answers = iter(["2026-11-10 console and RAM boot tested", "", "operator"])
-    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
-
-    def reviewed(state, assessor, report):
-        calls.append(("review", assessor, report.read_text()))
-        step.action = setup.Action.PROVISION
-        step.stage = None
-
-    monkeypatch.setattr(setup, "review", reviewed)
-    setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
-    assert ("review", "operator", "2026-11-10 console and RAM boot tested\n") in calls
-    assert (root / "recovery-notes.txt").stat().st_mode & 0o777 == 0o600
+    assert calls == ["media", "plan", "journal", "guide"]
+    assert "migration-boot prepare --allow-unverified-boot --apply" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -1151,7 +1127,7 @@ def test_workflow_installs_then_stops_for_physical_boot(
     monkeypatch.setattr(setup, "advance", lambda *a, **k: calls.append("install"))
     setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
     assert calls[-1] == "install"
-    assert "No automatic reboot" in capsys.readouterr().out
+    assert "Shut down the temporary migration system" in capsys.readouterr().out
 
 
 def test_current_host_matches_hostname_or_unique_installer_hardware(
@@ -1179,9 +1155,7 @@ def test_current_host_matches_hostname_or_unique_installer_hardware(
         setup.current_host(Path("/config"))
 
 
-def test_workflow_orders_provision_access_review_install(
-    workflow_environment, monkeypatch
-):
+def test_workflow_orders_provision_access_and_install(workflow_environment, monkeypatch):
     root, plan, calls = workflow_environment
     stages = [setup.Action.PROVISION, setup.Action.PREPARE_ACCESS, setup.Action.INSTALL]
     index = [0]
@@ -1196,31 +1170,16 @@ def test_workflow_orders_provision_access_review_install(
             reason="ready",
         ),
     )
-    monkeypatch.setattr(setup.os, "geteuid", lambda: 0)
-    monkeypatch.setattr(migration, "mount_record", lambda p: {"fstype": "tmpfs"})
-    monkeypatch.setattr("builtins.input", lambda prompt: "operator")
-    (root / "prepared-notes.txt").write_text("Actual prepared-target checks")
+    monkeypatch.setattr(migration, "installer_environment", lambda: True)
 
     def advance(*args, **kwargs):
         calls.append(stages[index[0]].value)
-        if index[0] == 0:
-            index[0] += 1
-
-    def review(*args):
-        calls.append("review")
         index[0] += 1
 
     monkeypatch.setattr(setup, "advance", advance)
-    monkeypatch.setattr(setup, "review", review)
+    monkeypatch.setattr(setup, "review", lambda *a: pytest.fail("the review is automatic"))
     setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
-    # The installer continues the plan the host saved; it never replans.
-    assert calls == [
-        "media",
-        "provision",
-        "prepare-access",
-        "review",
-        "install",
-    ]
+    assert calls == ["media", "provision", "prepare-access", "install"]
 
 
 def test_installer_run_pauses_before_writes_when_backup_approval_is_pending(
@@ -1244,6 +1203,70 @@ def test_installer_run_pauses_before_writes_when_backup_approval_is_pending(
     setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
     assert calls == ["media"]
     assert "Backup approval is pending" in capsys.readouterr().out
+
+
+def test_completed_install_rerun_in_ram_only_shows_normal_boot(
+    workflow_environment, monkeypatch, capsys
+):
+    root, plan, calls = workflow_environment
+    monkeypatch.setattr(migration, "installer_environment", lambda: True)
+    monkeypatch.setattr(setup, "next_step", lambda _: setup.NextStep(
+        action=setup.Action.ACCEPT, stage="acceptance", host=plan["spec"]["host"],
+        plan_id=plan["plan_id"], reason="accepted",
+    ))
+    monkeypatch.setattr(setup, "accept_installed", lambda _: pytest.fail("still in RAM"))
+    setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
+    assert calls == ["media"]
+    assert "Installation already finished" in capsys.readouterr().out
+
+
+def test_prepared_target_reopens_after_restart(state, monkeypatch):
+    from contextlib import nullcontext
+
+    root, plan, _ = state
+    from lx_administration.storage import boot_password, in_place
+
+    records = {
+        "/": {"uuid": "root-uuid", "fsroot": "/", "source": "/dev/mapper/cryptroot"},
+        "/boot": {"uuid": "boot-uuid", "fsroot": "/", "source": "/dev/boot"},
+    }
+    record = setup.Journal.model_construct(
+        plan_id=plan["plan_id"], phase=setup.Phase.COMPLETE,
+        mounts={name: setup.MountIdentity.model_validate(v) for name, v in records.items()},
+    )
+    plan["config"]["in_place"] = {"root_device": "/dev/saved"}
+    plan["config"]["mounts"] = {}
+    calls = []
+    monkeypatch.setattr(setup, "load_journal", lambda *a: record)
+    monkeypatch.setattr(migration, "load_plan", lambda _: plan)
+    monkeypatch.setattr(migration, "installer_environment", lambda: True)
+    monkeypatch.setattr(setup.os.path, "ismount", lambda _: False)
+    monkeypatch.setattr(setup.Path, "iterdir", lambda _: iter(()))
+    monkeypatch.setattr(migration, "installer_lock", lambda: nullcontext(1))
+    monkeypatch.setattr(migration, "check_gates", lambda *a: {1})
+    monkeypatch.setattr(migration, "verify_independent_state", lambda *a: None)
+    monkeypatch.setattr(migration, "verify_unmounted_targets", lambda *a: None)
+    monkeypatch.setattr(migration, "device_disks", lambda _: {1})
+    monkeypatch.setattr(migration, "verify_layout", lambda *a: records)
+    monkeypatch.setattr(boot_password, "secret", lambda _: b"test-passphrase")
+    monkeypatch.setattr(in_place, "open_root", lambda device, _: calls.append(device))
+    monkeypatch.setattr(in_place, "filesystem_uuid", lambda _: "root-uuid")
+    monkeypatch.setattr(in_place, "mount_target", lambda *a: calls.append("mount"))
+    assert setup.prepared_mounts(root) == records
+    assert calls == ["/dev/saved", "mount"]
+
+
+def test_retry_install_flag_cannot_start_encryption(workflow_environment, monkeypatch):
+    root, plan, calls = workflow_environment
+    monkeypatch.setattr(migration, "installer_environment", lambda: True)
+    monkeypatch.setattr(setup, "next_step", lambda _: setup.NextStep(
+        action=setup.Action.PROVISION, host=plan["spec"]["host"],
+        plan_id=plan["plan_id"], reason="ready",
+    ))
+    monkeypatch.setattr(setup, "advance", lambda *a, **k: pytest.fail("must not write"))
+    with pytest.raises(migration.MigrationError, match="no interrupted installation"):
+        setup.run_workflow(plan["spec"], root, Path("/config"), apply=True, retry_install=True)
+    assert calls == ["media"]
 
 
 def test_workflow_apply_requires_terminal_before_media(

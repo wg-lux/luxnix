@@ -207,7 +207,7 @@ def test_foreign_oneshot_preserved(stage):
     args, variables, calls = stage
     args.apply = True
     variables["LoaderEntryOneShot"] = "other-recovery.conf"
-    with pytest.raises(ValueError, match="already armed"):
+    with pytest.raises(ValueError, match="already has a boot entry scheduled"):
         boot.stage(args)
     assert variables["LoaderEntryOneShot"] == "other-recovery.conf"
     assert not (args.esp / "EFI").exists()
@@ -391,7 +391,7 @@ def test_unmounted_recovery_names_the_fix_and_changes_nothing(stage, monkeypatch
         return original(*command)
 
     monkeypatch.setattr(boot.sb, "run", run)
-    with pytest.raises(ValueError, match="Nothing is mounted at .*setup-media"):
+    with pytest.raises(ValueError, match="Nothing is mounted at .*luxnix migrate"):
         boot.stage(args)
     assert "LoaderEntryOneShot" not in variables
     assert not (args.esp / "EFI").exists()

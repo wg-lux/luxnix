@@ -605,7 +605,7 @@ def test_provision_check_rejects_mounted_or_open_targets(state, monkeypatch, dev
     monkeypatch.setattr(
         migration, "run", lambda *a: json.dumps({"blockdevices": [device]})
     )
-    with pytest.raises(migration.MigrationError, match="open mapping or mounted"):
+    with pytest.raises(migration.MigrationError, match="still unlocked or mounted"):
         migration.verify_unmounted_targets(plan)
 
 
@@ -777,7 +777,7 @@ def test_disposable_disks_still_require_offline_unmapped_target(
     }
     monkeypatch.setattr(migration, "run", lambda *args: json.dumps(tree))
     if mounted or mapping:
-        with pytest.raises(migration.MigrationError, match="open mapping or mounted"):
+        with pytest.raises(migration.MigrationError, match="still unlocked or mounted"):
             migration.verify_unmounted_targets(plan)
     else:
         migration.verify_unmounted_targets(plan)

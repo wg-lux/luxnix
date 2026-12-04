@@ -97,7 +97,9 @@ class CustodyVolume:
             or recovery_custody.loop_backing_file(backing[0]) != self.image
         ):
             raise migration.MigrationError(
-                f"{self.device} does not open {self.image}; stop and inspect custody"
+                "An unlocked secrets backup belongs to a different file",
+                fix="use the original recovery drive, or reboot the installed "
+                f"system to release {self.device} and rerun",
             )
 
     def mount_filesystem(self) -> None:
@@ -111,7 +113,15 @@ class CustodyVolume:
             print(f"Enter the custody passphrase for {self.image}.")
             interactive("cryptsetup", "open", str(self.image), self.mapping)
         self.verify_mapping()
-        self.mount_filesystem()
+        try:
+            self.mount_filesystem()
+        except migration.MigrationError as error:
+            raise migration.MigrationError(
+                f"Could not open the filesystem inside the secrets backup {self.image}",
+                fix="rerun with the original drive. If the filesystem is damaged, "
+                "preserve the backup file and use an existing encrypted directory "
+                "on a separate disk with `devenv shell luxnix migrate --custody <directory>`",
+            ) from error
 
     def close(self) -> None:
         interactive("umount", str(self.mount))
@@ -154,8 +164,10 @@ class CustodyVolume:
                 migration.private_path(self.image)
                 if not quiet("cryptsetup", "isLuks", str(self.image)):
                     raise migration.MigrationError(
-                        f"{self.image} is not a LUKS file; preserve it and inspect "
-                        "the interrupted custody setup"
+                        f"The encrypted secrets backup was not created at {self.image}",
+                        fix="keep that file for inspection and use an existing encrypted "
+                        "directory on a separate disk with "
+                        "`devenv shell luxnix migrate --custody <directory>`",
                     )
                 self.open()
             else:
@@ -414,6 +426,9 @@ def ask_checks(
                 ):
                     raise Stopped("No backup risk decision was recorded.")
                 answers[check] = answer | {"confirmed_at": time.time()}
+                migration.atomic_json(
+                    state / ANSWERS, {"plan_id": step.plan_id, "checks": answers}
+                )
                 continue
         pending[check] = answer
     if (
@@ -524,14 +539,18 @@ def run(
         setup.success("The target disks match the saved plan.")
         credential_preflight(spec, state, custody)
         step = setup.next_step(state)
-        print(f"Next step: {step.stage or step.action.value}. {step.reason}")
-        if step.stage == "recovery":
-            print("Record the backup restore and boot checks before conversion.")
+        print(f"Next: {setup.next_command(step, state) or step.reason}")
         return
     setup.refresh_plan(state, spec)
-    if not (state / "plan.json").exists():
+    plan = setup.saved_plan(state)
+    if plan is None:
         setup.save_plan(spec, state)
+    else:
+        with migration.state_lock(state):
+            plan = migration.load_plan(state)
+            migration.publish_source(state, plan)
     step = setup.next_step(state)
     if step.action == setup.Action.ASSESS and step.stage == "recovery":
-        recovery_stage(spec, state, custody)
+        with migration.state_lock(state):
+            recovery_stage(spec, state, custody)
     setup.drive(state, config)

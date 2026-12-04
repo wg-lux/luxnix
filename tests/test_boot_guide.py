@@ -62,7 +62,7 @@ def test_a_mounted_custody_must_match_its_host_volume(monkeypatch, tmp_path):
     volume = guide.CustodyVolume(tmp_path, "gc-06")
     volume.image.touch(mode=0o600)
     monkeypatch.setattr(guide.migration, "private_path", lambda path: None)
-    with pytest.raises(migration.MigrationError, match="does not open"):
+    with pytest.raises(migration.MigrationError, match="belongs to a different file"):
         volume.ensure()
     assert not [c for c in seen if c[0] == "mount" or "open" in c]
 
@@ -514,3 +514,26 @@ def test_preflight_only_does_not_record_a_review_or_advance(monkeypatch, tmp_pat
     )
     guide.run("gc-06", tmp_path / "config.yml", preflight_only=True)
     assert events == ["source", "disks", "custody"]
+
+
+def test_rerun_publishes_saved_source_before_handoff(monkeypatch, tmp_path):
+    from contextlib import nullcontext
+
+    spec = {"host": "gc-06"}
+    plan = {"spec": spec}
+    events = []
+    monkeypatch.setattr(guide.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(setup, "target_spec", lambda *a: (spec, tmp_path))
+    monkeypatch.setattr(setup, "show_target", lambda *a: None)
+    monkeypatch.setattr(guide.recovery_media, "setup", lambda *a, **k: None)
+    monkeypatch.setattr(setup, "refresh_plan", lambda *a: None)
+    monkeypatch.setattr(setup, "saved_plan", lambda _: plan)
+    monkeypatch.setattr(migration, "state_lock", lambda _: nullcontext())
+    monkeypatch.setattr(migration, "load_plan", lambda _: plan)
+    monkeypatch.setattr(migration, "publish_source", lambda s, p: events.append(p))
+    monkeypatch.setattr(setup, "next_step", lambda _: step([]).model_copy(
+        update={"action": setup.Action.PROVISION}
+    ))
+    monkeypatch.setattr(setup, "drive", lambda *a: events.append("continue"))
+    guide.run("gc-06", tmp_path / "config.yml")
+    assert events == [plan, "continue"]

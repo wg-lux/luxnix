@@ -520,8 +520,9 @@ def keep_header_backup(state: Path, plan: dict, device: str) -> None:
 
 
 STAGED_BOOT_FIX = (
-    "stage this host's migration entry with `devenv shell migration-boot prepare`, "
-    "boot it at the console, then rerun this step from that environment"
+    "from the installed system run "
+    "`devenv shell migration-boot prepare --allow-unverified-boot --apply`, "
+    "boot the migration entry at the screen, then run `luxnix-migration run --apply`"
 )
 
 
@@ -738,42 +739,95 @@ def next_step(state: Path) -> NextStep:
         )
 
 
-def advance(state: Path, *, apply: bool = False) -> NextStep:
+def prepared_mounts(state: Path) -> dict:
+    """Reuse the recorded target, opening it again after a restart into RAM."""
+    from lx_administration.storage import boot_password, in_place
+
+    with migration.locked_state(state):
+        plan = migration.load_plan(state)
+        record = load_journal(state, plan)
+        if record.phase != Phase.COMPLETE:
+            raise migration.MigrationError("Disk encryption has not finished")
+        recorded = record.model_dump(mode="json")["mounts"]
+    root = Path("/mnt")
+    if migration.installer_environment() and not os.path.ismount(root):
+        with (
+            migration.installer_lock() as install_fd,
+            migration.locked_state(state) as state_fd,
+            in_place.operation_locks(install_fd, state_fd),
+        ):
+            plan = migration.load_plan(state)
+            record = load_journal(state, plan)
+            if (
+                record.phase != Phase.COMPLETE
+                or record.model_dump(mode="json")["mounts"] != recorded
+            ):
+                raise migration.MigrationError("The saved target changed. Rerun to check it.")
+            progress = migration.load_progress(state, plan)
+            disks = migration.check_gates(plan, progress, "provision", state)
+            migration.verify_independent_state(state, progress, disks)
+            migration.verify_unmounted_targets(plan)
+            if root.resolve() != root or (root.exists() and any(root.iterdir())):
+                raise migration.MigrationError(
+                    "The temporary install directory /mnt already contains files",
+                    fix="boot the temporary migration system again, then run "
+                    "`luxnix-migration run --apply`",
+                )
+            layout = plan["config"]["in_place"]
+            secondary = layout.get("secondary", [])
+            for device in [layout["root_device"], *(v["device"] for v in secondary)]:
+                if not migration.device_disks(device) <= disks:
+                    raise migration.MigrationError("An encrypted partition is outside the plan")
+            passphrase = boot_password.secret(
+                "Passphrase you chose for the encrypted disk: "
+            )
+            in_place.open_root(layout["root_device"], passphrase)
+            if in_place.filesystem_uuid("/dev/mapper/cryptroot") != recorded["/"]["uuid"]:
+                raise migration.MigrationError(
+                    "The reopened root filesystem has a different identity",
+                    fix="keep the recovery drive connected and have an administrator "
+                    "compare this disk against `luxnix-migration status`",
+                )
+            for volume in secondary:
+                in_place.with_key(
+                    passphrase, "open", "--type", "luks2",
+                    volume["device"], volume["name"],
+                )
+            in_place.mount_target(plan["config"]["mounts"], root)
+            if migration.verify_layout(plan, disks) != recorded:
+                raise migration.MigrationError(
+                    "The reopened filesystems differ from the saved plan",
+                    fix="keep the recovery drive connected and have an administrator "
+                    "compare the disks with `luxnix-migration status` before applying again",
+                )
+            success("Reopened the encrypted filesystems from the saved plan.")
+    return recorded
+
+
+def advance(
+    state: Path, *, apply: bool = False, retry_install: bool = False
+) -> NextStep:
     step = next_step(state)
     if not apply:
         return step
+    if step.action == Action.INSTALL_RECOVERY and retry_install:
+        migration.install(
+            state, retry_interrupted=True, expected_mounts=prepared_mounts(state)
+        )
+        return next_step(state)
     match step.action:
         case Action.PREPARE:
             prepare(state)
         case Action.PROVISION:
             provision(state, apply=True)
-            success("Root encryption finished and its data was checked.")
-        case Action.PREPARE_ACCESS | Action.INSTALL:
-            # The delegated operation compares these identities under its own
-            # machine-wide lock immediately before any mutation.
-            with migration.locked_state(state):
-                plan = migration.load_plan(state)
-                record = load_journal(state, plan)
-                if record.phase != Phase.COMPLETE:
-                    raise migration.MigrationError("Provisioning is not complete")
-                recorded = record.model_dump(mode="json")["mounts"]
-            if step.action == Action.PREPARE_ACCESS:
-                migration.prepare_access(state, expected_mounts=recorded)
-                success("Access is prepared.")
-                report = migration.prepared_review(state)
-                success(f"The prepared target passed every automated check ({report}).")
-            else:
-                migration.install(state, expected_mounts=recorded)
-                success(
-                    "The system is installed. Next: cold boot it and do physical "
-                    "acceptance. Nothing reboots automatically."
-                )
-                if migration.admission(plan["spec"])["first_cold_boot"] == "console":
-                    print(
-                        "This host requires an operator at the physical console for "
-                        "the first encrypted cold boot: power off, power on, unlock "
-                        "and log in there. Do not start it remotely."
-                    )
+            success("Disk encryption finished and the filesystems were checked.")
+        case Action.PREPARE_ACCESS:
+            migration.prepare_access(state, expected_mounts=prepared_mounts(state))
+            success("Login and unlock files are ready.")
+            report = migration.prepared_review(state)
+            success(f"The prepared filesystems passed the automatic checks ({report}).")
+        case Action.INSTALL:
+            migration.install(state, expected_mounts=prepared_mounts(state))
         case Action.ASSESS | Action.RECOVER | Action.INSTALL_RECOVERY | Action.ACCEPT:
             raise migration.MigrationError(step.reason, fix=next_command(step, state))
     return next_step(state)
@@ -1083,6 +1137,9 @@ def show_step(
         "Use luxnix inspect HOST to verify storage."
     )
     print("Do not guess or mark it VERIFIED if a check is unclear or fails.")
+    next_action = next_command(step, state)
+    if next_action:
+        print(f"Recommended next action: {next_action}")
     if step.stage == "recovery":
         if preflight_passed(state):
             print("Secret preflight has passed. Its receipt lasts 24 hours.")
@@ -1296,13 +1353,19 @@ def current_host(config_path: Path) -> str:
 
 
 MIGRATE = "devenv shell luxnix migrate"
+RAM_RUN = "luxnix-migration run --apply"
+AFTER_INSTALL = (
+    "Shut down the temporary migration system, then start the computer normally. "
+    "At its screen, enter the new disk passphrase and log in. Then run "
+    f"`{MIGRATE}` to check the installed system."
+)
+INSTALL_RETRY = "luxnix-migration run --apply --retry-install"
 INSTALLER_STEP = (
-    "Conversion runs in the RAM environment. On this target run "
-    "devenv shell migration-boot prepare --allow-unverified-boot to build and verify "
-    "a fresh firmware-boot image; repeat with --apply to arm it. From a local console "
-    "add --controller-cidr <controller wired ip>/32 (127.0.0.1/32 for console only). "
-    "Reboot, approve BOOT UNVERIFIED at the target's screen, then run "
-    "luxnix-migration run --apply; it mounts the recovery drive itself. "
+    "On the installed system run "
+    "`devenv shell migration-boot prepare --allow-unverified-boot --apply`. "
+    "At the computer's screen, restart into the temporary LuxNix system and type "
+    f"BOOT UNVERIFIED when prompted. Then run `{RAM_RUN}`. "
+    "Keep the same recovery drive connected. "
     "(docs/migration-environment.md)"
 )
 
@@ -1323,11 +1386,16 @@ def next_command(step: NextStep, state: Path) -> str | None:
         case Action.PREPARE | Action.ASSESS:
             return MIGRATE
         case Action.PROVISION | Action.PREPARE_ACCESS | Action.INSTALL:
-            return INSTALLER_STEP
-        case Action.RECOVER | Action.INSTALL_RECOVERY:
+            return RAM_RUN if migration.installer_environment() else INSTALLER_STEP
+        case Action.RECOVER:
             return (
-                f"An administrator reviews the interrupted step: {step.reason} "
-                "(docs/boot-storage-migration.md#interrupted-setup)"
+            "Preview the existing disks with "
+            "`luxnix-migration recover --assessor YOUR_NAME`."
+        )
+        case Action.INSTALL_RECOVERY:
+            return (
+                f"Run `{INSTALL_RETRY}` in the temporary system to review and "
+                "retry only the interrupted installation."
             )
         case Action.ACCEPT if not acceptance_recorded(state):
             return (
@@ -1360,7 +1428,8 @@ def write_notes(report: Path) -> bool:
 
 
 def run_workflow(
-    spec: dict, state: Path, config: Path, *, apply: bool, device: str | None = None
+    spec: dict, state: Path, config: Path, *, apply: bool, device: str | None = None,
+    retry_install: bool = False,
 ) -> None:
     from lx_administration.storage import recovery_media
 
@@ -1376,6 +1445,10 @@ def run_workflow(
             recovery_media.setup(spec, state, apply=False, device=device)
         print(f"Preview only. Run: {MIGRATE}")
         return
+    if retry_install and not migration.installer_environment():
+        raise migration.MigrationError(
+            "Installation retry runs from the temporary system", fix=INSTALLER_STEP
+        )
     recovery_media.setup(spec, state, apply=True, device=device)
     if migration.installer_environment():
         # The installer continues the plan saved on the host; it never replans.
@@ -1384,75 +1457,103 @@ def run_workflow(
                 "No saved plan on the recovery drive", fix=f"run {MIGRATE} first"
             )
     else:
+        refresh_plan(state, spec)
         save_plan(spec, state)
-    drive(state, config)
+    if retry_install:
+        drive(state, config, retry_install=True)
+    else:
+        drive(state, config)
 
 
-def drive(state: Path, config: Path) -> None:
+def drive(state: Path, config: Path, *, retry_install: bool = False) -> None:
     """Advance a saved plan until it needs the operator or the installer."""
     visited = set()
+    in_ram = migration.installer_environment()
     while True:
         step = next_step(state)
-        if (
-            step.action == Action.ASSESS
-            and step.stage == "recovery"
-            and migration.installer_environment()
-        ):
-            print(
-                "Backup approval is pending. Return to the installed system "
-                f"and run {MIGRATE} to review the backup before encryption."
+        if retry_install and step.action not in {Action.INSTALL_RECOVERY, Action.ACCEPT}:
+            raise migration.MigrationError(
+                "There is no interrupted installation to retry",
+                fix=next_command(step, state),
             )
-            return
-        show_step(step, state, config)
         marker = (step.action, step.stage)
         if marker in visited:
             raise migration.MigrationError(
-                "Workflow did not advance; inspect the saved state"
+                f"Could not finish this step. {step.reason}",
+                fix=next_command(step, state),
             )
         visited.add(marker)
-        if step.action in {Action.RECOVER, Action.INSTALL_RECOVERY}:
+        if step.action == Action.ASSESS and in_ram and step.stage == "recovery":
             print(
-                "Paused: inspect the interrupted operation and use "
-                "the explicit recovery command."
+                "Backup approval is pending. Return to the installed system "
+                f"and run `{MIGRATE}` to review the backup before encryption."
             )
             return
-        if step.action in {Action.PROVISION, Action.INSTALL, Action.PREPARE_ACCESS}:
-            if not migration.installer_environment():
-                print(f"Paused: {INSTALLER_STEP}")
-                print("Do not run sudo devenv on the installed system.")
+        if step.action in {Action.RECOVER, Action.INSTALL_RECOVERY}:
+            print(step.reason)
+            if step.action == Action.INSTALL_RECOVERY and in_ram and retry_install:
+                prepared_mounts(state)
+                if review_install_retry(state, step):
+                    advance(state, apply=True, retry_install=True)
+                    print(f"Installation finished. Next: {AFTER_INSTALL}")
                 return
+            print(f"Next: {next_command(step, state)}")
+            return
+        if step.action in {Action.PROVISION, Action.INSTALL, Action.PREPARE_ACCESS}:
+            if not in_ram:
+                print(f"Next: {INSTALLER_STEP}")
+                return
+            print(step.reason)
             advance(state, apply=True)
             if step.action == Action.INSTALL:
-                print(
-                    "Paused: perform physical cold-boot and application acceptance, "
-                    "then rerun this task. No automatic reboot."
-                )
+                print(f"Installation finished. Next: {AFTER_INSTALL}")
                 return
         elif step.action == Action.PREPARE:
             prepare(state)
-        if step.action == Action.ACCEPT:
+        elif step.action == Action.ACCEPT:
+            if in_ram:
+                print(f"Installation already finished. Next: {AFTER_INSTALL}")
+                return
             if not acceptance_recorded(state):
                 accept_installed(state)
-            success(f"Acceptance is recorded. {RETIRE_HINT}")
+            success(f"The installed system checks passed. {RETIRE_HINT}")
             return
-        if step.action == Action.ASSESS:
-            report = state / f"{step.stage}-notes.txt"
-            if not report.is_file() and not write_notes(report):
-                print(
-                    f"Paused: write the completed check results to {report}, "
-                    "then rerun the same task. No assessment has been approved."
-                )
-                if migration.installer_environment():
-                    print("Stay in this environment; do not reboot.")
-                return
-            assessor = input(
-                "Name of the operator who performed/reviewed these checks: "
-            ).strip()
-            if not assessor:
-                raise migration.MigrationError(
-                    "An operator name is required; no review recorded"
-                )
-            review(state, assessor, report)
+        elif step.action == Action.ASSESS:
+            from lx_administration.storage import boot_guide
+
+            with migration.state_lock(state):
+                boot_guide.recovery_stage(migration.load_plan(state)["spec"], state, None)
+
+
+def review_install_retry(state: Path, step: NextStep) -> bool:
+    """Gather the existing named review before an explicit install-only retry."""
+    with migration.locked_state(state):
+        plan = migration.load_plan(state)
+        progress = migration.load_progress(state, plan)
+        try:
+            migration.check_attestation("prepared", plan, progress)
+        except (ValueError, OSError):
+            migration.prepared_review(state)
+        try:
+            migration.check_attestation("install-recovery", plan, progress)
+        except (ValueError, OSError):
+            pass
+        else:
+            print("Using the saved review for the interrupted installation.")
+            return True
+    for check in step.required_checks:
+        print(guidance()[check])
+    report = state / f"install-retry-{uuid4().hex}.txt"
+    if not write_notes(report):
+        print(f"Paused. Stay in this system. Next: `{INSTALL_RETRY}`.")
+        return False
+    assessor = input(
+        "Name of the person who checked the interrupted installation: "
+    ).strip()
+    if not assessor:
+        raise migration.Stopped("Enter your name to approve an install-only retry.")
+    review(state, assessor, report)
+    return True
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -1505,6 +1606,11 @@ def main(argv: list[str] | None = None) -> None:
         )
         if action in {"advance", "recover", "setup-media", "run", "retire-containers"}:
             command.add_argument("--apply", action="store_true")
+        if action == "run":
+            command.add_argument(
+                "--retry-install", action="store_true",
+                help="Review and retry an interrupted system installation only",
+            )
         if action in {"setup-media", "run", "guide"}:
             command.add_argument(
                 "--device", help="Select one detected external filesystem"
@@ -1591,7 +1697,8 @@ def main(argv: list[str] | None = None) -> None:
                 return
             case "run":
                 run_workflow(
-                    spec, state, args.config, apply=args.apply, device=args.device
+                    spec, state, args.config, apply=args.apply, device=args.device,
+                    retry_install=args.retry_install,
                 )
                 return
             case "setup-media":
@@ -1640,11 +1747,26 @@ def main(argv: list[str] | None = None) -> None:
                 if args.apply:
                     success("The existing layout was accepted after the interruption.")
         show_step(next_step(state), state, args.config, as_json=args.json)
-    except migration.Stopped as stop:
-        print(f"\nPaused, nothing has failed. {stop}")
-        print(f"Next: {MIGRATE}  (continues where you left off)")
+    except (migration.Stopped, EOFError, KeyboardInterrupt) as stop:
+        retry = retry_command(args.action, argv)
+        reason = str(stop) or "The terminal closed or you interrupted the command."
+        message = f"\nPaused: {reason}\nNext: {retry}"
+        if isinstance(stop, KeyboardInterrupt):
+            parser.exit(130, message + "\n")
+        print(message)
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
-        parser.exit(1, migration.explain_stop(error))
+        parser.exit(1, migration.explain_stop(error, retry=retry_command(args.action, argv)))
+
+
+def retry_command(action: str, argv: list[str]) -> str:
+    if migration.installer_environment():
+        command = shlex.join(["luxnix-migration", *argv])
+        return f"stay in the temporary system and rerun `{command}`"
+    if action == "guide":
+        command = shlex.join(["devenv", "shell", "luxnix", "migrate", *argv[1:]])
+    else:
+        command = shlex.join(["devenv", "shell", "luxnix", "storage", *argv])
+    return f"fix the issue above, then rerun `{command}`"
 
 
 if __name__ == "__main__":

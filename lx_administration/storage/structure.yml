@@ -63,7 +63,7 @@ entrypoints:
     purpose: Explain each required human recovery and acceptance assessment without automatically approving evidence.
   - name: boot-setup
     file: boot_setup.py
-    purpose: In-place-only LUKS2 setup, typed journals and verified non-formatting recovery; no Disko executor. Provides read-only journal inspection and replaces outdated unstarted plans only during explicit migration setup. Stops before planning when this host's live root is already LUKS2 and it has no plan.
+    purpose: Resume in-place LUKS2 setup from the saved plan, reopen a verified target after a restart, require review before retrying an interrupted install, and give the operator a next command.
   - name: boot-migration
     file: boot_migration.py
     purpose: Bind in-place LUKS2 plans to hardware checks, backup review outcomes, and install-only actions; old destructive plans are read-only evidence.
