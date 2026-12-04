@@ -204,7 +204,7 @@ def setup(spec: dict, state: Path, *, apply: bool, device: str | None = None) ->
         if MOUNT.exists() and any(MOUNT.iterdir()):
             raise migration.MigrationError(
                 "Refusing to hide existing files under /recovery",
-                fix="inspect `ls -la /recovery` and move those files to a safe location "
+                fix="inspect `ls -la /recovery` and move those files somewhere safe "
                 "before rerunning",
             )
         if any(r["target"].startswith(str(MOUNT) + "/") for r in mounts()):

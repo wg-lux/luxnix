@@ -762,7 +762,7 @@ def prepared_mounts(state: Path) -> dict:
                 record.phase != Phase.COMPLETE
                 or record.model_dump(mode="json")["mounts"] != recorded
             ):
-                raise migration.MigrationError("The saved target changed. Rerun to check it.")
+                raise migration.MigrationError("The saved target changed during this run")
             progress = migration.load_progress(state, plan)
             disks = migration.check_gates(plan, progress, "provision", state)
             migration.verify_independent_state(state, progress, disks)
@@ -777,12 +777,15 @@ def prepared_mounts(state: Path) -> dict:
             secondary = layout.get("secondary", [])
             for device in [layout["root_device"], *(v["device"] for v in secondary)]:
                 if not migration.device_disks(device) <= disks:
-                    raise migration.MigrationError("An encrypted partition is outside the plan")
+                    raise migration.MigrationError(
+                        "An encrypted partition is outside the plan"
+                    )
             passphrase = boot_password.secret(
                 "Passphrase you chose for the encrypted disk: "
             )
             in_place.open_root(layout["root_device"], passphrase)
-            if in_place.filesystem_uuid("/dev/mapper/cryptroot") != recorded["/"]["uuid"]:
+            root_uuid = in_place.filesystem_uuid("/dev/mapper/cryptroot")
+            if root_uuid != recorded["/"]["uuid"]:
                 raise migration.MigrationError(
                     "The reopened root filesystem has a different identity",
                     fix="keep the recovery drive connected and have an administrator "
@@ -798,7 +801,7 @@ def prepared_mounts(state: Path) -> dict:
                 raise migration.MigrationError(
                     "The reopened filesystems differ from the saved plan",
                     fix="keep the recovery drive connected and have an administrator "
-                    "compare the disks with `luxnix-migration status` before applying again",
+                    "compare the disks with `luxnix-migration status` before retrying",
                 )
             success("Reopened the encrypted filesystems from the saved plan.")
     return recorded
@@ -1471,7 +1474,9 @@ def drive(state: Path, config: Path, *, retry_install: bool = False) -> None:
     in_ram = migration.installer_environment()
     while True:
         step = next_step(state)
-        if retry_install and step.action not in {Action.INSTALL_RECOVERY, Action.ACCEPT}:
+        if retry_install and step.action not in {
+            Action.INSTALL_RECOVERY, Action.ACCEPT
+        }:
             raise migration.MigrationError(
                 "There is no interrupted installation to retry",
                 fix=next_command(step, state),
@@ -1522,7 +1527,8 @@ def drive(state: Path, config: Path, *, retry_install: bool = False) -> None:
             from lx_administration.storage import boot_guide
 
             with migration.state_lock(state):
-                boot_guide.recovery_stage(migration.load_plan(state)["spec"], state, None)
+                spec = migration.load_plan(state)["spec"]
+                boot_guide.recovery_stage(spec, state, None)
 
 
 def review_install_retry(state: Path, step: NextStep) -> bool:
@@ -1641,8 +1647,8 @@ def main(argv: list[str] | None = None) -> None:
             command.add_argument(
                 "--vault-key-custody",
                 type=Path,
-                help="Admin vault key copy on separate encrypted media; "
-                "required when this host holds the admin vault",
+                help="Optional: spare admin vault key copy on a separate "
+                "encrypted USB stick; checked when given, recommended otherwise",
             )
             command.add_argument(
                 "--accept-absent",
@@ -1755,7 +1761,8 @@ def main(argv: list[str] | None = None) -> None:
             parser.exit(130, message + "\n")
         print(message)
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
-        parser.exit(1, migration.explain_stop(error, retry=retry_command(args.action, argv)))
+        retry = retry_command(args.action, argv)
+        parser.exit(1, migration.explain_stop(error, retry=retry))
 
 
 def retry_command(action: str, argv: list[str]) -> str:

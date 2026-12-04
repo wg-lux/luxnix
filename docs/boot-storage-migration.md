@@ -370,14 +370,15 @@ On a controller, `luxnix migrate` copies the admin vault into encrypted custody
 and encrypts its key separately as `controller/lxv.key.age`. Enter a separate
 passphrase for that file and keep the passphrase off both machines and media.
 The guide asks for it again, checks the recovered key in memory and opens the
-copied vault records. It preserves any existing key archive. To use an existing
-private key copy on a different encrypted drive, run the advanced preflight
-command with `--vault-key-custody <key-copy>`.
+copied vault records. It preserves any existing key archive. For extra
+protection, keep a spare key on a separate encrypted drive. The advanced
+preflight checks that copy when you supply `--vault-key-custody <key-copy>`.
+Run `luxnix migrate` to prepare a guided vault backup.
 
 Look over the guide's backup results before typing `ACCEPT BACKUP`. The output
 shows which credential copies matched, whether the copied vault opened, and
-how the data backup was reviewed. This review records what you saw. A complete recovery still involves
-restoring the machine and its data.
+how the data backup was reviewed. A complete recovery still involves restoring
+the machine and its data.
 
 To recover the archived key, open custody on a trusted machine and decrypt
 `controller/lxv.key.age` with `age --decrypt` into a **new private file on

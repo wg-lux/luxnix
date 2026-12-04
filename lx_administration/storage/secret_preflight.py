@@ -342,11 +342,7 @@ def check_controller(
 ) -> tuple[dict, list[str]]:
     """Open the off-machine vault with its separately protected key."""
     from lx_administration.models.vault.secret import decrypt_secret
-    from lx_administration.storage.recovery_custody import (
-        CustodyError,
-        independent,
-        private,
-    )
+    from lx_administration.storage.recovery_custody import independent, private
 
     home = Path("/home") / plan["config"]["admin"]["name"]
     vault, key = home / ".lxv", home / ".lxv.key"
@@ -365,9 +361,11 @@ def check_controller(
         try:
             private(key_custody)
             independent(key_custody, custody)
-        except (CustodyError, OSError) as error:
+        except (OSError, ValueError) as error:
             return {"present": True, "records_decrypted": 0}, [
-                f"vault key copy: {error}"
+                f"Spare vault key copy {key_custody} could not be checked ({error}). "
+                "Mount it on a separate, mounted, encrypted USB stick, or rerun "
+                "without --vault-key-custody to skip the spare-copy check."
             ]
         if not identical(key, key_custody):
             problems.append("vault key copy differs from the live key")
@@ -375,11 +373,13 @@ def check_controller(
     elif prepare:
         recovery_key = prepare_controller_backup(custody, vault, key)
     else:
-        return {"present": True, "records_decrypted": 0}, [
-            "this host holds the admin vault. Run luxnix migrate to prepare its "
-            "encrypted backup, or supply --vault-key-custody with a private copy "
-            "on a separate encrypted drive"
-        ]
+        print(
+            "RECOMMENDED (not required): keep a spare copy of the admin vault key "
+            "on a separate encrypted drive. Run `devenv shell luxnix migrate` to "
+            "prepare and check the guided vault backup, or supply "
+            "--vault-key-custody to check the spare key."
+        )
+        return {"present": True, "records_decrypted": 0}, []
     if not exists(copy):
         problems.append(f"admin vault is not in custody; make the copy: {hint}")
     elif not identical(vault, copy, *VAULT_COPY_EXCLUDES):
@@ -523,7 +523,7 @@ def run(
             f"\nSecrets backup checked: {len(results)} required files or directories "
             "reviewed. See their results above."
         )
-        if controller["present"]:
+        if controller["records_decrypted"]:
             print(
                 f"Admin vault records opened from backup: "
                 f"{controller['records_decrypted']}."

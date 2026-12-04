@@ -327,12 +327,28 @@ def controller(environment, tmp_path, monkeypatch):
     return state, custody, key_custody, home
 
 
-def test_controller_needs_its_key_on_separate_media(
-    environment, tmp_path, monkeypatch
+def test_missing_key_copy_only_recommends_one(
+    environment, tmp_path, monkeypatch, capsys
 ):
     state, custody, _, _ = controller(environment, tmp_path, monkeypatch)
-    with pytest.raises(preflight.PreflightError, match="vault-key-custody"):
-        preflight.run(state, custody)
+    receipt = preflight.run(state, custody)
+    assert receipt["controller"] == {"present": True, "records_decrypted": 0}
+    advice = capsys.readouterr().out
+    assert "RECOMMENDED (not required)" in advice
+    assert "--vault-key-custody" in advice
+
+
+def test_key_copy_off_encrypted_storage_is_explained(
+    environment, tmp_path, monkeypatch
+):
+    state, custody, key_custody, _ = controller(environment, tmp_path, monkeypatch)
+
+    def unencrypted(*a, **k):
+        raise ValueError("Persistent secrets require encrypted block storage")
+
+    monkeypatch.setattr(recovery_custody, "private", unencrypted)
+    with pytest.raises(preflight.PreflightError, match="mounted, encrypted USB stick"):
+        preflight.run(state, custody, key_custody=key_custody)
 
 
 def test_controller_copy_is_decrypted_with_the_key_copy(

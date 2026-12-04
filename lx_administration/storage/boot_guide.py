@@ -120,7 +120,8 @@ class CustodyVolume:
                 f"Could not open the filesystem inside the secrets backup {self.image}",
                 fix="rerun with the original drive. If the filesystem is damaged, "
                 "preserve the backup file and use an existing encrypted directory "
-                "on a separate disk with `devenv shell luxnix migrate --custody <directory>`",
+                "on a separate disk with "
+                "`devenv shell luxnix migrate --custody <directory>`",
             ) from error
 
     def close(self) -> None:
@@ -165,7 +166,7 @@ class CustodyVolume:
                 if not quiet("cryptsetup", "isLuks", str(self.image)):
                     raise migration.MigrationError(
                         f"The encrypted secrets backup was not created at {self.image}",
-                        fix="keep that file for inspection and use an existing encrypted "
+                        fix="keep that file for inspection and use an encrypted "
                         "directory on a separate disk with "
                         "`devenv shell luxnix migrate --custody <directory>`",
                     )

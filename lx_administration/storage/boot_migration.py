@@ -113,7 +113,7 @@ def explain_stop(error: BaseException, *, retry: str | None = None) -> str:
     )
     reason = str(error) or "The terminal closed or the command was interrupted."
     if isinstance(error, subprocess.CalledProcessError):
-        reason = "A system command failed. Use the error printed above to fix the cause."
+        reason = "A system command failed. Check the error printed above."
     return (
         f"\nSTOPPED: {reason}\n"
         "Keep the recovery drive connected and retain its saved progress and backups.\n"

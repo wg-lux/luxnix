@@ -1041,7 +1041,9 @@ def test_retired_mode_stops_before_recovery_discovery(
         setup.Action.INSTALL,
     ],
 )
-def test_installer_guidance_uses_native_python_not_devenv(state, capsys, action, monkeypatch):
+def test_installer_guidance_uses_native_python_not_devenv(
+    state, capsys, action, monkeypatch
+):
     root, plan, _ = state
     step = setup.NextStep(
         action=action,
@@ -1086,7 +1088,8 @@ def test_live_run_uses_the_same_backup_guide_then_hands_off(
     monkeypatch.setattr(boot_guide, "recovery_stage", reviewed)
     setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
     assert calls == ["media", "plan", "journal", "guide"]
-    assert "migration-boot prepare --allow-unverified-boot --apply" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "migration-boot prepare --allow-unverified-boot --apply" in output
 
 
 @pytest.mark.parametrize(
@@ -1155,7 +1158,9 @@ def test_current_host_matches_hostname_or_unique_installer_hardware(
         setup.current_host(Path("/config"))
 
 
-def test_workflow_orders_provision_access_and_install(workflow_environment, monkeypatch):
+def test_workflow_orders_provision_access_and_install(
+    workflow_environment, monkeypatch
+):
     root, plan, calls = workflow_environment
     stages = [setup.Action.PROVISION, setup.Action.PREPARE_ACCESS, setup.Action.INSTALL]
     index = [0]
@@ -1177,7 +1182,9 @@ def test_workflow_orders_provision_access_and_install(workflow_environment, monk
         index[0] += 1
 
     monkeypatch.setattr(setup, "advance", advance)
-    monkeypatch.setattr(setup, "review", lambda *a: pytest.fail("the review is automatic"))
+    monkeypatch.setattr(
+        setup, "review", lambda *a: pytest.fail("the review is automatic")
+    )
     setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
     assert calls == ["media", "provision", "prepare-access", "install"]
 
@@ -1214,7 +1221,9 @@ def test_completed_install_rerun_in_ram_only_shows_normal_boot(
         action=setup.Action.ACCEPT, stage="acceptance", host=plan["spec"]["host"],
         plan_id=plan["plan_id"], reason="accepted",
     ))
-    monkeypatch.setattr(setup, "accept_installed", lambda _: pytest.fail("still in RAM"))
+    monkeypatch.setattr(
+        setup, "accept_installed", lambda _: pytest.fail("still in RAM")
+    )
     setup.run_workflow(plan["spec"], root, Path("/config"), apply=True)
     assert calls == ["media"]
     assert "Installation already finished" in capsys.readouterr().out
@@ -1232,7 +1241,9 @@ def test_prepared_target_reopens_after_restart(state, monkeypatch):
     }
     record = setup.Journal.model_construct(
         plan_id=plan["plan_id"], phase=setup.Phase.COMPLETE,
-        mounts={name: setup.MountIdentity.model_validate(v) for name, v in records.items()},
+        mounts={
+            name: setup.MountIdentity.model_validate(v) for name, v in records.items()
+        },
     )
     plan["config"]["in_place"] = {"root_device": "/dev/saved"}
     plan["config"]["mounts"] = {}
@@ -1256,6 +1267,25 @@ def test_prepared_target_reopens_after_restart(state, monkeypatch):
     assert calls == ["/dev/saved", "mount"]
 
 
+def test_install_retry_reuses_current_review(state, monkeypatch, capsys):
+    root, plan, _ = state
+    step = setup.NextStep(
+        action=setup.Action.INSTALL_RECOVERY,
+        host=plan["spec"]["host"],
+        plan_id=plan["plan_id"],
+        reason="interrupted",
+        stage="install-recovery",
+    )
+    checked = []
+    monkeypatch.setattr(
+        migration, "check_attestation", lambda stage, *a: checked.append(stage)
+    )
+    monkeypatch.setattr(setup, "write_notes", lambda _: pytest.fail("already reviewed"))
+    assert setup.review_install_retry(root, step)
+    assert checked == ["prepared", "install-recovery"]
+    assert "Using the saved review" in capsys.readouterr().out
+
+
 def test_retry_install_flag_cannot_start_encryption(workflow_environment, monkeypatch):
     root, plan, calls = workflow_environment
     monkeypatch.setattr(migration, "installer_environment", lambda: True)
@@ -1265,7 +1295,9 @@ def test_retry_install_flag_cannot_start_encryption(workflow_environment, monkey
     ))
     monkeypatch.setattr(setup, "advance", lambda *a, **k: pytest.fail("must not write"))
     with pytest.raises(migration.MigrationError, match="no interrupted installation"):
-        setup.run_workflow(plan["spec"], root, Path("/config"), apply=True, retry_install=True)
+        setup.run_workflow(
+            plan["spec"], root, Path("/config"), apply=True, retry_install=True
+        )
     assert calls == ["media"]
 
 
