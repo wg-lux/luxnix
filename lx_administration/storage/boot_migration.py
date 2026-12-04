@@ -28,16 +28,13 @@ from lx_administration.secret_storage import encrypted_storage, filesystem_devic
 from lx_administration.storage import migration_lifecycle as lifecycle
 from lx_administration.storage.cutover import atomic_json
 
-# Human checks per stage: only decisions the tooling cannot measure. Everything
-# measurable (secret preflight, disk identity, boot contract, password receipt,
-# consolidation, booted system, mounts, failed units) is an automated gate.
+# Human checks per stage. By default none: the secret preflight, disk identity,
+# boot contract, password receipt, consolidation, booted system, mounts and failed
+# units are automated gates. Strict per-host admission adds human checks.
 # Console access and the installer seeing the drives are proven by booting the
 # RAM environment itself. Fresh installation owns its own admission contract.
 STAGES = {
-    "recovery": (
-        "in_place_backup_acknowledged",
-        "plaintext_remnants_reviewed",
-    ),
+    "recovery": (),
     "prepared": (),
     "acceptance": (),
     "install-recovery": ("partial_install_reviewed", "safe_to_retry_install_only"),
@@ -60,6 +57,7 @@ ADMISSION_VALUES = {
 }
 # (setting, value) -> (stage, additional human checks)
 ADMISSION_CHECKS = {
+    ("backup", "restore-tested"): ("recovery", ("in_place_backup_acknowledged",)),
     ("recovery_usb_boots", "both"): (
         "recovery",
         ("luxnix_recovery_usb_booted", "minimal_usb_booted"),

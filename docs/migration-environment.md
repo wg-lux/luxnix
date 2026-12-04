@@ -37,7 +37,7 @@ the handoff before proceeding.
 
 | What the guide reports | What to do |
 | --- | --- |
-| **Recovery review** or **Backup approval is pending** | Return to the installed system and run `devenv shell luxnix migrate` from the reviewed checkout. Review the encrypted credential backup and the recorded data-backup outcome. Then [re-arm the one-shot entry](#two-machines-the-standard-setup) and boot it again. Keep the existing plan. |
+| **Recovery review is pending** | Return to the installed system and run `devenv shell luxnix migrate` from the reviewed checkout; it verifies the credential backup and records the recovery stage. Then [re-arm the one-shot entry](#two-machines-the-standard-setup) and boot it again. Keep the existing plan. |
 | **Next step: provision**, with no interruption reported | Run `luxnix-migration run --apply`, check the target disk serials and give typed approval. Enter the LUKS passphrase at the prompt privately. |
 | Conversion already started, or **Login and unlock files are ready** | Stay in the temporary system and run `luxnix-migration run --apply` again. It resumes encryption or checks the existing filesystems and continues. For an interrupted installation, use the [install-only retry](boot-storage-migration.md#interrupted-setup). |
 
@@ -51,10 +51,10 @@ devenv shell luxnix migrate --preflight-only
 ```
 
 This verifies the selected disks and writes a credential preflight receipt
-when the custody copies and the administrator password pass. It leaves the
-backup review open. Run `devenv shell luxnix migrate` to see the backup details
-and approve them. A host configured to require a restore test or firmware USB
-boots still requests those checks.
+when the custody copies and the administrator password pass. It records no
+review. Run `devenv shell luxnix migrate` to record the recovery stage; a host
+configured to require a restore-tested backup or firmware USB boots is asked
+those checks there.
 
 Default custody is per host, under `/recovery/luxnix-state/luxnix-custody-HOST.luks`.
 The prompt names the file you are opening. Its passphrase is separate from
@@ -68,8 +68,9 @@ When the required checks are complete, start or continue the guided workflow:
 luxnix-migration run --apply
 ```
 
-An empty description at the notes prompt pauses the guide. Type `VERIFIED`
-only for a check you completed. The separate `ENCRYPT IN PLACE` prompt is the
+Hosts without strict admission get no review questions. Where admission adds
+checks, an empty description at the notes prompt pauses the guide; type
+`VERIFIED` only for a check you completed. The separate `ENCRYPT IN PLACE` prompt is the
 approval to begin conversion. Stay in RAM after conversion starts until the
 installer confirms the new boot default. Then do the first cold boot at the
 physical console and verify unlock, login, sudo and application data before
@@ -135,9 +136,8 @@ Each step names where it runs.
    devenv shell luxnix migrate
    ```
 
-   The guide saves the plan and prepares the encrypted secrets backup on the
-   recovery drive. Review the displayed copy and data-backup results and confirm
-   what you saw. When the guide prints *Conversion runs in the RAM environment*,
+   The guide saves the plan, prepares the encrypted secrets backup on the
+   recovery drive and records the recovery stage without questions. When the guide prints *Conversion runs in the RAM environment*,
    the target disk is ready for the next step. Encryption starts only when you
    run `luxnix-migration run --apply` there and approve the displayed target.
 
@@ -297,9 +297,9 @@ so the cause can be found.
 ## 1. Prepare
 
 - Use a clean, committed checkout with the reviewed revision and locked inputs.
-- Know where the data backup is and how its restore was tested. A remote backup
-  works; the journal, evidence, credentials and checkout still need local storage
-  outside the target disks.
+- The guide takes no data backup. Make one yourself first if the host holds data
+  you cannot recreate. The journal, evidence, credentials and checkout still need
+  local storage outside the target disks.
 - Mount an independent **ext4 or Btrfs** filesystem at `/recovery`, at its root. The
   migration state needs file permissions, so FAT and exFAT cannot hold it. This is
   the recovery drive only; the host's own `supportedFilesystems` (for example `nfs`)

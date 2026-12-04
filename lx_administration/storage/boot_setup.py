@@ -1225,8 +1225,9 @@ def record_review(
     report: Path,
     *,
     artifacts: tuple[Path, ...] = (),
+    kind: str = "human-attestation",
 ) -> None:
-    """Record checks the operator has already confirmed in this terminal."""
+    """Record checks the operator confirmed in this terminal, or automated evidence."""
     evidence = state / f"{step.stage}-review-{uuid4().hex}.json"
     payload = OperatorEvidence(
         plan_id=step.plan_id,
@@ -1243,7 +1244,10 @@ def record_review(
         json.dumps({"event": "operator_review_created", "path": str(evidence)}),
         file=sys.stderr,
     )
-    migration.attest(state, step.stage, evidence, assessor)
+    migration.attest(state, step.stage, evidence, assessor, kind=kind)
+    if kind == "automated-check":
+        success(f"{step.stage} checks passed and were recorded.")
+        return
     success(
         f"{step.stage} review recorded. This is human evidence, "
         "not an automated recovery test."

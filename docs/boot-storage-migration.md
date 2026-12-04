@@ -85,19 +85,17 @@ step requires the previous one.
 | 1 | controller | Deploy every pending change and confirm the host is healthy | The host runs the current commit and `systemctl --failed` is empty. After step 3, normal rebuilds are refused (`root-not-luks`). |
 | 2 | controller | Choose the passphrase and keep it off the host; the guide runs the secret preflight | The preflight receipt is all verified (automated) |
 | 3 | controller | Inventory `boot-luks` plus disk facts, Autoconf, commit | `autoconf:check` passes and the checkout is clean |
-| 4 | target | `devenv shell luxnix migrate`: plan, backup, two decisions | Plan saved, backup checksum-verified or risk owner named, plaintext-data question answered |
+| 4 | target | `devenv shell luxnix migrate`: plan and secret preflight | Plan saved and the recovery stage recorded automatically |
 | 5 | target console | Boot the RAM environment and type its approval phrase | This proves console access and that the installer sees the drives |
 | 6 | RAM | `luxnix-migration run --apply`: convert, automated review, install | Every automated check passes; the boot default is the encrypted generation |
 | 7 | target console | Cold boot, unlock, log in, rerun `devenv shell luxnix migrate` | Automated acceptance passes (below) |
 | 8 | target | `devenv shell luxnix retire-containers --apply` | Only after acceptance |
 
-Human input is limited to: the disk serials (typed approval), the backup decision,
-the plaintext patient-data question, the passphrases and being at the console for
-steps 5 and 7. Strict per-host admission adds its own checks.
-
-The backup covers only data that cannot be recreated. Sources listed under
-`rebuildable` in `lx_administration/storage/migration-policy.yml` (the Nix store
-and logs) are snapshotted for consistency but neither copied nor verified.
+Human input is limited to: the disk serials (typed approval), the passphrases and
+being at the console for steps 5 and 7. The guide takes no data backup and asks no
+backup or patient-data question; make any backup you want before step 5. A host
+whose admission sets `backup: restore-tested` is asked to name a restore-tested
+backup, and `recovery_usb_boots: both` adds the two USB boot checks.
 
 **Acceptance criteria.** On the installed host, `devenv shell luxnix migrate`
 records acceptance only when all of these hold:

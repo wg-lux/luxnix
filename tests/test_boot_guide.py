@@ -294,25 +294,6 @@ def test_interactive_failure_does_not_claim_a_partially_changed_target_is_unchan
     assert "nothing was deleted" not in str(caught.value)
 
 
-def test_patient_data_search_reports_counts_never_file_names(monkeypatch):
-    class Result:
-        returncode = 0
-        stdout = b"/home/admin/Downloads\n/home/admin/Downloads\n/tmp\n"
-
-    calls = []
-
-    def privileged(*command):
-        calls.append(command)
-        return Result()
-
-    monkeypatch.setattr(guide.secret_preflight, "privileged", privileged)
-    total, folders = guide.scan_for_patient_data()
-    assert total == 3
-    assert folders[0].split() == ["2", "/home/admin/Downloads"]
-    assert "%h\n" in calls[0]  # the directory only, never %p
-    assert "-xdev" in calls[0]
-
-
 def test_explicit_guide_uses_this_machine(monkeypatch):
     called = {}
     monkeypatch.setattr(setup, "current_host", lambda config: "gc-09")
@@ -437,15 +418,6 @@ def test_usb_boots_are_physical_tests_asked_last(monkeypatch, checks):
     assert set(guide.PHYSICAL_INSTRUCTIONS) >= set(asked[1:])
 
 
-def test_a_failed_automatic_backup_falls_back_to_the_questions(monkeypatch, capsys):
-    def fail(*a):
-        raise migration.MigrationError("The recovery drive needs 40 GiB more")
-
-    monkeypatch.setattr(guide.host_backup, "run", fail)
-    assert guide.automatic_backup({"host": "gc-09"}, None, None) is None
-    assert "needs 40 GiB more" in capsys.readouterr().out
-
-
 def test_copy_verified_outcome_is_saved_with_its_own_label(monkeypatch, checks):
     monkeypatch.setattr(guide, "measured_detail", lambda *a: AUTOMATIC)
     answers(monkeypatch, "ACCEPT BACKUP")
@@ -457,38 +429,39 @@ def test_copy_verified_outcome_is_saved_with_its_own_label(monkeypatch, checks):
     )
 
 
-@pytest.mark.parametrize("answered", [False, True])
-def test_backup_runs_before_the_questions_only_while_they_are_open(
-    monkeypatch, tmp_path, answered
-):
-    events = []
-    monkeypatch.setattr(guide.setup, "preflight_passed", lambda state: True)
+def test_recovery_records_itself_after_the_preflight(monkeypatch, tmp_path):
+    """Without strict admission nothing is asked: no backup, no questions."""
+    recorded = []
+    monkeypatch.setattr(guide, "credential_preflight", lambda *a: tmp_path / "custody")
+    monkeypatch.setattr(guide.setup, "next_step", lambda state: step([]))
+    monkeypatch.setattr(guide, "ask_checks", lambda *a: pytest.fail("asked a question"))
+    monkeypatch.setattr(
+        guide.migration, "atomic_json",
+        lambda path, value: path.write_text(json.dumps(value)),
+    )  # fmt: skip
+    monkeypatch.setattr(
+        guide.setup, "record_review",
+        lambda state, s, assessor, notes, **k: recorded.append((assessor, k["kind"])),
+    )  # fmt: skip
+    guide.recovery_stage({"host": "gc-09"}, tmp_path, tmp_path / "custody")
+    assert recorded == [(migration.AUTOMATED_ASSESSOR, "automated-check")]
+    assert not hasattr(guide, "automatic_backup")
+
+
+def test_strict_admission_still_asks_its_checks(monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr(guide, "credential_preflight", lambda *a: tmp_path / "custody")
     monkeypatch.setattr(
         guide.setup, "next_step", lambda state: step([guide.BACKUP_CHECK])
     )
     monkeypatch.setattr(
-        guide,
-        "load_answers",
-        lambda state, plan: {guide.BACKUP_CHECK: {}} if answered else {},
-    )
-    monkeypatch.setattr(
-        guide,
-        "automatic_backup",
-        lambda spec, state, custody: events.append(("backup", custody)) or AUTOMATIC,
-    )
-    monkeypatch.setattr(
-        guide,
-        "ask_checks",
-        lambda spec, state, s, automatic: events.append(("ask", automatic)) or {},
+        guide, "ask_checks", lambda spec, state, s: asked.append(s.required_checks) or {}
     )
     monkeypatch.setattr(guide, "write_notes", lambda state, a: tmp_path / "notes")
     monkeypatch.setattr(guide.setup, "record_review", lambda *a, **k: None)
     monkeypatch.setenv("USER", "operator")
-    guide.recovery_stage({"host": "gc-09"}, tmp_path, tmp_path / "custody")
-    if answered:
-        assert events == [("ask", None)]
-    else:
-        assert events == [("backup", tmp_path / "custody"), ("ask", AUTOMATIC)]
+    guide.recovery_stage({"host": "gc-06"}, tmp_path, tmp_path / "custody")
+    assert asked == [[guide.BACKUP_CHECK]]
 
 
 def test_preflight_only_does_not_record_a_review_or_advance(monkeypatch, tmp_path):

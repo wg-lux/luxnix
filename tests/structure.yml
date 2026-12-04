@@ -255,15 +255,12 @@ entrypoints:
   - name: operator-storage-migration
     file: test_operator_storage_migration.py
     purpose: Exercise startup copy integrity, existing destination conflicts, receipts and exclusive container creation.
-  - name: storage-boot-ordering
-    file: test_storage_boot_ordering.py
-    purpose: Evaluate gc-09's legacy storage graph against boot ordering cycles and mandatory nested-bind identity gates.
   - name: operator-storage-helper-build
     file: test_operator_storage_helper.py
     purpose: Build the recovery helper with ShellCheck enabled and verify empty-service refusal before unlock or startup.
   - name: operator-unlocked-storage
     file: test_operator_unlocked_storage.py
-    purpose: Evaluate reusable storage validation, mount dependencies, advisory service checks, disabled isolation and generated site layouts.
+    purpose: Evaluate fleet storage inventory defaults, all-host assertions and client hash provisioning.
   - name: runtime-private-credentials
     file: test_runtime_private_credentials.py
     purpose: Verify private runtime credential copies preserve source values and reject invalid inputs without replacing existing copies.

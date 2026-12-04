@@ -298,7 +298,7 @@ def test_next_requires_actual_recovery_evidence(environment):
     root, _, _, calls, _ = environment
     step = setup.advance(root)
     assert step.action == setup.Action.ASSESS
-    assert "in_place_backup_acknowledged" in step.required_checks
+    assert step.required_checks == []
     with pytest.raises(migration.MigrationError, match="Record actual recovery"):
         setup.advance(root, apply=True)
     assert calls == []
@@ -906,11 +906,11 @@ def test_human_output_explains_recovery_and_exact_next_command(state, capsys):
         plan_id=plan["plan_id"],
         stage="recovery",
         reason="Operator review required",
-        required_checks=["plaintext_remnants_reviewed"],
+        required_checks=["minimal_usb_booted"],
     )
     setup.show_step(step, root, Path("/reviewed/autoconf/config.yml"))
     output = capsys.readouterr().out
-    assert "plaintext root" in output
+    assert "NixOS Minimal USB" in output
     assert "devenv shell luxnix storage review" in output
     assert str(root / "recovery-notes.txt") in output
     assert "Rerunning plan will not complete" in output
@@ -930,7 +930,7 @@ def test_review_requires_explicit_checks_and_delegates_attestation(
         plan_id=plan["plan_id"],
         stage="recovery",
         reason="Operator review required",
-        required_checks=["plaintext_remnants_reviewed"],
+        required_checks=["minimal_usb_booted"],
     )
     monkeypatch.setattr(setup, "next_step", lambda p: step)
     monkeypatch.setattr(setup.sys.stdin, "isatty", lambda: True)
@@ -939,14 +939,14 @@ def test_review_requires_explicit_checks_and_delegates_attestation(
     monkeypatch.setattr(
         migration,
         "attest",
-        lambda s, stage, evidence, assessor: recorded.append(
+        lambda s, stage, evidence, assessor, **k: recorded.append(
             (stage, json.loads(evidence.read_text()), assessor)
         ),
     )
     if answer == "VERIFIED":
         setup.review(root, "operator", report)
         assert recorded[0][0] == "recovery"
-        assert recorded[0][1]["checks"] == {"plaintext_remnants_reviewed": True}
+        assert recorded[0][1]["checks"] == {"minimal_usb_booted": True}
         assert recorded[0][1]["artifacts"] == [str(report)]
         assert recorded[0][2] == "operator"
     else:
@@ -973,7 +973,7 @@ def test_review_rejects_empty_or_changed_notes(state, monkeypatch, changed):
         plan_id=plan["plan_id"],
         stage="recovery",
         reason="Review required",
-        required_checks=["plaintext_remnants_reviewed"],
+        required_checks=["minimal_usb_booted"],
     )
     monkeypatch.setattr(setup, "next_step", lambda p: step)
     monkeypatch.setattr(setup.sys.stdin, "isatty", lambda: True)

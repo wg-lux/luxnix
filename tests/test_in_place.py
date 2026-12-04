@@ -143,9 +143,9 @@ def test_in_place_requires_its_own_retention():
 def test_in_place_skips_restore_stages_and_requires_backup_notice():
     plan = {"spec": spec()}
     assert migration.stage_order(plan) == ("recovery", "prepared")
-    # Only decisions the tooling cannot measure are asked; the rest is automated.
+    # Nothing is asked by default; strict per-host admission adds checks.
     checks = migration.required_checks("recovery", plan)
-    assert checks == {"in_place_backup_acknowledged", "plaintext_remnants_reviewed"}
+    assert checks == set()
     assert migration.required_checks("prepared", plan) == set()
     assert migration.required_checks("acceptance", plan) == set()
 

@@ -11,14 +11,12 @@ import os
 import subprocess
 import sys
 import time
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 from lx_administration.storage import boot_migration as migration
 from lx_administration.storage import boot_setup as setup
 from lx_administration.storage import (
-    host_backup,
     recovery_custody,
     recovery_media,
     secret_preflight,
@@ -28,20 +26,15 @@ from lx_administration.utils.file_operations import atomic_write_file
 
 ANSWERS = migration.RECOVERY_CHECKS
 GUIDED_NOTES = "recovery-notes-guided.txt"
+AUTOMATED_NOTES = "recovery-automated.json"
 ANSWER_LIFETIME = 24 * 3600
 BACKUP_CHECK = "in_place_backup_acknowledged"
 # Decisions first; the optional USB boots (strict admission only) need reboots.
 CHECK_ORDER = (
     BACKUP_CHECK,
-    "plaintext_remnants_reviewed",
     "luxnix_recovery_usb_booted",
     "minimal_usb_booted",
 )
-PATIENT_DATA_PATTERNS = (
-    "*.mp4", "*.avi", "*.mov", "*.mkv", "*.dcm", "*.dicom", "*.nii", "*.nii.gz",
-    "*.sql", "*.sql.gz", "*.dump", "*.pdf",
-)  # fmt: skip
-SCAN_ROOTS = ("/", "/home", "/persist", "/var/log", "/tmp", "/var/tmp")
 
 
 def interactive(*command: str) -> None:
@@ -211,25 +204,6 @@ def fill_custody(state: Path, custody: Path, volume: CustodyVolume | None) -> No
         volume.open()
 
 
-def scan_for_patient_data() -> tuple[int, list[str]]:
-    """Count likely patient files outside the containers; never list their names."""
-    names: list[str] = []
-    for pattern in PATIENT_DATA_PATTERNS:
-        names += ["-o", "-iname", pattern]
-    # find does not dedupe start points, so keep one root per filesystem.
-    present = (r for r in reversed(SCAN_ROOTS) if Path(r).exists())
-    roots = list({os.stat(r).st_dev: r for r in present}.values())
-    result = secret_preflight.privileged(
-        "find", *roots, "-xdev", "-type", "f", "(", *names[1:], ")", "-printf", "%h\n"
-    )
-    folders = Counter(
-        "/".join(line.split("/")[:4]) or "/"
-        for line in result.stdout.decode(errors="replace").splitlines()
-    )
-    lines = [f"{count:7} {folder}" for folder, count in folders.most_common(20)]
-    return sum(folders.values()), lines
-
-
 def measure_size(path: Path) -> str:
     try:
         output = secret_preflight.privileged("du", "-sh", str(path)).stdout
@@ -243,18 +217,6 @@ def root_used() -> str:
         ["df", "-h", "--output=used", "/"], capture_output=True, text=True, check=False
     )
     return result.stdout.split()[-1] if result.stdout.split() else "not measured"
-
-
-def automatic_backup(spec: dict, state: Path, custody: Path) -> dict | None:
-    """Update the encrypted backup on the recovery drive before asking about it."""
-    try:
-        backup = host_backup.run(spec, state, custody)
-    except (ValueError, OSError, subprocess.SubprocessError) as error:
-        print(f"\nThe automatic backup did not complete: {error}")
-        print("You can name another backup, or rerun later to retry it.")
-        return None
-    setup.success("The encrypted backup on the recovery drive is up to date.")
-    return backup
 
 
 def ask_backup(spec: dict, automatic: dict | None = None) -> dict:
@@ -358,16 +320,6 @@ def measured_detail(
     """Print and return what the machine can establish for one check."""
     if check == BACKUP_CHECK:
         return ask_backup(spec, backup)
-    if check == "plaintext_remnants_reviewed":
-        print("Searching the unencrypted root for likely patient files...")
-        total, folders = scan_for_patient_data()
-        print(f"Found {total} video, DICOM, database dump or PDF files, by folder:")
-        print("\n".join(folders) or "  none")
-        print(
-            "This search goes by file type and cannot prove absence: it misses other "
-            "formats, deleted files and paths hidden under mounts."
-        )
-        return f"File-type search of unencrypted root found {total} candidate files."
     return ""
 
 
@@ -498,16 +450,26 @@ def credential_preflight(spec: dict, state: Path, custody: Path | None) -> Path:
 
 
 def recovery_stage(spec: dict, state: Path, custody: Path | None) -> None:
-    print("\n1. Prepare and check the encrypted secrets backup.")
-    directory = credential_preflight(spec, state, custody)
-    print("\n2. Review the backup results before approving migration preparation.")
+    print("\nPreparing and checking the encrypted secrets backup.")
+    credential_preflight(spec, state, custody)
     step = setup.next_step(state)
-    automatic = None
-    if BACKUP_CHECK in step.required_checks and BACKUP_CHECK not in load_answers(
-        state, step.plan_id
-    ):
-        automatic = automatic_backup(spec, state, directory)
-    answers = ask_checks(spec, state, step, automatic)
+    if not step.required_checks:
+        notes = state / AUTOMATED_NOTES
+        migration.atomic_json(
+            notes,
+            {
+                "plan_id": step.plan_id,
+                "checks": ["secret-preflight"],
+                "recorded_at": time.time(),
+            },
+        )
+        setup.record_review(
+            state, step, migration.AUTOMATED_ASSESSOR, notes, kind="automated-check"
+        )
+        return
+    # Only strict per-host admission asks anything here (restore-tested backup,
+    # recovery USB boots).
+    answers = ask_checks(spec, state, step)
     assessor = os.environ.get("USER") or input("Name of the operator: ").strip()
     setup.record_review(
         state,
@@ -516,7 +478,6 @@ def recovery_stage(spec: dict, state: Path, custody: Path | None) -> None:
         write_notes(state, answers),
         artifacts=(state / ANSWERS,),
     )
-
 
 def run(
     host: str, config: Path, *, device: str | None = None, custody: Path | None = None,

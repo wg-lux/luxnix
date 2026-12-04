@@ -342,14 +342,13 @@ def test_human_assessment_requires_exact_checks_and_artifacts(state, tmp_path):
         migration.attest(root, "recovery", report, "Test reviewer")
 
 
-def test_preservation_keeps_plaintext_review_requirement(state, tmp_path):
-    root, plan, _ = state
-    checks = dict.fromkeys(migration.required_checks("recovery", plan), True)
-    assert checks.pop("plaintext_remnants_reviewed") is True
-    report, _ = evidence(tmp_path, plan, "recovery", checks=checks)
-    with pytest.raises(migration.MigrationError, match="Every required"):
-        migration.attest(root, "recovery", report, "Test reviewer")
-    assert migration.load_progress(root, plan)["attestations"] == {}
+def test_only_strict_admission_adds_recovery_checks(state):
+    _, plan, _ = state
+    assert migration.required_checks("recovery", plan) == set()
+    strict = {**plan, "spec": {**plan["spec"], "admission": {"backup": "restore-tested"}}}
+    assert migration.required_checks("recovery", strict) == {
+        "in_place_backup_acknowledged"
+    }
 
 
 def test_identical_assessment_does_not_refresh_clock(state, tmp_path, monkeypatch):

@@ -100,13 +100,12 @@ explains each item.
 1. **Keep credentials safe.** Keep the original credentials, historical keys and
    independent recovery access. Conversion encrypts from now on; older plaintext
    SSD data needs a separate data-remanence review.
-2. **Plan and back up.** Connect the recovery drive and run
+2. **Plan.** Connect the recovery drive and run
    `devenv shell luxnix migrate` from the reviewed clean checkout as your normal
-   user. Confirm the host and serials. The guide prepares custody, then updates an
-   encrypted backup of the data that cannot be recreated (not the Nix store or
-   logs): a consistent snapshot (application services pause briefly), only the
-   changes since the last backup, each file verified by checksum. It then asks two
-   decisions: the backup and whether patient data was ever on the plaintext root. Type `VERIFIED` for completed checks; Enter pauses and keeps progress.
+   user. Confirm the host and serials. The guide prepares custody and verifies the
+   secret preflight, then records the recovery stage itself; it takes no data
+   backup, so make any backup you want before converting. Only a host with strict
+   admission is asked further checks (type `VERIFIED`; Enter pauses).
    Saving the plan copies its exact source to
    `/recovery/luxnix-state/sources/<revision>`.
 3. **Convert.** On the target run
