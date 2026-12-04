@@ -125,9 +125,7 @@ lib.foldl' lib.recursiveUpdate
 
             mode = "wheel";
             monitoring.enable = true;
-            wheelDependencyOverrides = [
-              "${../../../release-artifacts/endoreg-db/1.8.2+luxnix.1}/endoreg_db-1.8.2+luxnix.1-cp312-cp312-linux_x86_64.whl"
-            ];
+            requireVideoTimelineBackfill = false;
           };
         };
       };

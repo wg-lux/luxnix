@@ -25,7 +25,7 @@ def test_client_authentication_waits_for_vpn_readiness():
       in {{
         inherit vpn;
         inherit (auth) after wants;
-        vpnRequires = c.systemd.services.openvpn-aglnet.requires;
+        vpnRequires = c.systemd.services."openvpn-${{c.roles.aglnet.client.networkName}}".requires or [];
       }};
       configured = f.nixosConfigurations.gc-10;
       withoutVpn = configured.extendModules {{ modules = [ {{
@@ -141,7 +141,7 @@ def eval_host(host, attribute, wrap=""):
     return json.loads(result.stdout)
 
 
-@pytest.mark.parametrize("host, offline", [("gc-09", True), ("gc-02", False)])
+@pytest.mark.parametrize("host, offline", [("gc-02", True), ("gc-10", True)])
 def test_vault_outage_is_retried_and_named_not_a_dead_end(host, offline):
     unit = "systemd.services.vault-auth-setup"
     config = eval_host(host, f"{unit}.serviceConfig")
@@ -163,6 +163,15 @@ def test_vault_outage_is_retried_and_named_not_a_dead_end(host, offline):
     assert ("vault-auth-setup.service" in secrets["wants"]) == offline
     assert ("vault-auth-setup.service" in secrets["requires"]) != offline
     assert ("BLOCKER: Vault authentication is unavailable" in script) == offline
+
+
+def test_gc10_vault_cache_helper_is_in_the_generator_closure():
+    references = eval_host(
+        "gc-10",
+        "roles.managed-secrets.customSecrets.lx_annotate_center_identity_source.generator",
+        wrap="builtins.getContext",
+    )
+    assert any(path.endswith("-fetch_hub_secret.py") for path in references)
 
 
 def test_certificate_service_can_resolve_authentication_tools():
@@ -241,7 +250,8 @@ print('test-only-fresh-token')
             "-euo",
             "pipefail",
             "-c",
-            'source "$1"; refresh_client_auth; '
+            'source "$1"; if ! refresh_client_auth; then '
+            'printenv VAULT_AUTH_STATE; exit 1; fi; '
             'test "$VAULT_TOKEN" = test-only-fresh-token',
             "_",
             str(HELPER),
@@ -254,6 +264,7 @@ print('test-only-fresh-token')
     assert not list(tmp_path.glob("tmp.*"))
     if fail:
         assert f"state: {state}" in result.stderr
+        assert result.stdout.splitlines() == [state]
     assert "test-only-sensitive" not in result.stderr
     assert "test-only-fresh-token" not in result.stdout
     assert "test-only-secret" not in result.stderr

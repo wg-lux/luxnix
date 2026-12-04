@@ -178,6 +178,141 @@ def test_missing_or_invalid_backup_evidence_remains_unknown(state, tmp_path, fai
     assert migration.data_recovery(root, plan, progress)["status"] == "unknown"
 
 
+STRICT_ADMISSION = {
+    "backup": "restore-tested",
+    "recovery_usb_boots": "both",
+    "staged_boot": "required",
+    "first_cold_boot": "console",
+}
+
+
+def strict(state):
+    """Rebind the fixture plan to a host requiring strict admission."""
+    root, plan, progress = state
+    plan["spec"]["admission"] = dict(STRICT_ADMISSION)
+    plan["plan_id"] = migration.digest(
+        {k: v for k, v in plan.items() if k != "plan_id"}
+    )
+    progress["plan_id"] = plan["plan_id"]
+    migration.atomic_json(root / "plan.json", plan)
+    migration.atomic_json(root / "progress.json", progress)
+    return root, plan, progress
+
+
+def reviewed_backup(state, tmp_path, status):
+    root, plan, progress = state
+    seed_assessment(state, "recovery", tmp_path)
+    backup = {
+        "risk-accepted": {
+            "status": "risk-accepted", "accepted_by": "Test operator",
+            "location": None, "restore_test": None, "verification": "not-performed",
+        },
+        "copy-verified": {
+            "status": "copy-verified", "accepted_by": None,
+            "location": "/recovery/backup", "restore_test": None,
+            "verification": "checksum-compared",
+        },
+        "restore-tested": {
+            "status": "restore-tested", "accepted_by": None,
+            "location": "/independent-backup",
+            "restore_test": "Restored data and keys to an isolated target",
+            "verification": "operator-reported",
+        },
+    }[status]  # fmt: skip
+    path = root / migration.RECOVERY_CHECKS
+    path.write_text(
+        json.dumps(
+            {
+                "plan_id": plan["plan_id"],
+                "checks": {"in_place_backup_acknowledged": {"backup": backup}},
+            }
+        )
+    )
+    progress["attestations"]["recovery"]["artifacts"].append(
+        {"path": str(path), "sha256": migration.file_digest(path)}
+    )
+    migration.atomic_json(root / "progress.json", progress)
+
+
+def test_fleet_default_admission_adds_no_checks(state):
+    _, plan, _ = state
+    assert migration.admission(plan["spec"]) == migration.ADMISSION_DEFAULTS
+    for stage, checks in migration.STAGES.items():
+        assert migration.required_checks(stage, plan) == set(checks)
+
+
+def test_strict_admission_requires_both_usb_boots_and_an_attended_cold_boot(state):
+    _, plan, _ = strict(state)
+    migration.validate_spec(plan["spec"])
+    assert migration.required_checks("recovery", plan) == set(
+        migration.STAGES["recovery"]
+    ) | {"luxnix_recovery_usb_booted", "minimal_usb_booted"}
+    assert migration.required_checks("acceptance", plan) == set(
+        migration.STAGES["acceptance"]
+    ) | {"first_cold_boot_attended"}
+    assert migration.required_checks("prepared", plan) == set(
+        migration.STAGES["prepared"]
+    )
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {"backup": "restore-tested"},
+        STRICT_ADMISSION | {"backup": "waived"},
+        STRICT_ADMISSION | {"extra": "x"},
+    ],
+)
+def test_incomplete_or_unknown_admission_is_rejected(state, policy):
+    _, plan, _ = state
+    with pytest.raises(migration.MigrationError, match="[Aa]dmission"):
+        migration.validate_spec(plan["spec"] | {"admission": policy})
+
+
+@pytest.mark.parametrize("status", ["risk-accepted", "copy-verified", None])
+def test_strict_host_refuses_conversion_without_a_restore_tested_backup(
+    state, tmp_path, status
+):
+    root, plan, progress = strict(state)
+    if status:
+        reviewed_backup((root, plan, progress), tmp_path, status)
+    with pytest.raises(migration.MigrationError, match="restore-tested"):
+        migration.require_restore_tested_backup(root, plan, progress)
+
+
+def test_strict_host_admits_a_reviewed_restore_tested_backup(state, tmp_path):
+    root, plan, progress = strict(state)
+    reviewed_backup((root, plan, progress), tmp_path, "restore-tested")
+    migration.require_restore_tested_backup(root, plan, progress)
+
+
+def test_fleet_default_still_admits_a_recorded_waiver(state, tmp_path):
+    root, plan, progress = state
+    reviewed_backup(state, tmp_path, "risk-accepted")
+    migration.require_restore_tested_backup(root, plan, progress)
+
+
+@pytest.mark.parametrize(("phase", "gated"), [(None, True), ("running", False)])
+def test_backup_gate_applies_only_before_the_first_disk_write(
+    state, monkeypatch, phase, gated
+):
+    root, plan, progress = state
+    if phase:
+        migration.atomic_json(root / "provision.json", {"phase": phase})
+    gates = []
+    monkeypatch.setattr(migration, "check_attestation", lambda *a, **k: None)
+    monkeypatch.setattr(
+        migration, "require_restore_tested_backup", lambda *a: gates.append(a)
+    )
+    for name in ("require_in_place", "validate_selection", "verify_installer"):
+        monkeypatch.setattr(migration, name, lambda *a: None)
+    monkeypatch.setattr(migration, "probe_disks", lambda *a: {1})
+    migration.check_gates(plan, progress, "provision", root)
+    migration.check_gates(plan, progress, "install", root)
+    # Gated once, at provision, and never once the disk is changing.
+    assert len(gates) == (1 if gated else 0)
+
+
 def test_reject_missing_and_changed_prior_evidence(state, tmp_path, monkeypatch):
     root, plan, progress = state
     report, _ = evidence(tmp_path, plan, "prepared")

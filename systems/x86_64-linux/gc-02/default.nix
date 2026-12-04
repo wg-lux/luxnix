@@ -106,6 +106,7 @@
           llmInferenceWorker.mode = lib.mkIf config.services.luxnix.lxAnnotateLocal.runtime.llm.enable "always";
           mode = "wheel";
           monitoring.enable = true;
+          requireVideoTimelineBackfill = false;
         };
       };
 
@@ -569,7 +570,7 @@
     vault = {
       client = {
         address = "https://vault.endo-reg.net:8200";
-        allowOffline = false;
+        allowOffline = true;
 
         auth = {
           deferUntilProvisioned = false;

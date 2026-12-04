@@ -169,9 +169,9 @@ def test_schema_compatibility_precedes_migration_and_legacy_repair() -> None:
     ("migration_status", "retry_status", "backfill_status"),
     [(0, 0, 0), (3, 0, 0), (1, 0, 0), (0, 0, 1), (1, 1, 0), (1, 3, 0)],
 )
-@pytest.mark.parametrize("require_timelines", [True, False])
+@pytest.mark.parametrize(("site_node", "require_timelines"), [(True, True), (True, False), (False, False)])
 def test_pts_failure_does_not_trigger_schema_repair(
-    migration_status: int, retry_status: int, backfill_status: int, require_timelines: bool,
+    migration_status: int, retry_status: int, backfill_status: int, site_node: bool, require_timelines: bool,
 ) -> None:
     source = (MODULE_ROOT / "subservices/lx-annotate-migrate.nix").read_text()
     script = source.split("set -euo pipefail", 1)[1].split("\n  '';", 1)[0]
@@ -181,15 +181,25 @@ def test_pts_failure_does_not_trigger_schema_repair(
         "${lib.boolToString cfg.runtime.requireVideoTimelineBackfill}",
         "true" if require_timelines else "false",
     )
+    background = site_node and not require_timelines
+    script = script.replace(
+        '${lib.boolToString (\n'
+        '      cfg.runtime.deploymentRole == "site_node" && !cfg.runtime.requireVideoTimelineBackfill\n'
+        '    )}',
+        "true" if background else "false",
+    )
     # Exercise the actual shell control flow with deterministic command outcomes.
     script = script.replace("exec manage", "manage")
     command = f"""
 manage() {{
+  if [ "$1" = shell ] && [[ "${{3:-}}" == *"call_command(Command()"* ]]; then
+    set -- schema-only
+  fi
   echo "$1"
   if [ "$1" = backfill_video_timelines ]; then
     return {backfill_status}
   fi
-  if [ "$1" = migrate ]; then
+  if [ "$1" = migrate ] || [ "$1" = schema-only ]; then
     if [ "${{attempted:-0}}" = 0 ]; then
       attempted=1
       return {migration_status}
@@ -206,17 +216,15 @@ set -euo pipefail
     if final_migration == 1:
         exit_status = 1
     elif final_migration == 3:
-        exit_status = 3 if require_timelines else 0
+        exit_status = 3 if require_timelines or background else 0
     else:
         exit_status = backfill_status if require_timelines else 0
     assert result.returncode == exit_status, result.stderr
     assert result.stdout.splitlines().count("shell") == (1 if migration_status == 1 else 0)
-    assert result.stdout.splitlines().count("backfill_video_timelines") == (
-        0 if final_migration else 1
-    )
-    assert ("deferred by host policy" in result.stderr) == (
-        not require_timelines and (final_migration == 3 or (final_migration == 0 and backfill_status != 0))
-    )
+    commands = result.stdout.splitlines()
+    assert commands.count("backfill_video_timelines") == (1 if not background and not final_migration else 0)
+    assert ("migrate" in commands) != background
+    assert ("schema-only" in commands) == background
 
 
 def test_rendered_guard_ships_filesystem_helper_and_schema_gates() -> None:

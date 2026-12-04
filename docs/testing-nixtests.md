@@ -86,6 +86,30 @@ These use NixOS VMs to verify:
 - a secret/bootstrap failure does not make the machine unreachable over SSH
 - an application service failure does not remove administrative reachability
 
+### Build-Time nginx Validation
+
+Every host with `services.nginx.enable` runs the real `nginx -t` against its
+rendered configuration as part of `system.build.toplevel`, through
+`system.checks` (module `modules/nixos/services/nginx-config-check/`, option
+`services.luxnix.nginxConfigCheck.enable`, default on). A configuration nginx
+would reject therefore fails the build, before activation stops the running
+nginx. nixpkgs' own `services.nginx.validateConfigFile` only runs gixy, whose
+parser accepted the unbalanced quote that broke gc-02 activation on
+2026-12-04.
+
+In the sandbox, TLS file arguments point at throwaway material, writable
+runtime paths move to a scratch root, and `bind`/`listen` are no-ops. Only
+argument values are substituted, so syntax errors are never masked and
+reported line numbers match the original file. A missing non-store `include`
+or an unsupported file directive fails loudly rather than being skipped.
+
+The regression test builds a valid configuration and expects the gc-02 failure
+to be rejected:
+
+```bash
+nix build .#checks.x86_64-linux.nginx-config-check --no-link -L
+```
+
 ## Why This Matters
 
 These tests are intended to prevent two classes of outage:

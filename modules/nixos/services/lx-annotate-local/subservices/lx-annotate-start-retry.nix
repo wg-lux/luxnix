@@ -13,7 +13,8 @@ let
     "lx-annotate.service"
     "lx-annotate-celery-beat.service"
   ]
-  ++ alwaysWorkerServiceUnits;
+  ++ alwaysWorkerServiceUnits
+  ++ lib.optional cfg.hub.transferApi.enable "nginx.service";
   startRetryScript = pkgs.writeShellScript "lx-annotate-start-retry" ''
     set -euo pipefail
 
@@ -49,7 +50,7 @@ in
   # Stop this timer before deliberately stopping the web service or a worker for
   # maintenance; otherwise the unit is started again on the next interval.
   systemd.timers.lx-annotate-start-retry = {
-    description = "Periodically retry starting inactive LX-Annotate web and worker units";
+    description = "Periodically retry starting inactive LX-Annotate web, worker and hub ingress units";
     wantedBy = [ "timers.target" ];
     timerConfig = {
       OnBootSec = "3m";

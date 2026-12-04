@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
+import yaml
 
 from lx_administration.storage import boot_migration as migration
 from lx_administration.storage import boot_setup as setup
@@ -767,9 +768,127 @@ def test_plan_cli_uses_autoconf_without_spec_or_state(monkeypatch, capsys):
 
 
 def test_guidance_covers_all_existing_assessment_contracts():
-    required = {c for checks in migration.STAGES.values() for c in checks}
-    assert set(setup.guidance()) == required
+    assert set(setup.guidance()) == migration.ALL_CHECKS
     assert all(setup.guidance().values())
+
+
+HOST_SETTINGS = {
+    "hardware_uuid": "12345678-1234-1234-1234-123456789abc",
+    "root_encryption": "luks2",
+    "installation": "in-place",
+    "source_retention": "in-place",
+    "disks": [
+        {"path": "/dev/disk/by-id/test-disk", "serial": "s", "size_bytes": 1000}
+    ],
+}
+
+
+def test_unset_admission_keeps_existing_plan_specs_unchanged():
+    from lx_administration.autoconf.config import BootStorageHost
+
+    host = BootStorageHost.model_validate(HOST_SETTINGS)
+    assert "admission" not in host.model_dump(mode="json", exclude_none=True)
+    strict = BootStorageHost.model_validate(
+        HOST_SETTINGS | {"admission": {"backup": "restore-tested"}}
+    ).model_dump(mode="json", exclude_none=True)
+    # Unset fields carry their fleet defaults, so the spec is always complete.
+    assert strict["admission"] == migration.ADMISSION_DEFAULTS | {
+        "backup": "restore-tested"
+    }
+    migration.validate_spec(strict | {"schema_version": 1, "host": "gc-06",
+                                      "checkout": "/release"})  # fmt: skip
+    with pytest.raises(ValidationError):
+        BootStorageHost.model_validate(
+            HOST_SETTINGS | {"admission": {"backup": "waived"}}
+        )
+
+
+GC_06_ADMISSION = {
+    "backup": "restore-tested",
+    "recovery_usb_boots": "both",
+    "staged_boot": "required",
+    "first_cold_boot": "console",
+}
+
+
+def test_gc_06_can_only_be_enrolled_with_strict_admission():
+    """gc-06 has no reviewed automatic backup coverage; see boot-storage-migration."""
+    config = Path(__file__).resolve().parents[1] / "autoconf/config.yml"
+    raw = yaml.safe_load(config.read_text())
+    hosts = (raw.get("boot_storage") or {}).get("hosts") or {}
+    if "gc-06" in hosts:
+        assert hosts["gc-06"].get("admission") == GC_06_ADMISSION
+
+
+@pytest.mark.parametrize(
+    "selected",
+    [None, "nixos-generation-25.conf", "luxnix-migration-gc-10-67372ff722c24ad6.conf",
+     "luxnix-migration-gc-09-unverified.conf"],
+)  # fmt: skip
+def test_strict_host_refuses_conversion_outside_its_staged_entry(
+    monkeypatch, selected
+):
+    from lx_administration.storage import migration_boot
+
+    monkeypatch.setattr(migration_boot, "loader_variable", lambda name: selected)
+    plan = {"spec": {"host": "gc-09", "admission": {"staged_boot": "required"}}}
+    with pytest.raises(migration.MigrationError, match="staged migration boot"):
+        setup.require_staged_boot(plan)
+    # The fleet default stays advisory and never reads firmware variables.
+    monkeypatch.setattr(
+        migration_boot, "loader_variable", lambda name: pytest.fail("read")
+    )
+    setup.require_staged_boot({"spec": {"host": "gc-09"}})
+
+
+def test_strict_host_converts_from_its_staged_entry(monkeypatch):
+    from lx_administration.storage import migration_boot
+
+    monkeypatch.setattr(
+        migration_boot, "loader_variable", lambda name: HOLD["entry"]
+    )
+    setup.require_staged_boot(
+        {"spec": {"host": "gc-09", "admission": {"staged_boot": "required"}}}
+    )
+
+
+def test_strict_host_stops_before_approval_and_any_disk_change(
+    boot_hold, monkeypatch
+):
+    from lx_administration.storage import migration_boot
+
+    root, _, _, calls, _ = boot_hold
+    monkeypatch.setattr(
+        migration, "admission",
+        lambda spec: migration.ADMISSION_DEFAULTS | {"staged_boot": "required"},
+    )  # fmt: skip
+    monkeypatch.setattr(
+        migration_boot, "loader_variable", lambda name: "nixos-generation-25.conf"
+    )
+    with pytest.raises(migration.MigrationError, match="staged migration boot"):
+        setup.provision(root, apply=True)
+    assert calls == []
+
+
+def test_strict_host_refuses_when_the_boot_default_cannot_be_held(
+    boot_hold, monkeypatch
+):
+    from lx_administration.storage import migration_boot
+
+    root, _, _, calls, _ = boot_hold
+    monkeypatch.setattr(
+        migration, "admission",
+        lambda spec: migration.ADMISSION_DEFAULTS | {"staged_boot": "required"},
+    )  # fmt: skip
+    monkeypatch.setattr(setup, "require_staged_boot", lambda plan: None)
+    monkeypatch.setattr(
+        migration_boot,
+        "hold_for_migration",
+        lambda host: calls.append(("hold", host)) or {"held": False},
+    )
+    with pytest.raises(migration.MigrationError, match="could not be held"):
+        setup.provision(root, apply=True)
+    assert "encrypt" not in calls
 
 
 def test_status_remains_machine_readable(state, monkeypatch, capsys):

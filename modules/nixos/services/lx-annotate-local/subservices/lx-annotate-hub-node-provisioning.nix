@@ -12,7 +12,6 @@ with ctx;
         ];
         requires = [ "lx-annotate-master-key-check.service" ];
         before = [
-          "lx-annotate.service"
           "lx-annotate-celery-hub-transfer-worker.service"
         ];
         stopIfChanged = false;

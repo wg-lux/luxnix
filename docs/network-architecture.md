@@ -54,15 +54,12 @@ The separate application-managed Redis instance is not the shared Redis service.
 
 ## Network service lifecycle
 
-With `hardware.networking.enable`, every `nixos-rebuild switch` or `test`
-requests a NetworkManager restart, including an unchanged generation.
-The enabled AGLNet client similarly restarts `openvpn-<networkName>` when
+NetworkManager uses the upstream NixOS restart trigger for its configuration.
+The AGLNet client shares that trigger when NetworkManager is enabled and
 `autoStart` and `restartOnSwitch` are true (both default to true).
-NixOS processes these activation requests through its normal service transaction;
-dry activation reports them without restarting services.
-This uses the activation restart queue supported by the pinned NixOS 26.05;
-upstream deprecates that interface for 26.11, so review this policy before
-upgrading the NixOS input.
+NixOS also handles changes to each service's own unit. An unchanged generation
+no longer requests either restart. Dry activation reports planned service
+changes without restarting services.
 
 On reboot, the upstream units start automatically through `multi-user.target`.
 OpenVPN starts after NetworkManager when enabled; this ordering does not mean
@@ -89,8 +86,9 @@ Remote hosts must come back without help after a Wi-Fi or cable outage:
   comes `up`, so the tunnel reconnects at once on the restored uplink instead
   of waiting for the keepalive timeout.
 
-Each live switch briefly interrupts networking and VPN access. Use console
-access or an independently supervised activation when switching over SSH/VPN.
+Live switches that restart a network service can briefly interrupt networking
+and VPN access. Use console access or an independently supervised activation
+when applying such changes over SSH/VPN.
 After a switch or reboot, verify `systemctl status NetworkManager` and
 `systemctl status openvpn-aglnet` (substitute the configured network name),
 then confirm VPN reachability. An unavailable VPN peer can delay the switch

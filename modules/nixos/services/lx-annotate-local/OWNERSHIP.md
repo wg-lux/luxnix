@@ -70,6 +70,31 @@ the local attempt stopped with filesystem exhaustion during Nix staging.
 
 For another long-running application, the [protected application template](../../../../docs/deploying-services-lx-annotate-style.md#run-an-application-on-encrypted-raid-storage) reuses the host storage guard and NixOS OCI service lifecycle.
 
+### TestPyPI wheel staging
+
+Import the [wheel staging overlay](../../../../tests/lx-annotate/wheel-staging-profile.nix)
+into the base LuxNix profile of a disposable NixOS machine named
+`lx-annotate-wheel-staging`. Enable the existing LX-Annotate service and provision
+the local PostgreSQL role with `roles.postgres.default.defaultDbName =
+"lx_annotate_stage"` so it creates the matching application database and user.
+Use the local Redis broker. Supply staging-only database, Django signing,
+OpenID Connect and encryption credential files through the existing service
+settings. Supply the identity salt through the normal staging secret provider.
+Configure the `lx-annotate-wheel-staging` LUKS device at `/var/lib/lx-annotate-wheel-staging/data`. Use synthetic inputs and
+allow workload traffic only on the staging network. The existing wheel, web,
+and worker units remain responsible for runtime preparation and execution.
+
+Pass the TestPyPI application wheel selected by the application's published
+release evidence as `wheelPath`. Supply the complete reviewed dependency
+wheelhouse as `wheelhousePath`. Verify the downloaded application SHA-256
+against the release evidence and bind both inputs to immutable artifact paths.
+Runtime wheel preparation uses the offline wheelhouse. Record the installed
+versions and digests before running the mixed workload.
+
+Run `nix eval --impure --json --file tests/lx-annotate/wheel-staging-contract.nix`
+to check the overlay's admission rules. Boot and workload evidence belong in
+the [environment lifecycle feature](../../../../feature-tracking/lx_annotate_environment_lifecycle_audit.yaml).
+
 ### Existing wheel hosts
 
 The release is selected only through `runtime.wheelPath` in

@@ -697,8 +697,8 @@ def release_hold(hold: dict) -> None:
 def hand_over_boot(root: Path, esp: Path, closure: str) -> str:
     """Make the installed encrypted generation the firmware's real default.
 
-    Clears every override so loader.conf, which NixOS keeps current on each
-    rebuild, decides; then proves that default boots the planned closure.
+    Verify the persistent loader configuration before clearing the overrides
+    that keep recovery bootable during migration.
     """
     from lx_administration.storage import root_guard
 
@@ -709,9 +709,6 @@ def hand_over_boot(root: Path, esp: Path, closure: str) -> str:
     entry = f"nixos-generation-{match[1]}.conf"
     if root_guard.esp_generations(esp).get(int(match[1])) != closure:
         raise ValueError(f"Boot entry {entry} does not boot the planned closure")
-    for name in ("LoaderEntryOneShot", "LoaderEntryDefault"):
-        if loader_variable(name):
-            set_loader_variable(name, "")
     defaults = [
         line.split(None, 1)[1].strip()
         for line in (esp / "loader/loader.conf").read_text().splitlines()
@@ -721,6 +718,9 @@ def hand_over_boot(root: Path, esp: Path, closure: str) -> str:
         raise ValueError(
             f"loader.conf selects {defaults or 'no entry'}, not the installed {entry}"
         )
+    for name in ("LoaderEntryOneShot", "LoaderEntryDefault"):
+        if loader_variable(name):
+            set_loader_variable(name, "")
     return entry
 
 

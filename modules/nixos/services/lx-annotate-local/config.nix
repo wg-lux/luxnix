@@ -2273,6 +2273,12 @@ in
                   ssl_session_tickets off;
                 '';
                 locations = {
+                  "/index.html" = {
+                    extraConfig = ''
+                      expires 0;
+                      add_header Cache-Control "no-cache, must-revalidate";
+                    '';
+                  };
                   "/static/" = {
                     alias = "${packageStaticRoot}/";
                     extraConfig = "expires 30d; add_header Cache-Control 'public';";

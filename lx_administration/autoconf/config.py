@@ -147,6 +147,24 @@ class BootStorageDisk(BaseModel):
     size_bytes: int = Field(gt=0, strict=True)
 
 
+class BootStorageAdmission(BaseModel):
+    """Stricter per-host admission for in-place conversion.
+
+    Each default keeps the fleet contract; omit the block to keep it entirely.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    # restore-tested: no waiver and no copy-only backup admits conversion.
+    backup: Literal["any", "restore-tested"] = "any"
+    # both: the LuxNix recovery image and the NixOS Minimal USB were booted here.
+    recovery_usb_boots: Literal["not-required", "both"] = "not-required"
+    # required: conversion runs only from this host's staged migration entry,
+    # so every reboot before installation returns to it.
+    staged_boot: Literal["advisory", "required"] = "advisory"
+    # console: acceptance records an operator at the first encrypted cold boot.
+    first_cold_boot: Literal["any", "console"] = "any"
+
+
 class BootStorageHost(BaseModel):
     model_config = ConfigDict(extra="forbid")
     hardware_uuid: str = Field(pattern=r"^[a-fA-F0-9-]{36}$")
@@ -154,6 +172,7 @@ class BootStorageHost(BaseModel):
     installation: Literal["in-place"]
     source_retention: Literal["in-place"]
     disks: list[BootStorageDisk] = Field(min_length=1)
+    admission: BootStorageAdmission | None = None
 
 
 class BootStorageConfig(BaseModel):

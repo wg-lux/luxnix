@@ -13,6 +13,8 @@ host_roles:
   endoreg_client.defaultCenterKey: '"university_hospital_wuerzburg"'
 
 host_services:
+  # Recover media timelines in the background so schema readiness can start the web app.
+  luxnix.lxAnnotateLocal.runtime.requireVideoTimelineBackfill: "false"
   # Explicit legacy-default enrollment requested for the 1.3.1 upgrade.
   luxnix.lxAnnotateLocal.django.enrollLegacyDefaultSalt: "true"
   # Würzburg shares one center salt; differing local salts stay as historical keys.
@@ -72,11 +74,9 @@ extra_secret_names:
   - "SCRT_roles_system_password_postgres_host_test_password"
 
 host_luxnix:
-  # Enrolled sender: enable automatic certificate renewal and fail-closed startup.
-  # Restore Vault authentication before activation; see the certificate-expiry
-  # recovery procedure in docs/vault-hub-machine-enrollment.md.
+  # Enrolled sender: keep local annotation available during a hub outage.
   vault.client.auth.deferUntilProvisioned: "false"
-  vault.client.allowOffline: "false"
+  vault.client.allowOffline: "true"
   generic_settings.hostPlatform: '"x86_64-linux"'
   generic_settings.systemStateVersion: '"23.11"'
 

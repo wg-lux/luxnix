@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject new Ruff diagnostics; baseline updates may only remove existing debt."""
+"""Reject new Python diagnostics against a reviewed source baseline."""
 from __future__ import annotations
 
 import argparse
@@ -75,6 +75,40 @@ def scan(root, policy):
     return findings, locations
 
 
+def scan_storage_types(root, policy):
+    version = subprocess.check_output(['mypy', '--version'], text=True).split()
+    if version[:2] != ['mypy', policy['mypy_version']]:
+        raise ValueError('Mypy version differs from the locked quality policy')
+    scope = root / 'lx_administration/storage'
+    command = [
+        'mypy', '--no-incremental', '--follow-imports=silent', '--output=json',
+        str(scope.relative_to(root))
+    ]
+    result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+    if result.returncode not in (0, 1) or result.stderr:
+        raise ValueError('Mypy could not complete the configured scan')
+    findings, locations = Counter(), {}
+    for line in result.stdout.splitlines():
+        item = json.loads(line)
+        if item['severity'] != 'error':
+            continue
+        path = (root / item['file']).resolve()
+        if not path.is_relative_to(scope):
+            raise ValueError('Mypy reported a source outside the storage package')
+        row = item['line']
+        lines = path.read_text().splitlines()
+        if not 1 <= row <= len(lines):
+            raise ValueError('Mypy error has no corresponding source line')
+        code = item['code']
+        digest = fingerprint(code, lines[row - 1].strip() + '\0' + item['message'])
+        key = (path.relative_to(root).as_posix(), code, digest)
+        findings[key] += 1
+        locations[key] = row
+    if bool(findings) != (result.returncode == 1):
+        raise ValueError('Mypy diagnostic output did not match its exit status')
+    return findings, locations
+
+
 def ratchet(path, policy, findings):
     """Replace baseline data only after rejecting every added diagnostic."""
     if findings - decode_baseline(policy['baseline']):
@@ -95,19 +129,26 @@ def ratchet(path, policy, findings):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--policy', type=Path, default=ROOT / 'python-quality.yml')
+    parser.add_argument('--policy', type=Path)
     parser.add_argument('--ratchet', action='store_true')
+    parser.add_argument('--storage-types', action='store_true')
     args = parser.parse_args()
-    policy = load_unique_yaml_file(args.policy)
-    if (not isinstance(policy, dict) or policy.get('schema_version') != 1
-            or policy.get('rules') != ['E', 'F', 'W']
+    default_policy = 'storage-types.yml' if args.storage_types else 'python-quality.yml'
+    path = args.policy or ROOT / default_policy
+    policy = load_unique_yaml_file(path)
+    if not isinstance(policy, dict) or policy.get('schema_version') != 1:
+        parser.error('Invalid Python quality policy')
+    if args.storage_types:
+        findings, locations = scan_storage_types(ROOT, policy)
+    elif (policy.get('rules') != ['E', 'F', 'W']
             or policy.get('line_length') != 88
             or not isinstance(policy.get('scope'), list)
             or not all(isinstance(p, str) and not Path(p).is_absolute()
                        and '..' not in Path(p).parts for p in policy['scope'])):
         parser.error('Invalid Python quality policy')
+    else:
+        findings, locations = scan(ROOT, policy)
     baseline = decode_baseline(policy['baseline'])
-    findings, locations = scan(ROOT, policy)
     added = findings - baseline
     for path, code, digest in sorted(added):
         print(f'{path}:{locations[path, code, digest]}: new {code} diagnostic')
@@ -115,7 +156,7 @@ def main():
         print(f'Python quality failed: {sum(added.values())} new diagnostics')
         return 1
     if args.ratchet:
-        ratchet(args.policy, policy, findings)
+        ratchet(path, policy, findings)
     print(f'Python quality passed: {sum(findings.values())} existing diagnostics; '
           f'{sum((baseline - findings).values())} resolved')
     return 0

@@ -6,15 +6,26 @@ let
   migrateWithLegacyHistoryFallback = pkgs.writeShellScript "lx-annotate-migrate-with-legacy-history-fallback" ''
     set -euo pipefail
     require_timelines=${lib.boolToString cfg.runtime.requireVideoTimelineBackfill}
+    background_timelines=${
+      lib.boolToString (
+        cfg.runtime.deploymentRole == "site_node" && !cfg.runtime.requireVideoTimelineBackfill
+      )
+    }
 
     ${effectiveRuntimePackage}/bin/lx-annotate-manage check_migration_compatibility
     migrate_schema_and_timelines() {
+      if "$background_timelines"; then
+        # The app's migrate command also scans media. The normal Celery schedule
+        # recovers per-video timelines independently of database schema readiness.
+        ${effectiveRuntimePackage}/bin/lx-annotate-manage shell --command \
+          'from django.core.management import call_command; from django.core.management.commands.migrate import Command; call_command(Command(), interactive=False)'
+        return
+      fi
       if ${effectiveRuntimePackage}/bin/lx-annotate-manage migrate --noinput; then
         return 0
       else
         migration_status=$?
       fi
-      # Exit 3 is reserved for failure after successful schema migration.
       if [ "$migration_status" -eq 3 ] && ! "$require_timelines"; then
         echo "Video timeline backfill deferred by host policy; schema migration succeeded." >&2
         exit 0
@@ -42,7 +53,7 @@ let
     # The backend is idempotent when the application already recovered timelines.
     if "$require_timelines"; then
       exec ${effectiveRuntimePackage}/bin/lx-annotate-manage backfill_video_timelines --apply
-    elif ! ${effectiveRuntimePackage}/bin/lx-annotate-manage backfill_video_timelines --apply; then
+    elif ! "$background_timelines" && ! ${effectiveRuntimePackage}/bin/lx-annotate-manage backfill_video_timelines --apply; then
       echo "Video timeline backfill deferred by host policy; unresolved videos remain unavailable." >&2
     fi
   '';

@@ -1685,6 +1685,35 @@ def test_hub_transfer_api_extend_modules_enables_nginx_and_backup_surfaces() -> 
             in evaluated["hubBackupBarrier"])
 
 
+def test_hub_outbound_maintenance_respects_foreground_request_throttle() -> None:
+    result = _nix_eval_expr_json("""
+      let
+        flake = builtins.getFlake "__LUXNIX_FLAKE_URI__";
+        lib = flake.inputs.nixpkgs.lib;
+        inspect = enabled:
+          let
+            host = flake.nixosConfigurations.gc-10.extendModules {
+              modules = [{
+                services.luxnix.lxAnnotateLocal.runtime.frontendRequestThrottle.enable =
+                  lib.mkForce enabled;
+              }];
+            };
+            units = host.config.systemd.services;
+          in {
+            health = units.lx-annotate-hub-export-health.serviceConfig.Slice or null;
+            recovery = units.lx-annotate-hub-export-recovery.serviceConfig.Slice or null;
+          };
+      in { enabled = inspect true; disabled = inspect false; }
+    """)
+    assert result == {
+        "enabled": {
+            "health": "lx-annotate-background.slice",
+            "recovery": "lx-annotate-background.slice",
+        },
+        "disabled": {"health": None, "recovery": None},
+    }
+
+
 def test_hub_outbound_health_timer_classifies_and_alerts_on_transfer_failures() -> None:
     evaluated = _gc_02_extended_contracts()["hubOutboundHealth"]
 

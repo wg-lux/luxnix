@@ -2,6 +2,13 @@
 # Command: Application checks, worker activity checks, and HTTPS static-manifest probe.
 { ctx }:
 with ctx;
+let
+  requiredWorkerUnits =
+    if config.luxnix.vault.client.allowOffline then
+      lib.remove "lx-annotate-celery-hub-transfer-worker.service" alwaysWorkerServiceUnits
+    else
+      alwaysWorkerServiceUnits;
+in
 {
   systemd.services.lx-annotate-acceptance = {
     description = "Run LX-Annotate live web, worker, storage, and static acceptance checks";
@@ -10,19 +17,19 @@ with ctx;
       "lx-annotate.service"
       "nginx.service"
     ]
-    ++ alwaysWorkerServiceUnits;
+    ++ requiredWorkerUnits;
     wants = [
       "lx-annotate-preflight.service"
       "lx-annotate.service"
       "nginx.service"
     ]
-    ++ alwaysWorkerServiceUnits;
+    ++ requiredWorkerUnits;
     requires = [
       "lx-annotate-preflight.service"
       "lx-annotate.service"
       "nginx.service"
     ]
-    ++ alwaysWorkerServiceUnits;
+    ++ requiredWorkerUnits;
     unitConfig = encryptedDataMountUnitConfig;
     environment = commonExtraEnv;
     serviceConfig = {
@@ -35,7 +42,7 @@ with ctx;
         set -euo pipefail
         ${effectiveRuntimePackage}/bin/lx-annotate-manage check --fail-level CRITICAL
         ${effectiveRuntimePackage}/bin/lx-annotate-manage verify_encrypted_storage
-        required_workers=( ${lib.concatMapStringsSep " " lib.escapeShellArg alwaysWorkerServiceUnits} )
+        required_workers=( ${lib.concatMapStringsSep " " lib.escapeShellArg requiredWorkerUnits} )
         for worker_unit in "''${required_workers[@]}"; do
           ${pkgs.systemd}/bin/systemctl is-active --quiet "$worker_unit"
         done

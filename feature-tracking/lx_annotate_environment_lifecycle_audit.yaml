@@ -54,6 +54,44 @@ definition_of_done:
       was performed.
     assessed_by: codex-luxnix-startup-7e41
     assessed_at: '2026-11-27T12:03:29.387660Z'
+- id: lx_annotate_testpypi_wheel_staging
+  category: testing
+  title: Exercise reviewed TestPyPI wheels in a disposable LuxNix runtime
+  acceptance:
+  - The opt-in profile selects one reviewed application wheel and a complete offline wheelhouse while
+    reusing the normal LuxNix wheel preparer, web service, and workers.
+  - The profile refuses shared database and broker endpoints, requires the staging LUKS volume, and leaves
+    only synthetic input and the staging database in scope.
+  - Isolated configuration tests cover admissible wheel selection and rejection of an unsafe topology.
+    Boot the profile with a reviewed TestPyPI application wheel and attest the actual installed dependency
+    versions before collecting mixed-workflow evidence.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run nix eval --impure --json --file tests/lx-annotate/wheel-staging-contract.nix. Follow
+      the wheel staging instructions in the service ownership guide for disposable runtime acceptance.
+    timeout_seconds: 900
+  assessment:
+    status: blocked
+    evidence:
+    - kind: command
+      reference: 'nix eval --impure --json --file tests/lx-annotate/wheel-staging-contract.nix: true;
+        checks synthetic Nix configuration only.'
+    - kind: test
+      reference: '.devenv/state/venv/bin/python -m pytest -o addopts= -q tests/lx-annotate/test_lx_annotate_wheel_runtime_install.py::test_ensure_wheel_runtime_installed_hashes_and_uses_wheelhouse:
+        1 passed in 0.37s; installer contract only.'
+    - kind: review
+      reference: Read-only NixOS module composition using gc-10.extendModules with an isolated topology
+        fixture and the local wheel staging overlay. Wheel mode, standalone role, candidate version, local
+        ownership and staging LUKS mount requirements evaluated. Wheel preparation follows environment
+        preparation without a network-online dependency; the pipeline worker requires wheel preparation.
+        No system build, host activation or capacity benchmark.
+    note: The opt-in staging overlay binds the existing wheel runtime and workers to explicit artifacts,
+      local service endpoints and protected storage. Synthetic admission checks and targeted composition
+      of real LuxNix units passed. TestPyPI has no published LX-Annotate project available for the candidate,
+      so the complete installed-wheel boot, dependency attestation and mixed workflow remain unverified.
+    assessed_by: codex-stage-54a2
+    assessed_at: '2026-12-03T14:11:16.854730Z'
 - id: lx_annotate_switch_unit_shadowing
   category: operations
   title: Reject switches that would leave an older LX-Annotate unit in effect
@@ -435,6 +473,7 @@ definition_of_done:
   - Tests compare Secretspec, LuxNix commonEnv, Django uppercase settings, and installed endoreg_db consumers
     bidirectionally.
   - Production probes use non-default sentinels so a package fallback cannot accidentally pass.
+  - The startup retry includes inactive nginx on hub transfer API hosts and retains its certificate dependencies.
   - Runtime preflight tests cover missing files, symlinks, ownership, permissions, malformed material,
     expired certificates, mismatched identities, and wrong master-key identity.
   required: true

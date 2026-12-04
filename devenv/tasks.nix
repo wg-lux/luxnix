@@ -121,6 +121,11 @@
     exec = "${pkgs.uv}/bin/uv run --locked python scripts/python-quality.py";
   };
 
+  "storage-types:check" = {
+    description = "Reject new mypy diagnostics in the storage package";
+    exec = "${pkgs.uv}/bin/uv run --locked python scripts/python-quality.py --storage-types";
+  };
+
   # Nix quality
   "nix-quality:check" = {
     description = "Run fast Nix parse, deadnix, statix, nixfmt, and flake-checker checks";

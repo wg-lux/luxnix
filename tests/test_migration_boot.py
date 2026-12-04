@@ -1167,11 +1167,13 @@ def test_handover_refuses_an_entry_for_another_closure(firmware, installed):
 
 
 def test_handover_refuses_a_loader_conf_default_elsewhere(firmware, installed):
-    variables, _ = firmware
+    variables, calls = firmware
     root, esp, _ = installed
+    variables["LoaderEntryDefault"] = MIGRATION_ENTRY
     (esp / "loader/loader.conf").write_text("default nixos-generation-25.conf\n")
     with pytest.raises(ValueError, match="not the installed nixos-generation-38"):
         boot.hand_over_boot(root, esp, CLOSURE)
+    assert variables["LoaderEntryDefault"] == MIGRATION_ENTRY and calls == []
 
 
 def parse_newc(archive: bytes) -> dict:

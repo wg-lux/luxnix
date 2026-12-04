@@ -9,9 +9,8 @@ host_roles:
   endoreg_client.defaultCenterKey: '"university_hospital_wuerzburg"'
 
 host_services:
-  # Recover presentation timestamps directly from the active canonical media.
-  luxnix.lxAnnotateLocal.runtime.wheelDependencyOverrides: >-
-    [ "${../../../release-artifacts/endoreg-db/1.8.2+luxnix.1}/endoreg_db-1.8.2+luxnix.1-cp312-cp312-linux_x86_64.whl" ]
+  # Recover media timelines in the background so schema readiness can start the web app.
+  luxnix.lxAnnotateLocal.runtime.requireVideoTimelineBackfill: "false"
   # Interactive annotation hit CPU throttling and memory reclaim on this 32 GiB host.
   luxnix.lxAnnotateLocal.runtime.limits.cpuQuota: '"200%"'
   luxnix.lxAnnotateLocal.runtime.limits.memoryHigh: '"5G"'
@@ -39,6 +38,7 @@ host_luxnix:
     { volume = "luxnix-secrets"; directory = "hub-client-pki"; }
   # Temporary bootstrap exception; set false after verified Vault enrollment.
   vault.client.auth.deferUntilProvisioned: "false"
+  vault.client.allowOffline: "true"
 
   generic_settings.linux.initrd.availableKernelModules:
     - "xhci_pci"

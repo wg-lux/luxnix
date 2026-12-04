@@ -13,6 +13,9 @@ entrypoints:
   - name: python-quality-policy
     file: python-quality.yml
     purpose: Pin Python lint scope, Ruff version and reviewed diagnostic fingerprints.
+  - name: storage-types-policy
+    file: storage-types.yml
+    purpose: Pin mypy and ratchet typed diagnostics in the storage package.
   - name: current-boot-storage
     file: boot-storage.yml
     purpose: Current manual LUKS2 contract with separate fresh, existing and preservation workflows.

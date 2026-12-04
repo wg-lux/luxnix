@@ -55,6 +55,33 @@ STAGES = {
 }
 ORDER = ("recovery", "prepared")
 
+# Per-host admission (boot_storage.hosts.<host>.admission); defaults keep the
+# fleet contract above.
+ADMISSION_DEFAULTS = {
+    "backup": "any",
+    "recovery_usb_boots": "not-required",
+    "staged_boot": "advisory",
+    "first_cold_boot": "any",
+}
+ADMISSION_VALUES = {
+    "backup": {"any", "restore-tested"},
+    "recovery_usb_boots": {"not-required", "both"},
+    "staged_boot": {"advisory", "required"},
+    "first_cold_boot": {"any", "console"},
+}
+# (setting, value) -> (stage, additional human checks)
+ADMISSION_CHECKS = {
+    ("recovery_usb_boots", "both"): (
+        "recovery",
+        ("luxnix_recovery_usb_booted", "minimal_usb_booted"),
+    ),
+    ("first_cold_boot", "console"): ("acceptance", ("first_cold_boot_attended",)),
+}
+ALL_CHECKS = frozenset(
+    [c for checks in STAGES.values() for c in checks]
+    + [c for _, checks in ADMISSION_CHECKS.values() for c in checks]
+)
+
 MAX_AGE = 24 * 60 * 60
 DMI_UUID = Path("/sys/class/dmi/id/product_uuid")
 INSTALL_LOCK = Path("/run/lock/luxnix-boot-install.lock")
@@ -588,7 +615,7 @@ def validate_selection(spec: dict, config: dict) -> None:
 
 def validate_spec(spec: dict) -> None:
     optional = (
-        set(spec) & {"root_encryption", "installation"}
+        set(spec) & {"root_encryption", "installation", "admission"}
         if isinstance(spec, dict)
         else set()
     )
@@ -660,6 +687,13 @@ def validate_spec(spec: dict) -> None:
         {d["serial"] for d in spec["disks"]}
     ) != len(spec["disks"]):
         raise MigrationError("Duplicate target disk identity")
+    if "admission" in spec:
+        policy = spec["admission"]
+        exact_keys(policy, set(ADMISSION_VALUES), "Admission policy")
+        if spec.get("installation") != "in-place" or any(
+            policy[k] not in values for k, values in ADMISSION_VALUES.items()
+        ):
+            raise MigrationError("Unsupported admission policy for this host")
 
 
 def create_plan(spec_path: Path, state: Path) -> dict:
@@ -782,7 +816,31 @@ def required_checks(stage: str, plan: dict) -> set[str]:
     require_in_place(plan["spec"])
     if stage not in STAGES:
         raise MigrationError("This stage does not apply to in-place preservation")
-    return set(STAGES[stage])
+    checks = set(STAGES[stage])
+    policy = admission(plan["spec"])
+    for (setting, value), (added_stage, added) in ADMISSION_CHECKS.items():
+        if added_stage == stage and policy[setting] == value:
+            checks.update(added)
+    return checks
+
+
+def admission(spec: dict) -> dict:
+    """The host's admission settings, with fleet defaults for unset ones."""
+    return ADMISSION_DEFAULTS | (spec.get("admission") or {})
+
+
+def require_restore_tested_backup(state: Path, plan: dict, progress: dict) -> None:
+    """Refuse conversion without the reviewed, restore-tested backup a host requires."""
+    if admission(plan["spec"])["backup"] != "restore-tested":
+        return
+    outcome = data_recovery(state, plan, progress)["status"]
+    if outcome != "restore-tested":
+        raise MigrationError(
+            f"{plan['spec']['host']} requires an independent, restore-tested data "
+            f"backup before conversion; the reviewed backup outcome is {outcome}",
+            fix="restore the backup to an isolated target, then rerun the guide "
+            "and name that backup with how its restore was tested",
+        )
 
 
 def check_attestation(
@@ -1435,6 +1493,9 @@ def check_gates(
         check_attestation(
             prior, plan, progress, fresh=not (started and prior == "recovery")
         )
+    # Before the first disk write only: a started conversion must still finish.
+    if stage == "provision" and state is not None and not started:
+        require_restore_tested_backup(state, plan, progress)
     if plan["config"]["secure_boot"]:
         raise MigrationError(
             "Signed first installation needs a supported controller-signing "

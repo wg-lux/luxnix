@@ -194,11 +194,9 @@ in
       type = types.bool;
       default = true;
       description = ''
-        Restart the VPN client at the end of every `nixos-rebuild switch`/`test`,
-        inside the same privileged activation, so a rebuild that resets
-        routes, firewall rules or DNS does not leave the host unreachable
-        over the VPN until someone runs `systemctl restart` manually.
-        Skipped during boot, where the regular unit start already applies.
+        Restart the autostarted VPN client when NetworkManager's configuration
+        changes during a live switch. Changes to the OpenVPN unit itself are
+        handled independently by NixOS.
       '';
     };
   };
@@ -216,8 +214,12 @@ in
       "d /etc/openvpn 0750 admin users -"
     ];
 
-    systemd.services."openvpn-${cfg.networkName}".after =
-      optional config.networking.networkmanager.enable "NetworkManager.service";
+    systemd.services."openvpn-${cfg.networkName}" = {
+      after = optional config.networking.networkmanager.enable "NetworkManager.service";
+      restartTriggers = mkIf (
+        config.networking.networkmanager.enable && cfg.restartOnSwitch && cfg.autoStart
+      ) config.systemd.services.NetworkManager.restartTriggers;
+    };
 
     # Reconnect at once when an uplink comes back instead of waiting for the
     # keepalive timeout on a socket bound to the vanished network.
@@ -233,17 +235,6 @@ in
             '';
           }
         ];
-
-    # Queue through NixOS so unchanged generations also restart the client.
-    system.activationScripts.restartOpenVpn = mkIf (cfg.restartOnSwitch && cfg.autoStart) {
-      supportsDryActivation = true;
-      text = ''
-        case "$NIXOS_ACTION" in
-          switch|test) echo ${escapeShellArg "openvpn-${cfg.networkName}.service"} >> /run/nixos/activation-restart-list ;;
-          dry-activate) echo ${escapeShellArg "openvpn-${cfg.networkName}.service"} >> /run/nixos/dry-activation-restart-list ;;
-        esac
-      '';
-    };
 
     services.openvpn =
       let

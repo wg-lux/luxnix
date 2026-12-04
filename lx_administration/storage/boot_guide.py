@@ -41,6 +41,8 @@ CHECK_ORDER = (
     "independent_credentials_tested",
     "vault_recovery_tested",
     "console_boot_tested",
+    "luxnix_recovery_usb_booted",
+    "minimal_usb_booted",
     "trusted_installer_tested",
 )
 PATIENT_DATA_PATTERNS = (
@@ -197,6 +199,8 @@ def automatic_backup(spec: dict, state: Path, custody: Path) -> dict | None:
 
 
 def ask_backup(spec: dict, automatic: dict | None = None) -> dict:
+    if migration.admission(spec)["backup"] == "restore-tested":
+        return ask_restore_tested_backup(spec, automatic)
     if automatic is not None:
         print(backup_detail(automatic))
         choice = input(
@@ -223,6 +227,24 @@ def ask_backup(spec: dict, automatic: dict | None = None) -> dict:
             "restore_test": None,
             "verification": "not-performed",
         }
+    return restore_tested_backup(spec, location)
+
+
+def ask_restore_tested_backup(spec: dict, automatic: dict | None) -> dict:
+    """A host requiring a restore-tested backup accepts no waiver or copy alone."""
+    print(
+        "This host requires an independent backup whose restore you have tested. "
+        "Going without one is not offered, and a verified copy alone does not count."
+    )
+    if automatic is not None:
+        print(f"{backup_detail(automatic)} Name it below once you have restored it.")
+    location = input("Absolute path of the restore-tested backup: ").strip()
+    if not location:
+        raise Stopped("This host converts only after a restore-tested backup.")
+    return restore_tested_backup(spec, location)
+
+
+def restore_tested_backup(spec: dict, location: str) -> dict:
     path = Path(location)
     if not path.is_absolute() or not secret_preflight.exists(path):
         raise migration.MigrationError(f"{location} is not an existing absolute path")
@@ -302,6 +324,14 @@ def measured_detail(
 
 PHYSICAL_INSTRUCTIONS = {
     "console_boot_tested": "Do this at the machine with a keyboard and screen.",
+    "luxnix_recovery_usb_booted": (
+        "Boot the LuxNix recovery USB from the firmware menu, check it, boot back "
+        "and rerun this command. It remembers your answers."
+    ),
+    "minimal_usb_booted": (
+        "Boot the NixOS Minimal USB from the firmware menu, check it, boot back "
+        "and rerun this command. It remembers your answers."
+    ),
     "trusted_installer_tested": (
         "Reboot into the installer, check it sees both drives, boot back into this "
         "system, then rerun this same command. It remembers your answers."

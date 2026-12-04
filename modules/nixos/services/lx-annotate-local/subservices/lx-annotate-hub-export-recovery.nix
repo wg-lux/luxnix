@@ -8,6 +8,7 @@ with ctx;
       (mkLxAnnotateAppService {
         description = "Dispatch bounded recovery for LX-Annotate outbound hub transfers";
         wantedBy = [ ];
+        background = true;
         after = [
           "network-online.target"
           "lx-annotate-celery-hub-transfer-worker.service"

@@ -377,6 +377,50 @@ def test_another_backup_can_still_be_named(monkeypatch, tmp_path):
     assert backup["status"] == "restore-tested" and backup["location"] == str(tmp_path)
 
 
+RESTORE_TESTED_HOST = {"disks": [], "admission": {"backup": "restore-tested"}}
+
+
+@pytest.mark.parametrize("automatic", [None, AUTOMATIC])
+def test_restore_tested_host_offers_no_waiver_and_no_copy_alone(
+    monkeypatch, capsys, automatic
+):
+    # Enter neither waives nor accepts the automatic copy; nothing more is asked.
+    answers(monkeypatch, "")
+    with pytest.raises(guide.Stopped, match="restore-tested"):
+        guide.ask_backup(RESTORE_TESTED_HOST, automatic)
+    assert "Who accepts this risk" not in capsys.readouterr().out
+
+
+def test_restore_tested_host_still_needs_the_restore_described(monkeypatch, tmp_path):
+    monkeypatch.setattr(guide.secret_preflight, "exists", lambda p: True)
+    monkeypatch.setattr(guide.recovery_custody, "storage_disks", lambda p: set())
+    monkeypatch.setattr(guide, "measure_size", lambda p: "1G")
+    monkeypatch.setattr(guide, "root_used", lambda: "1G")
+    answers(monkeypatch, str(tmp_path), "")
+    with pytest.raises(guide.Stopped):
+        guide.ask_backup(RESTORE_TESTED_HOST, AUTOMATIC)
+    answers(monkeypatch, str(tmp_path), "Restored data and keys to a spare disk")
+    backup = guide.ask_backup(RESTORE_TESTED_HOST, AUTOMATIC)
+    assert backup["status"] == "restore-tested"
+
+
+def test_usb_boots_are_physical_tests_asked_last(monkeypatch, checks):
+    asked = []
+    monkeypatch.setattr(
+        guide, "measured_detail", lambda check, *a: asked.append(check) or ""
+    )
+    answers(monkeypatch, *["VERIFIED"] * 4)
+    guide.ask_checks({}, checks, step([
+        "minimal_usb_booted", "trusted_installer_tested",
+        "luxnix_recovery_usb_booted", guide.BACKUP_CHECK,
+    ]))  # fmt: skip
+    assert asked == [
+        guide.BACKUP_CHECK, "luxnix_recovery_usb_booted", "minimal_usb_booted",
+        "trusted_installer_tested",
+    ]  # fmt: skip
+    assert set(guide.PHYSICAL_INSTRUCTIONS) >= set(asked[1:])
+
+
 def test_a_failed_automatic_backup_falls_back_to_the_questions(monkeypatch, capsys):
     def fail(*a):
         raise migration.MigrationError("The recovery drive needs 40 GiB more")

@@ -14,8 +14,75 @@ Build this before migrating and keep it with the recovery drive:
 nix build .#luxnix-recovery-iso
 ```
 
-The image holds only storage tools and `luxnix-boot-recover`, so it works whatever
-the state of application builds. Boot it on the affected machine.
+The image includes storage tools and `luxnix-boot-recover` independently of the
+installed system. Before changing the disk, boot the media on the target using
+its firmware menu. Verify that the keyboard and display work and that the image
+can identify the target partition and read the separate recovery drive. Keep a
+tested NixOS Minimal USB as a second way to reach a console and inspect the disks
+if the LuxNix image fails to boot.
+
+On the Linux recovery console, load the keyboard layout used when the passphrase
+was created. On NixOS Minimal, enter `loadkeys de` for a German keyboard and
+check the layout with sample characters before entering the actual passphrase.
+
+## Keep an accepted generation in the boot menu
+
+After an attended cold boot and application acceptance on a systemd-boot host,
+build `nix build --no-link --print-out-paths .#luxnix-boot-menu` from the reviewed
+release and run the resulting `bin/luxnix-boot-menu` with sudo. For a nonstandard
+EFI mount pass `--esp /path/to/esp`. The command checks the running and booted
+generation against its live storage contract and requires typed acceptance.
+
+Select **LuxNix last accepted system** from the boot menu when a subsequent
+generation fails. Its boot files and Nix closure are retained independently
+of normal generation pruning. The entry does not become the default. Review
+application and database rollback compatibility before booting it. Replace it
+after a later accepted cold boot to avoid retaining old software indefinitely.
+A plaintext generation cannot boot the disk after in-place encryption.
+
+## Install a standalone local recovery entry
+
+This opt-in path supports UEFI systemd-boot with Secure Boot disabled. It starts
+a minimal NixOS system in RAM without mounting the installed root or starting
+network services. Authorize one dedicated Ed25519 public key. Keep its private
+key on an independent operator device. Build from the reviewed checkout:
+
+```bash
+LUXNIX_RECOVERY_PUBLIC_KEY=/absolute/path/recovery.pub nix build --impure --no-link --print-out-paths --expr '
+  let f = builtins.getFlake ("git+file://" + toString ./.);
+  in f.lib.localRecovery {
+    system = "x86_64-linux";
+    publicKey = builtins.readFile (builtins.getEnv "LUXNIX_RECOVERY_PUBLIC_KEY");
+    keymap = "de";
+  }
+'
+```
+
+Use the reviewed `luxnix-boot-menu` executable as above with
+`--recovery-bundle /nix/store/<printed-recovery-bundle>`. It checks free EFI space
+before staging the replacement. Select **LuxNix local recovery** from the
+boot menu. Set `serialConsole = true;` in the build expression for a wired
+`ttyS0` console at 115200 baud. At the console, copy the displayed challenge and
+sign the exact text without a trailing newline on the independent device:
+
+```bash
+printf '%s' '<displayed challenge>' |
+  ssh-keygen -Y sign -f /absolute/path/recovery -n luxnix-recovery |
+  base64 -w0
+```
+
+Enter the resulting line at the recovery console. For hardware consoles,
+verify that the available console supports pasting or budget for manual entry.
+A successful signature opens a root shell in the RAM system. The LUKS passphrase
+is still required to open the installed disk. The recovery image contains the
+public key and does not store a password verifier. Anyone able to rewrite
+unsigned EFI boot files can replace this image, so protect the EFI partition
+and retain separately bootable trusted recovery media.
+
+Before converting a production disk, rehearse this entry on the actual hardware
+with a spare disk. Verify a wrong or replayed signature is refused, unlock a
+test root, and recover from a broken generation. Keep the production disk
+unchanged until that rehearsal and the independent restore test pass.
 
 ## Identify the disk state
 
@@ -72,9 +139,11 @@ profile and boot entries. Reboot when it finishes.
 
 ## Resume interrupted encryption
 
-The LUKS2 header keeps the progress; leave the partition as it is. Boot the staged
-LuxNix migration entry (the boot default already points there) and run in its root
-terminal:
+The LUKS2 header keeps the progress. Leave the partition as it is. When conversion
+started from the staged LuxNix migration entry, that entry stays the firmware
+default until the installer verifies that the installed entry and
+`loader.conf` select the planned encrypted system. Boot the migration entry
+and run in its root terminal:
 
 ```bash
 luxnix-migration run --apply

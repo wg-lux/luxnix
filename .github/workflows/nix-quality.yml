@@ -25,6 +25,11 @@ jobs:
       - uses: DeterminateSystems/determinate-nix-action@v3
       - name: Run fast Nix quality checks
         run: nix develop .#default --command python3 scripts/nix-quality.py --json > nix-quality-report.json
+      - name: Check storage types
+        if: always()
+        run: >-
+          nix develop .#default --command uv run --locked
+          python scripts/python-quality.py --storage-types
       - name: Upload quality report
         if: always()
         uses: actions/upload-artifact@v7

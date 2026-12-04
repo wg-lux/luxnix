@@ -214,8 +214,9 @@ in
             default = true;
             description = ''
               Require post-schema video timeline recovery before application startup.
-              When false, defer only timeline backfill failures for later recovery;
-              schema migration and per-video integrity checks remain mandatory.
+              Site nodes with this disabled let the scheduled worker recover timelines
+              after startup. Other roles still attempt recovery during startup.
+              Schema migration and per-video integrity checks remain mandatory.
             '';
           };
           mode = mkOption {
@@ -254,8 +255,8 @@ in
           wheelPath = mkOption {
             type = types.nullOr types.path;
             default = pkgs.fetchurl {
-              url = "https://files.pythonhosted.org/packages/64/ec/d67a77acdd94d06ccd9846620ceb1d5f7cabbf42591b8e43084c4c6c3822/lx_annotate-1.9.0-py3-none-any.whl";
-              hash = "sha256-NxrKdM1tjOlhp6ePA5m2TTnP/tRiYDAYoRvJH2PgOn4=";
+              url = "https://files.pythonhosted.org/packages/94/23/f6ae923e73810f7670e393fecd44c84bb1c2321c2cec8130f86ae950ed3f/lx_annotate-1.9.1-py3-none-any.whl";
+              hash = "sha256-GntIZomvKcbbLqKvKbQp3x/kKo5aJmqe4O+vf/eRG/E=";
             };
             description = "Path to the lx-annotate wheel artifact used in wheel mode.";
           };

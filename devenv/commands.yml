@@ -534,6 +534,14 @@ tasks:
     implementation: scripts/python-quality.py
     policy: python-quality.yml
     documentation: docs/development.md
+  - id: storage-types:check
+    summary: Reject new mypy diagnostics in the storage package.
+    risk: read-only
+    operator_confirmation_required: false
+    usage: devenv tasks run storage-types:check
+    implementation: scripts/python-quality.py
+    policy: storage-types.yml
+    documentation: docs/development.md
   - id: tests:operator-storage-migration-vm
     summary: Verify encrypted pre-copy, final cutover and receipt reuse after reboot.
     risk: local-state

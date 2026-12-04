@@ -20,6 +20,12 @@ entrypoints:
   - name: image-staging-vm
     file: lx-annotate/image-staging-vm.nix
     purpose: Opt-in real-image startup with disposable encrypted storage, PostgreSQL, service UID and secret-group access.
+  - name: wheel-staging-profile
+    file: lx-annotate/wheel-staging-profile.nix
+    purpose: Bind a reviewed wheel and offline dependency wheelhouse to a disposable LX-Annotate machine.
+  - name: wheel-staging-evaluation
+    file: lx-annotate/wheel-staging-contract.nix
+    purpose: Evaluate the wheel staging artifact, local service and encrypted mount guards.
   - name: kubernetes-browser-delivery
     file: lx-annotate/test_kubernetes_media_proxy.py
     purpose: Exercise the pinned Nginx sidecar with synthetic authorization, byte ranges, and denied direct media access.
@@ -71,6 +77,9 @@ entrypoints:
   - name: boot-recovery-vm
     file: nixtest/boot_recovery_vm_test.nix
     purpose: Exercise gc-02 credential validators, immutable-user PAM login, desktop chooser and delayed Vault dependency recovery in a disposable VM.
+  - name: nginx-config-check
+    file: nixtest/nginx_config_check.nix
+    purpose: Build-time nginx -t check accepts a valid TLS configuration and rejects the 2026-12-04 gc-02 unbalanced-quote failure; flake check nginx-config-check.
   - name: disk-password-custody
     file: test_password_custody.py
     purpose: Verify private one-time disclosure, acknowledgement binding and refusal to reveal credentials without a terminal.

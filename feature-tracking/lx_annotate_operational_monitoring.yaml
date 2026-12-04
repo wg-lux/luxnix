@@ -108,6 +108,7 @@ definition_of_done:
       - Tests cover successful, failed, retried, deferred, cancelled, unknown, and stale timing states.
       - Tests reject unregistered task names, sensitive labels, negative or non-finite durations, arbitrary units and paths, and schema drift.
       - Nix evaluation proves the same monitored service and storage inventory selected for gc-10.
+      - Outbound hub recovery and health jobs use the shared background slice when foreground request throttling is enabled and retain default scheduling when it is disabled.
     required: true
     verification:
       kind: manual

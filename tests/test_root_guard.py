@@ -8,6 +8,7 @@ import subprocess
 
 import pytest
 
+from lx_administration.storage import boot_menu
 from lx_administration.storage import root_guard as guard
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -268,6 +269,56 @@ def test_compatible_generation_outside_retention_window_is_not_a_fallback():
     assert "no-fallback-generation" in codes(
         s, seen(guard.PLAINTEXT, generations=window)
     )
+
+
+def test_accepted_entry_is_a_fallback_after_normal_entries_are_pruned(tmp_path):
+    observed = seen(guard.ENCRYPTED, generations=[])
+    contract = spec("boot-luks")
+    esp = tmp_path / "boot"
+    (esp / "loader/entries").mkdir(parents=True)
+    roots = tmp_path / "nix/var/nix/gcroots"
+    roots.mkdir(parents=True)
+    system = Path(SYSTEM.replace("a" * 32, "b" * 32))
+    storage_spec = tmp_path / system.relative_to("/") / "etc/luxnix"
+    storage_spec.mkdir(parents=True)
+    (storage_spec / "root-storage.json").write_text(json.dumps(contract))
+    payload = tmp_path / "payload"
+    payload.write_bytes(b"synthetic kernel or initrd")
+    boot_menu.publish_entry(
+        esp, boot_menu.ACCEPTED, "Accepted", payload, payload,
+        f"init={system}/init", closure=system, gcroots=roots,
+    )
+    observed["accepted"] = guard.probe_accepted(tmp_path, contract)
+    assert observed["accepted"] == str(system)
+    assert "no-fallback-generation" not in codes(contract, observed)
+    assert guard.probe_accepted(tmp_path, spec("legacy-containers")) is None
+    (roots / "luxnix-accepted-a").unlink()
+    assert guard.probe_accepted(tmp_path, contract) is None
+
+
+def test_failed_replacement_preserves_active_boot_entry(tmp_path, monkeypatch):
+    esp = tmp_path / "boot"
+    (esp / "loader/entries").mkdir(parents=True)
+    roots = tmp_path / "gcroots"
+    roots.mkdir()
+    payload = tmp_path / "payload"
+    payload.write_bytes(b"synthetic kernel or initrd")
+    args = (
+        esp, boot_menu.ACCEPTED, "Accepted", payload, payload, f"init={SYSTEM}/init"
+    )
+    boot_menu.publish_entry(*args, closure=Path(SYSTEM), gcroots=roots)
+    entry = esp / "loader/entries/luxnix-accepted.conf"
+    original = entry.read_bytes()
+
+    def fail_publish(*args, **kwargs):
+        raise OSError("simulated write failure")
+
+    monkeypatch.setattr(boot_menu, "publish_file", fail_publish)
+    with pytest.raises(OSError, match="simulated write failure"):
+        boot_menu.publish_entry(*args, closure=Path(SYSTEM), gcroots=roots)
+    assert entry.read_bytes() == original
+    assert (roots / "luxnix-accepted-a").readlink() == Path(SYSTEM)
+    assert (esp / "EFI/luxnix/luxnix-accepted-a/initrd.efi").is_file()
 
 
 def test_repeated_assessment_is_stable():

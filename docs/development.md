@@ -23,6 +23,11 @@ distribution is kept in the controller extra for its required collections;
 Ansible Core is a transitive dependency rather than a second direct declaration.
 
 Run `devenv tasks run python-quality:check` before submitting Python changes.
+Run `devenv tasks run storage-types:check` for changes in
+`lx_administration/storage`. The locked mypy check uses `storage-types.yml`
+to reject new diagnostics. After fixing typed code, run
+`uv run --locked python scripts/python-quality.py --storage-types --ratchet`
+to remove resolved diagnostics from the baseline.
 `python-quality.yml` pins Ruff, scope and reviewed diagnostic fingerprints.
 The gate permits existing debt to decrease but rejects new diagnostics, even
 when another violation of the same rule was removed in the same file. After

@@ -17,6 +17,7 @@ def test_application_port_alias_and_consumers() -> None:
           service = app.django.port;
           listener = cfg.services.lx-annotate.port;
           environment = cfg.services.lx-annotate.extraEnv.DJANGO_PORT;
+          indexCache = locations."/index.html".extraConfig;
           proxies = lib.mapAttrs (_: location: location.proxyPass)
             (lib.filterAttrs (_: location: location.proxyPass != null) locations);
         };
@@ -44,6 +45,7 @@ def test_application_port_alias_and_consumers() -> None:
     for case, port in expected:
         assert case["role"] == case["service"] == case["listener"] == port
         assert case["environment"] == str(port)
+        assert 'add_header Cache-Control "no-cache, must-revalidate";' in case["indexCache"]
         assert "/" in case["proxies"]
         assert "/api/media/videos/" in case["proxies"]
         assert set(case["proxies"].values()) == {f"http://127.0.0.1:{port}"}

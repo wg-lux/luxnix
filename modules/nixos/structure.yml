@@ -34,6 +34,9 @@ entrypoints:
 - name: storage-login-access
   file: luxnix/storage-access/default.nix
   purpose: Authenticate per-account OpenBao wraps at login and serialize remote storage lock/unlock without logout shutdown.
+- name: nginx-config-check
+  file: services/nginx-config-check/default.nix
+  purpose: Fail the system build through system.checks when the host's nginx binary rejects its rendered configuration; sandbox runner in check.nix.
 - name: podman
   file: services/podman/default.nix
   purpose: Own container DNS, Docker compatibility and NVIDIA integration; legacy Podman switches are aliases.

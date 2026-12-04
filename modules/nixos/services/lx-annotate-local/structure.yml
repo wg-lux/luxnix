@@ -10,6 +10,7 @@ responsibilities:
 - Reject complete control-directory unit overrides before switching to a generated deployment.
 - Supply the immutable report-embedding model path to the shared application environment.
 - Coordinate workers, OS-provided storage paths, secret handles and hub interfaces
+- Apply foreground request throttling to outbound hub recovery and health jobs when enabled.
 boundaries:
 - Disk unlock and mount policy belongs to luxnix.storage.operatorUnlocked, not the application
 - Application business logic belongs in the upstream wheel
@@ -36,7 +37,7 @@ entrypoints:
   purpose: Capture outbound hub transfer counts before a switch and fail acceptance when records, completions or failure classes regress.
 - name: start-retry
   file: subservices/lx-annotate-start-retry.nix
-  purpose: Re-queue enabled web and worker units left inactive after a failed start dependency; never resets failed units.
+  purpose: Re-queue enabled web, worker and hub nginx units left inactive after a failed start dependency; preserve their startup gates.
 - name: module
   file: default.nix
   purpose: Inspect module ownership and interfaces.

@@ -8,6 +8,7 @@ with ctx;
       (mkLxAnnotateAppService {
         description = "Classify LX-Annotate outbound hub transfer health";
         wantedBy = [ ];
+        background = true;
         after = [
           "lx-annotate-celery-hub-transfer-worker.service"
           "lx-annotate-hub-node-provisioning.service"

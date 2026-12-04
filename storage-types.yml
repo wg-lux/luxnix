@@ -1,0 +1,44 @@
+schema_version: 1
+mypy_version: 1.19.1
+baseline:
+  "lx_administration/storage/boot.py":
+    import-not-found: {"6adad9d8093594152907dfc817005700": 1}
+    no-redef: {"9b862fcd5c024e6dea037352195467fb": 1, "aa374a607678c94b1329582922c494af": 1, "b93d642da2215f2a67b1af71190b6285": 1}
+  "lx_administration/storage/boot_password.py":
+    import-not-found: {"26adc2450c7808c3b8500dae5f4e13da": 1, "7c45895141d74a97046359b4c078e89d": 1}
+    no-redef: {"4f28032086c913a4adebc715304da29b": 1, "e31edd2e8a956421cafbae4c0ea4c8e0": 1}
+  "lx_administration/storage/boot_setup.py":
+    arg-type: {"b3f64884c473134ae802e9bda5dfb309": 1, "bad2558de4380132d2951b528df5c084": 1, "d2793bc672b565de8730217f4c1f2ff0": 1}
+    attr-defined: {"d3c7129cf15eeffeb32dd29b90db4041": 1}
+    return-value: {"c51688a0120a09cd55a05f0f7f8d1bdb": 1}
+    union-attr: {"1c8213cf1a507629321aa177f05e784f": 1, "3465575219f0f8c92d3e4ec70e006f62": 1}
+  "lx_administration/storage/credential_backup.py":
+    arg-type: {"2b8f4c80db8ce84354d72dc4046a23d6": 1, "69756a5cf3569add140b433c37133d51": 1, "d119ef3a9bf018460018ba5990b275c0": 1}
+    assignment: {"917ee966471fc827dfa356e5cb4e58e0": 1}
+    index: {"74efab1560b8fb7d85fb544e0bb952ca": 1}
+    union-attr: {"3874cc4a7876d0ada6d41f164ed3636b": 1, "e70c54ec759b3cbd9d7463bc9af94115": 1}
+    var-annotated: {"0856b6ae16df725cd131f4077aee5536": 1, "8a8d2281c9febabb6ba717eb0eef4f71": 1}
+  "lx_administration/storage/login_access.py":
+    import-not-found: {"7067129c53a3eaabf5124895d2ffa50a": 1, "d04a5c87a0e8c6553c50aede2585fccd": 1}
+  "lx_administration/storage/migration_archive.py":
+    import-not-found: {"78c39d7b660416d47078aa0e73ab8eb1": 1}
+    no-redef: {"703dfec2be88f7a4ea835598ca6037a3": 1, "931026e63bd914aed76e339a654568b0": 1}
+  "lx_administration/storage/migration_boot.py":
+    assignment: {"4c5a4dbbce1f31e0bcb244e1c9bdd62a": 1}
+    index: {"f13bc48eb84fd2f6fbfc11f60591a51b": 1}
+  "lx_administration/storage/operator_migration.py":
+    import-not-found: {"dd76f11b32c65923b2c87a3319a37fd2": 1}
+    no-redef: {"688be4cbeec231063a12295402e45024": 1}
+  "lx_administration/storage/readiness.py":
+    attr-defined: {"7514b882759f61f0fa8aa8d525187f62": 1}
+    index: {"75433a0cf61eae938ea1786194e686e0": 1, "8c98bdf9a3901f733b415a784a7f76f6": 1, "dfe8d6771ff6e1430ac786a97a6c37af": 1}
+  "lx_administration/storage/root_guard.py":
+    arg-type: {"0499906c72dd70f309f1b60879e5f327": 1}
+    import-not-found: {"7c45895141d74a97046359b4c078e89d": 1, "d69444faf2478a36fad04d4537c9d4f6": 1}
+    no-redef: {"48c0a27cf761229b3e085a157e72538e": 1, "e31edd2e8a956421cafbae4c0ea4c8e0": 1}
+  "lx_administration/storage/root_recovery.py":
+    import-not-found: {"a4900698f9c089eb3a904e2fbb8bf0e3": 1}
+    no-redef: {"6e4498e17f746f0bbac2abce7c51b42f": 1}
+  "lx_administration/storage/snapshot.py":
+    import-not-found: {"5196af2a9f5c9fb85639659bae94199e": 1, "e4509de9be71a053b7b45da6a60cf619": 1}
+    no-redef: {"38af924089628d6f958646619509f48e": 1, "4440fc8f129d5d2cca4e9384a3786cc8": 1, "d5a0669730a94c8c3a2679529c9767bc": 1, "db0b70cb338deaa55b3b19251d6d7992": 1, "f0ff60970ab4ee7e74c020f8aa0e7b80": 1}

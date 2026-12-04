@@ -88,6 +88,12 @@ entrypoints:
   - name: recovery-image
     file: recovery-image.nix
     purpose: Self-contained recovery ISO and tool with no host closure or application dependency.
+  - name: boot-menu
+    file: boot_menu.py
+    purpose: Publish the accepted generation and standalone recovery entry outside regular systemd-boot generation rotation.
+  - name: recovery-console
+    file: recovery-console.nix
+    purpose: Boot an offline RAM system and require a fresh console challenge signed by the dedicated recovery key.
   - name: migration-lifecycle
     file: migration_lifecycle.py
     purpose: Durable, ordered migration stages; history only and never proof of disk state.

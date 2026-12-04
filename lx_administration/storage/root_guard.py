@@ -385,6 +385,39 @@ def probe_generations(root: Path, esp: str = "/boot") -> list[dict]:
     return sorted(generations, key=lambda item: item["number"])
 
 
+def probe_accepted(root: Path, spec: dict) -> str | None:
+    """Verify a manually retained system matches the incoming disk contract."""
+    if spec["bootloader"]["kind"] != "systemd-boot":
+        return None
+    esp = under(root, spec["bootloader"]["esp"])
+    entry = esp / "loader/entries/luxnix-accepted.conf"
+    try:
+        contents = entry.read_text()
+        kernel = re.search(
+            r"(?m)^linux /EFI/luxnix/luxnix-accepted-([ab])/kernel\.efi$", contents
+        )
+        init = re.search(r"(?m)^options init=(/nix/store/[^/\s]+)/init\b", contents)
+        if kernel is None or init is None:
+            return None
+        slot = kernel[1]
+        payload = esp / "EFI/luxnix" / f"luxnix-accepted-{slot}"
+        initrd = f"initrd /EFI/luxnix/luxnix-accepted-{slot}/initrd.efi"
+        if initrd not in contents.splitlines() or not all(
+            (payload / name).is_file() for name in ("kernel.efi", "initrd.efi")
+        ):
+            return None
+        gcr = under(root, f"/nix/var/nix/gcroots/luxnix-accepted-{slot}")
+        if os.readlink(gcr) != init[1]:
+            return None
+        accepted = json.loads(contract_path(init[1], root).read_text())
+        fields = ("host", "layout", "root", "mounts", "initrd")
+        if all(accepted[field] == spec[field] for field in fields):
+            return init[1]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
 def probe_esp(root: Path, esp: str, system: str | None) -> dict | None:
     path = under(root, esp)
     try:
@@ -446,6 +479,7 @@ def observe(spec: dict, *, root: Path = Path("/"), system: str | None = None) ->
         "receipt": probe_receipt(root, partition),
         "esp": probe_esp(root, spec["bootloader"]["esp"], system),
         "generations": probe_generations(root, spec["bootloader"]["esp"]),
+        "accepted": probe_accepted(root, spec),
         "firmware_efi": Path("/sys/firmware/efi").is_dir(),
     }
 
@@ -674,7 +708,8 @@ def capacity_findings(
     if limit is not None:
         retained = retained[-(limit - 1) :] if limit > 1 else []
     usable = [item for item in retained if item["root"] == kind and item.get("on_esp")]
-    if not first_install and not usable:
+    accepted = seen.get("accepted")
+    if not first_install and not usable and accepted in {None, system}:
         findings.append(
             Finding(
                 "no-fallback-generation",
@@ -915,6 +950,8 @@ def status(spec: dict, root: Path = Path("/")) -> int:
         f"{seen['signature'] or 'unknown'}; state: {partition_kind}"
     )
     print(f"Mounted root state: {mounted_kind}")
+    if seen.get("accepted"):
+        print(f"Last accepted EFI entry matches this contract: {seen['accepted']}")
     print("Retained generations (declared root layouts; boot success is unverified):")
     for item in seen["generations"]:
         if kind == UNKNOWN or item["root"] is None:

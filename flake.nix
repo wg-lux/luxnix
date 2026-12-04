@@ -286,6 +286,10 @@
           repoRoot = ./.;
           multidisk = true;
         };
+        nginx-config-check = import ./tests/nixtest/nginx_config_check.nix {
+          pkgs = inputs.nixpkgs.legacyPackages.${system};
+          repoRoot = ./.;
+        };
         root-guard = import ./tests/nixtest/root_guard_vm_test.nix {
           pkgs = inputs.nixpkgs.legacyPackages.${system};
           repoRoot = ./.;
@@ -358,6 +362,16 @@
     in
     inputs.nixpkgs.lib.recursiveUpdate base {
       lib.migrationEnvironment = spec: import ./conf/migration-environment.nix { inherit inputs spec; };
+      lib.localRecovery =
+        { system, ... }@args:
+        let
+          recovery = import ./lx_administration/storage/recovery-image.nix {
+            inherit system;
+            inherit (inputs) nixpkgs;
+            repoRoot = ./.;
+          };
+        in
+        recovery.console (builtins.removeAttrs args [ "system" ]);
       packages = builtins.mapAttrs (
         system: packages:
         let
@@ -370,6 +384,7 @@
         packages
         // {
           luxnix-boot-recover = recovery.recoverTool;
+          luxnix-boot-menu = recovery.menuTool;
           luxnix-recovery-iso = recovery.iso;
         }
       ) nixtestPackages;

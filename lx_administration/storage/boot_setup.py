@@ -7,6 +7,7 @@ from enum import StrEnum
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import socket
 import subprocess
@@ -393,6 +394,7 @@ def encrypt_in_place(
             "writes. Use --apply for typed approval."
         )
         return
+    require_staged_boot(plan)
     require_mains_power()
     confirmation(plan)
     if (
@@ -516,6 +518,35 @@ def keep_header_backup(state: Path, plan: dict, device: str) -> None:
     )
 
 
+STAGED_BOOT_FIX = (
+    "stage this host's migration entry with `devenv shell migration-boot prepare`, "
+    "boot it at the console, then rerun this step from that environment"
+)
+
+
+def require_staged_boot(plan: dict) -> None:
+    """Refuse, before any approval or disk write, to convert outside the staged entry.
+
+    Only for hosts whose admission requires it; others keep the warning below.
+    """
+    from lx_administration.storage import migration_boot
+
+    if migration.admission(plan["spec"])["staged_boot"] != "required":
+        return
+    host = plan["spec"]["host"]
+    selected = migration_boot.loader_variable("LoaderEntrySelected") or ""
+    if not re.fullmatch(
+        rf"{re.escape(migration_boot.MIGRATION_PREFIX + host)}-[0-9a-f]{{16}}\.conf",
+        selected,
+    ):
+        raise migration.MigrationError(
+            f"{host} requires conversion from its staged migration boot entry, so a "
+            "reboot before installation returns to recovery; this environment was "
+            f"started from {selected or 'an unknown entry'}. Nothing was changed",
+            fix=STAGED_BOOT_FIX,
+        )
+
+
 def hold_boot(state: Path, plan: dict, initial: dict) -> dict:
     """Before the root changes, point the boot default back at this environment.
 
@@ -528,6 +559,14 @@ def hold_boot(state: Path, plan: dict, initial: dict) -> dict:
     lifecycle.record_evidence(
         state, plan["plan_id"], "boot_default_hold", hold, initial=initial
     )
+    if not hold["held"] and (
+        migration.admission(plan["spec"])["staged_boot"] == "required"
+    ):
+        raise migration.MigrationError(
+            "The boot default could not be held on the staged migration entry; "
+            "nothing on the disk was changed",
+            fix=STAGED_BOOT_FIX,
+        )
     if not hold["held"]:
         print(
             "WARNING: this environment was not started from the staged LuxNix "
@@ -725,6 +764,12 @@ def advance(state: Path, *, apply: bool = False) -> NextStep:
                     "The system is installed. Next: cold boot it and do physical "
                     "acceptance. Nothing reboots automatically."
                 )
+                if migration.admission(plan["spec"])["first_cold_boot"] == "console":
+                    print(
+                        "This host requires an operator at the physical console for "
+                        "the first encrypted cold boot: power off, power on, unlock "
+                        "and log in there. Do not start it remotely."
+                    )
         case Action.ASSESS | Action.RECOVER | Action.INSTALL_RECOVERY | Action.ACCEPT:
             raise migration.MigrationError(step.reason, fix=next_command(step, state))
     return next_step(state)
@@ -844,7 +889,9 @@ def target_spec(config_path: Path, host: str) -> tuple[dict, Path]:
             + "\n".join(f"  {i}. {fix}" for i, (_, fix) in enumerate(problems, 1))
             + f"\n  See {SELECTING_DOC}",
         )
-    spec = settings.hosts[host].model_dump(mode="json") | {
+    # An unset admission block stays out of the spec, so existing plans keep
+    # their identity.
+    spec = settings.hosts[host].model_dump(mode="json", exclude_none=True) | {
         "schema_version": 1,
         "host": host,
         "checkout": str(config.nix_output),

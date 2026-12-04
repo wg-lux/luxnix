@@ -148,6 +148,36 @@ State belongs to the planning operator and stays private; root in the RAM
 environment uses it and hands new files back. Conversion starts with targets
 unmounted, swap off and no conflicting mappings.
 
+### Strict admission per host
+
+A host can require more than the fleet contract before its root is converted.
+Add an `admission` block to `boot_storage.hosts.<host>`; each omitted field keeps
+the fleet default, and a host without the block plans exactly as before:
+
+```yaml
+boot_storage:
+  hosts:
+    <host>:
+      # hardware_uuid, root_encryption, installation, source_retention, disks
+      admission:
+        backup: restore-tested        # default: any
+        recovery_usb_boots: both      # default: not-required
+        staged_boot: required         # default: advisory
+        first_cold_boot: console      # default: any
+```
+
+| Setting | Effect |
+| --- | --- |
+| `backup: restore-tested` | The guide offers no waiver, and the automatic copy counts only when named again after its restore was tested. Provisioning refuses to start unless the reviewed recovery assessment records a `restore-tested` backup on a disk outside the selected ones. A conversion that already started is never blocked from finishing. |
+| `recovery_usb_boots: both` | Adds `luxnix_recovery_usb_booted` and `minimal_usb_booted` to the recovery assessment: both [recovery USBs](boot-storage-recovery.md#build-recovery-media-first) were booted from the firmware menu on this machine. |
+| `staged_boot: required` | Conversion runs only from this host's staged migration entry (`devenv shell migration-boot prepare`), checked through `LoaderEntrySelected` before the typed approval and passphrases. If the boot default then cannot be held on that entry, it stops before any disk write instead of warning. |
+| `first_cold_boot: console` | Adds `first_cold_boot_attended` to acceptance and reminds the operator after installation: the first encrypted cold boot is attended at the physical console, not started or unlocked remotely. |
+
+The block becomes part of the plan, so adding or changing it requires a new plan.
+gc-06 has no reviewed automatic backup coverage (it is not in
+`migration-policy.yml`). Enroll it only with all four strict settings; a repository
+test refuses any other `admission` for gc-06.
+
 ### Replacing a saved plan
 
 Status, next-step inspection, verification and previews only read. Planning or the
@@ -381,7 +411,9 @@ media.
 
 The guide records each backup outcome as `copy-verified` (the automatic backup),
 `restore-tested` (operator-reported) or, by a named decision confirmed with
-`ACKNOWLEDGED`, as `risk-accepted`. Custody and
+`ACKNOWLEDGED`, as `risk-accepted`. A host with
+[`backup: restore-tested`](#strict-admission-per-host) accepts only
+`restore-tested`. Custody and
 a passing preflight cover credentials; the data backup is its own evidence.
 
 The guide prepares or opens custody, copies only missing credentials and verifies

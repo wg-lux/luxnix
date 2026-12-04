@@ -83,7 +83,7 @@ IDs, annotations and segment boundaries. Its encrypted database backup and repai
 receipt remain retained. Videos 3–4 are incomplete gc-10 transfers awaiting media;
 the operator confirmed that gc-10 is offline but recoverable.
 
-The gs-02-only `runtime.requireVideoTimelineBackfill = false` policy permits
+On the gs-02 hub, `runtime.requireVideoTimelineBackfill = false` permits
 startup after post-schema timeline recovery failures; schema and per-video
 integrity failures remain enforced. NVIDIA services currently fail because no
 NVIDIA GPU is detected. These failures caused guarded live activation to roll
@@ -98,6 +98,15 @@ root and data as a separate maintenance operation.
 The repository describes intent, not live state. Inspect the host before
 acting. Do not activate the boot-LUKS configuration on an old disk layout: it
 does not convert storage (see [temporary compatibility](boot-storage-migration.md#temporary-compatibility-and-removal)).
+
+## Local annotation during hub outages
+
+The gc-02 and gc-10 configurations reuse previously accepted Vault-managed
+credentials during a transient outage. The local web and worker checks do
+not require the hub transfer worker. Database migrations still run before
+startup, and the scheduled worker recovers existing media timelines in the
+background. Where a local Django password account is already configured, it
+can be used while the Keycloak provider is unavailable.
 
 ## Rules until migration is accepted
 

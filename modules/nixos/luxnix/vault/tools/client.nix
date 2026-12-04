@@ -29,7 +29,7 @@ let
     [
       "${pkgs.python3}/bin/python3"
       "-I"
-      (toString hubSecretHelper)
+      "${hubSecretHelper}"
       "--state-dir"
       hubSecretStateDir
       "--cli"
