@@ -67,6 +67,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Nix refuses to evaluate a shallow Git checkout.
       - uses: DeterminateSystems/determinate-nix-action@v3
       - name: Run full Nix quality checks
         run: nix develop .#default --command python3 scripts/nix-quality.py --full --json > nix-quality-report.json
@@ -84,6 +86,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Nix refuses to evaluate a shallow Git checkout.
       - uses: DeterminateSystems/determinate-nix-action@v3
       - name: Run repository and tracker contracts with locked dependencies
         run: >-
