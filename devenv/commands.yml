@@ -323,6 +323,7 @@ commands:
     effects:
       - wizard encrypt --step format-usb requires an explicit whole USB by-id path and typed approval to erase and verify one ext4 partition. Never starts migration.
       - migrate --backup streams PostgreSQL then application files to local space with a separate custody key. Backup free previews one ID and requires --apply and typed confirmation to delete it.
+      - Run migrate as the operator. If firmware denies one-shot readback, only that read is retried with sudo. Git and Devenv keep the operator identity.
       - migrate --launch-ram offers unsigned one-shot staging after recovery review and requires separate typed confirmation to reboot. Secure Boot requires signed staging.
       - ram push sends the operator helper and settings and builds under normal target Nix trust; it never starts RAM or changes boot entries.
       - ram checks the prepared host, revision, helper and artifact hashes and invokes the existing kexec wrapper; only --apply with typed confirmation loads it.

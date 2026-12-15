@@ -339,6 +339,14 @@ explains each item.
    devenv shell luxnix migrate --backup --launch-ram
    ```
 
+   Keep Devenv and Git under your own account. If firmware access is restricted,
+   the guide uses sudo to read the one-shot entry after staging.
+   It checks the entry again before reboot. Leave EFI permissions unchanged.
+   If a run printed `Armed` and then failed on `LoaderEntryOneShot`, keep the
+   recovery drive connected. Compare the one-shot entry in `sudo bootctl status`
+   with the exact ID printed after `Armed`. If they match and the plan is unchanged,
+   continue with the attended restart. If either check fails, stop and investigate.
+
    The guide checks hardware and credentials, records recovery evidence, then
    offers a [PostgreSQL and file copy](boot-storage-migration.md#local-application-copies)
    using free space under your home directory. Supply `--backup /absolute/directory`

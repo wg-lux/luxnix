@@ -641,11 +641,26 @@ def prepare(args) -> None:
         print("Verified; no boot state changed. Repeat prepare with --apply to arm.")
 
 
+def _sudo_read(path: Path) -> bytes:
+    return subprocess.run(
+        ["sudo", "--", store_tool("cat"), str(path)],
+        check=True,
+        stdout=subprocess.PIPE,
+    ).stdout
+
+
 def loader_variable(name: str) -> str | None:
     path = sb.EFIVARS / f"{name}-{LOADER_GUID}"
-    if not path.exists():
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
         return None
-    return path.read_bytes()[4:].decode("utf-16-le").rstrip("\0")
+    except PermissionError:
+        # Only the operator's post-stage readback needs elevated EFI access.
+        if name != "LoaderEntryOneShot" or os.geteuid() == 0:
+            raise
+        data = _sudo_read(path)
+    return data[4:].decode("utf-16-le").rstrip("\0")
 
 
 def require_default(esp: Path, entry: str) -> None:
@@ -746,13 +761,7 @@ def hardware_uuid() -> str:
     try:
         return path.read_text().strip().lower()
     except PermissionError:
-        result = subprocess.run(
-            ["sudo", "--", store_tool("cat"), str(path)],
-            check=True,
-            text=True,
-            stdout=subprocess.PIPE,
-        )
-        return result.stdout.strip().lower()
+        return _sudo_read(path).decode().strip().lower()
 
 
 def require_machine(spec: dict, host: str, certificate: Path) -> None:

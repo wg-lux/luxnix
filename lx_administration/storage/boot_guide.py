@@ -316,6 +316,16 @@ def launch(state: Path, step: setup.NextStep, controller: str | None) -> None:
 
     expected_entry = None
 
+    def read_oneshot() -> str | None:
+        try:
+            return boot.loader_variable("LoaderEntryOneShot")
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            raise migration.MigrationError(
+                "Cannot verify the scheduled one-shot boot. It may still be armed",
+                fix=f"check that sudo bootctl status shows {expected_entry} as the "
+                "one-shot entry before restarting at the console",
+            ) from error
+
     def before_stage(image: dict, sha256: str) -> None:
         nonlocal expected_entry
         expected_entry = boot.entry_name(step.host, sha256)
@@ -359,7 +369,7 @@ def launch(state: Path, step: setup.NextStep, controller: str | None) -> None:
                     fix="see docs/migration-environment.md#3-build",
                 )
             boot.main(command, before_stage=before_stage)
-            entry = boot.loader_variable("LoaderEntryOneShot")
+            entry = read_oneshot()
             if not entry or entry != expected_entry:
                 raise migration.MigrationError("Cannot confirm one-shot RAM entry")
             phrase = f"REBOOT {step.host}"
@@ -369,10 +379,7 @@ def launch(state: Path, step: setup.NextStep, controller: str | None) -> None:
             ):
                 print("One-shot entry remains armed for the next restart.")
                 return
-            if (
-                setup.next_step(state) != step
-                or boot.loader_variable("LoaderEntryOneShot") != entry
-            ):
+            if setup.next_step(state) != step or read_oneshot() != entry:
                 raise migration.MigrationError("One-shot entry changed; reboot refused")
             try:
                 recovery_media.privileged("systemctl", "reboot")

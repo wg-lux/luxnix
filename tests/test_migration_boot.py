@@ -1516,12 +1516,33 @@ def test_the_hardware_uuid_is_read_through_sudo_for_an_operator(monkeypatch):
         boot.subprocess,
         "run",
         lambda argv, **kw: calls.append(argv)
-        or SimpleNamespace(stdout="E0118E2D-E0C4-9844-A4EB-9FE2B5747B0D\n"),
+        or SimpleNamespace(stdout=b"E0118E2D-E0C4-9844-A4EB-9FE2B5747B0D\n"),
     )
     assert boot.hardware_uuid() == "e0118e2d-e0c4-9844-a4eb-9fe2b5747b0d"
     assert calls == [
         ["sudo", "--", "/nix/store/x/bin/cat", "/sys/class/dmi/id/product_uuid"]
     ]
+
+
+def test_loader_reads_only_elevate_one_shot_for_operator(tmp_path, monkeypatch):
+    monkeypatch.setattr(boot.sb, "EFIVARS", tmp_path)
+    name = "LoaderEntryOneShot"
+    path = tmp_path / f"{name}-{boot.LOADER_GUID}"
+    monkeypatch.setattr(boot, "_sudo_read", lambda _: pytest.fail("unexpected sudo"))
+    assert boot.loader_variable(name) is None
+    path.write_bytes(bytes(4) + "selected.conf\0".encode("utf-16-le"))
+    assert boot.loader_variable(name) == "selected.conf"
+
+    def denied(path):
+        raise PermissionError(path)
+
+    monkeypatch.setattr(Path, "read_bytes", denied)
+    monkeypatch.setattr(boot.os, "geteuid", lambda: 1000)
+    with pytest.raises(PermissionError):
+        boot.loader_variable("LoaderEntryDefault")
+    monkeypatch.setattr(boot.os, "geteuid", lambda: 0)
+    with pytest.raises(PermissionError):
+        boot.loader_variable(name)
 
 
 def test_store_tool_executes_the_multicall_command(tmp_path):
