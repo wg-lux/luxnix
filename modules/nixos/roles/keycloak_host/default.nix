@@ -15,7 +15,11 @@ let
     else
       sensitiveServicesGroupName;
 
-  vpnServiceName = "openvpn-${config.roles.aglnet.client.networkName}.service";
+  # Follow whichever aglnet role runs here: a VPN server host (h-01) has the
+  # client role disabled.
+  aglnetRole =
+    if config.roles.aglnet.host.enable then config.roles.aglnet.host else config.roles.aglnet.client;
+  vpnServiceName = "openvpn-${aglnetRole.networkName}.service";
   keycloakServiceDependencies = [
     vpnServiceName
     "keycloak-db-setup.service"
@@ -118,9 +122,25 @@ in
     };
 
     adminInitialPassword = mkOption {
-      type = types.str;
-      default = "admin";
-      description = "Admin initial password for keycloak";
+      type = types.nullOr types.str;
+      default = null;
+      description = ''
+        Deprecated: puts the password in the world-readable Nix store.
+        Use adminInitialPasswordFile instead; set a string only for testing.
+      '';
+    };
+
+    adminInitialPasswordFile = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "/etc/secrets/vault/SCRT_roles_system_password_keycloak_host_admin_initial_password";
+      description = ''
+        File holding the initial Keycloak admin password, read at runtime by
+        keycloak-prepare-admin-env.service into /run/keycloak-admin-env (root,
+        0600) so the value never enters the Nix store. Keycloak only uses it for
+        its first bootstrap. When set and the file is missing, Keycloak does
+        not start.
+      '';
     };
 
     homeDir = mkOption {
@@ -239,7 +259,33 @@ in
               "${sslCertGroupName}"
               "networkmanager"
             ];
+            # "-" keeps the file optional; systemd reads it as root.
+            EnvironmentFile = mkIf (cfg.adminInitialPasswordFile != null) [ "-/run/keycloak-admin-env" ];
           };
+        };
+
+        # Bootstrap admin credentials from the secret file, outside the Nix store.
+        keycloak-prepare-admin-env = mkIf (cfg.adminInitialPasswordFile != null) {
+          description = "Write Keycloak bootstrap admin credentials from the secret file";
+          before = [ "keycloak.service" ];
+          requiredBy = [ "keycloak.service" ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+          };
+          script = ''
+            set -euo pipefail
+            secret_file=${escapeShellArg cfg.adminInitialPasswordFile}
+            env_file=/run/keycloak-admin-env
+            if [ ! -f "$secret_file" ]; then
+              echo "keycloak-prepare-admin-env: $secret_file not found; deploy it before starting Keycloak" >&2
+              exit 1
+            fi
+            umask 077
+            password="$(tr -d '\n' < "$secret_file")"
+            printf 'KC_BOOTSTRAP_ADMIN_USERNAME=%s\nKC_BOOTSTRAP_ADMIN_PASSWORD=%s\n' \
+              ${escapeShellArg cfg.adminUsername} "$password" > "$env_file"
+          '';
         };
 
         # Set up keycloak database user password
@@ -316,9 +362,11 @@ in
       };
     };
 
-    networking.firewall.allowedTCPPorts = [ conf.port ];
-    # TODO (keycloak-host owner): restrict this port to the configured VPN
-    # interface after generic-settings exports the interface name.
+    # VPN only: on a public-IP host (Hetzner) Keycloak must not be reachable
+    # from the internet; nginx proxies to it over the VPN.
+    networking.firewall.interfaces.${config.services.ssh.network.vpnInterface}.allowedTCPPorts = [
+      conf.port
+    ];
 
   };
 

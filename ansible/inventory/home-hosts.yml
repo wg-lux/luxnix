@@ -30,7 +30,4 @@ hosts:
   gc-10: {}
   c-01:
     use_default_groups: false
-  h-01:
-    extra_groups:
-      - group_home_git_maddonix
-      - group_home_networking
+  h-01: {}

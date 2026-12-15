@@ -55,6 +55,9 @@ entrypoints:
 - name: base-server
   file: roles/base-server/default.nix
   purpose: Compose the common baseline and development tools without selecting a desktop; inventory selects existing server desktops explicitly.
+- name: hetzner
+  file: roles/hetzner/default.nix
+  purpose: Hetzner cloud baseline (systemd-resolved DNS, passwordless wheel sudo, bootstrap admin key and optional public SSH before VPN cutover).
 - name: endoreg-client-safety
   file: roles/endoreg-client/default.nix
   purpose: Require encrypted storage and reject unaccepted unattended unlock for every EndoReg client role consumer.

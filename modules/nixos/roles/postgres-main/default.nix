@@ -31,7 +31,11 @@ in
   };
 
   config = mkIf cfg.enable {
-    networking.firewall.allowedTCPPorts = [ postgresqlPort ];
+    # VPN only: postgres listens on localhost and the VPN address and must
+    # never be reachable from a public interface.
+    networking.firewall.interfaces.${config.services.ssh.network.vpnInterface}.allowedTCPPorts = [
+      postgresqlPort
+    ];
     services.luxnix.postgresql.listen_addresses = cfg.listen_addresses;
 
     # Allow SSH Access for postgres user
