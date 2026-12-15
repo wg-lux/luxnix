@@ -6,6 +6,43 @@ generation model, see [Autoconf and Local Inventory](./autoconf.md).
 
 ## Development environment commands
 
+### Prepare the local environment file
+
+Every `devenv shell ...` and `devenv tasks run ...` command loads its settings
+through secretspec. `devenv.yaml` enables secretspec with the `dotenv`
+provider, so values come from a `.env` file in the repository root. The file is
+local-only and git-ignored (`**.env` in `.gitignore`); never commit it.
+
+`secretspec.toml` (profile `default`) requires two keys; the rest have
+defaults derived from them:
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `HOME_DIR` | yes | Your home directory; `CONFIG_DIR` defaults to `{HOME_DIR}/.config` |
+| `WORKING_DIR` | yes | Absolute path of this LuxNix checkout; local storage defaults live below `{WORKING_DIR}/data/` |
+| `CONFIG_DIR`, `STORAGE_FAST_ROOT`, `STORAGE_PERSISTING_*` | no | Local storage tooling overrides; omit unless you need them |
+
+Create the file once from the repository root before the first Devenv command:
+
+```bash
+cat > .env <<EOF
+HOME_DIR=$HOME
+WORKING_DIR=$(pwd)
+EOF
+```
+
+The result looks like `HOME_DIR=/home/<user>` and
+`WORKING_DIR=/home/<user>/luxnix`. The `devenv shell` entry hook rewrites
+`.env` with exactly these two values on every shell entry (see `enterShell` in
+`devenv.nix`), so optional keys added to `.env` by hand do not persist.
+
+secretspec's `require_reason` policy (default: agents) refuses non-interactive
+and agent access until a reason is given. Agents and automation set
+`SECRETSPEC_REASON` per command, for example
+`SECRETSPEC_REASON="docs check before PR" devenv tasks run docs:check`.
+
+### Python tooling and quality gates
+
 LuxNix currently supports Python 3.12. The upper bound below 3.13 is deliberate
 while controller password hashing depends on Passlib's deprecated `crypt`
 compatibility. A maintained hashing-backend migration and installed-artifact
@@ -28,7 +65,8 @@ Run `devenv tasks run storage-types:check` for changes in
 to reject new diagnostics. After fixing typed code, run
 `uv run --locked python scripts/python-quality.py --storage-types --ratchet`
 to remove resolved diagnostics from the baseline.
-`python-quality.yml` pins Ruff, scope and reviewed diagnostic fingerprints.
+`python-quality.yml` pins Ruff, scope, the 120-character line limit and reviewed
+diagnostic fingerprints.
 The gate permits existing debt to decrease but rejects new diagnostics, even
 when another violation of the same rule was removed in the same file. After
 fixing debt, `uv run --locked python scripts/python-quality.py --ratchet` removes
@@ -115,12 +153,18 @@ Use this workflow when adding command-line tools for EndoReg client machines:
 3. Keep service modules limited to hard runtime dependencies.
 4. Put host-only packages in the corresponding inventory variables or host
    configuration.
-5. Rebuild and verify the target host:
+5. Build the host configuration, activate it, and verify the command:
 
    ```bash
-   sudo nixos-rebuild switch --flake .#<host>
-   command -v <package-command>
+   nix build '.#nixosConfigurations.<host>.config.system.build.toplevel' --no-link
+   devenv shell safe-switch <host>   # remote host, from the controller checkout
+   ssh <host> command -v <package-command>
    ```
+
+   Only on the machine you are sitting at, activate from a local terminal with
+   `nh os switch . --accept-flake-config` instead. Never run
+   `nixos-rebuild switch`, `nh os switch` or `nho` over SSH; see
+   [Safe remote activation](deployment-guide.md#safe-remote-activation).
 
 ## Configure a Home Manager Git identity
 

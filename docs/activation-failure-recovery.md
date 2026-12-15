@@ -4,7 +4,7 @@
 
 **Scope:** NixOS activation failures involving NVIDIA CDI and Vault hub client certificates
 
-## Nvidia driver mismatch
+## NVIDIA driver mismatch
 
 ### Evidence
 
@@ -18,23 +18,23 @@
 - readlink -f /run/current-system
 - readlink -f /run/booted-system
 
-**Prevention:** The shared GPU configuration checks the loaded module before live activation. A driver version change requires staging for boot and a maintenance reboot. This check also catches an already partially activated driver update.
+**Prevention:** Shared GPU configuration checks the loaded module before activation. Stage driver changes for boot and reboot during maintenance. This also catches partial updates.
 
 ### Recovery
 
-- Verify the target host, reviewed revision, locked inputs, and clean source tree.
-- Build and validate that exact configuration using the canonical project workflows.
-- With operator authorization, stage it using nixos-rebuild boot and reboot the selected host.
+- Verify the target, reviewed revision, locked inputs, and clean source tree.
+- Build and validate that configuration with the canonical workflows.
+- With authorization, stage it using `nixos-rebuild boot` and reboot the host.
 - Verify nvidia-smi and nvidia-container-toolkit-cdi-generator.service after boot.
 
-**Caution:** A failed test activation may already have changed /run/current-system without selecting that generation for the next boot. Do not assume a reboot alone will select the intended generation. Do not suppress CDI failure or unload in-use GPU modules to make activation appear successful.
+**Caution:** Failed test activation may change `/run/current-system` without selecting that generation for boot. A reboot alone may not select it. Do not suppress CDI errors or unload in-use modules.
 
 ## Vault client certificate
 
 ### Evidence
 
-- A certificate requiring renewal triggers fresh AppRole authentication.
-- Authentication failure is classified without logging raw Vault responses or credentials.
+- Renewal triggers fresh AppRole authentication.
+- Failures are classified without logging raw Vault responses or credentials.
 
 ### Inspect
 
@@ -53,6 +53,6 @@
 
 **`vault-error`:** Inspect enrollment status; the error has not established a specific cause.
 
-**Runbook:** `docs/vault-hub-machine-enrollment.md`
+**Runbook:** [Vault hub machine enrollment](vault-hub-machine-enrollment.md)
 
-**Completion:** After authorized recovery, reissue the certificate using the documented workflow and verify receiver acceptance. Source changes cannot repair expired or revoked enrollment credentials. Do not bypass TLS or accept expired certificates.
+**Complete:** After recovery, reissue the certificate and verify receiver acceptance. Source changes cannot repair expired or revoked credentials. Never bypass TLS or accept expired certificates.

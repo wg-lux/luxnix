@@ -206,7 +206,7 @@ spec:
               readOnly: true
           resources:
             requests:
-              cpu: 500m
+              cpu: "1"
               memory: 2Gi
             limits:
               cpu: "2"
@@ -318,7 +318,7 @@ spec:
               readOnly: true
           resources:
             requests:
-              cpu: "2"
+              cpu: 500m
               memory: 12Gi
             limits:
               cpu: "3"
@@ -430,11 +430,12 @@ spec:
               readOnly: true
           resources:
             requests:
-              cpu: "4"
+              cpu: 100m
               memory: 24Gi
             limits:
-              cpu: "4"
+              cpu: "1"
               memory: 32Gi
+              nvidia.com/gpu: 1
       volumes:
         - name: data
           persistentVolumeClaim:

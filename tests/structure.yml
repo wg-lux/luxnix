@@ -11,6 +11,30 @@ boundaries:
   - Source checks do not prove deployment readiness
   - Nix evaluation and VM tests are separate from the fast Python lane
 entrypoints:
+  - name: lease-model
+    file: atomic-compute/Lease.tla
+    purpose: Check two-worker admission, expiry, recovery and publication with the adjacent TLC configuration.
+  - name: training-metrics
+    file: lx-annotate/training-metrics.nix
+    purpose: Check opt-in textfile export and application service dependencies.
+  - name: terminology-release
+    file: test_terminology_release.py
+    purpose: Check enrollment, drift handling, host recovery and verified receipts without live hosts.
+  - name: asset-service
+    file: lx-annotate/assets.nix
+    purpose: Evaluate opt-in package and weight registration through both LX-Annotate runtime modes.
+  - name: asset-registration
+    file: lx-annotate/test_runtime_assets.py
+    purpose: Exercise encrypted model registration and versioned package snapshots using disposable upstream fixtures.
+  - name: compute-pool
+    file: atomic-compute/pool.py
+    purpose: Exercise real Rust processors, mTLS admission, Celery recovery, live drains and lease expiry.
+  - name: compute-hosts
+    file: atomic-compute/hosts.nix
+    purpose: Evaluate standalone and coordinated gs-01 and gs-02 workers without changing inventory.
+  - name: native-apps
+    file: native-apps.nix
+    purpose: Evaluate independent native services, runtime separation, activation defaults and invalid configuration.
   - name: protected-apps
     file: protected-apps.nix
     purpose: Evaluate container identity, mount dependencies and refusal of unguarded workloads.
@@ -32,6 +56,9 @@ entrypoints:
   - name: lx-package-channel-publisher
     file: lx-package-channel/test_package_channel_publisher.py
     purpose: Verify channel publication immutability, lx-package.json validation, unsafe ZIP refusal, index verification and stdlib-only imports.
+  - name: application-services
+    file: lx-annotate/test_application_services.py
+    purpose: Check reusable Celery and nginx services and LX-Annotate hub role selection.
   - name: study-package-rollout
     file: lx-annotate/study-package-rollout.nix
     purpose: Evaluate installation order, deduplication, service activation policy and required hub client credentials.
@@ -56,6 +83,9 @@ entrypoints:
   - name: in-place-encryption-safety
     file: test_in_place.py
     purpose: Verify child-held operation locks, truthful partial-failure diagnostics, compared data consolidation and acceptance-gated container retirement.
+  - name: migration-data
+    file: test_migration_data.py
+    purpose: Check prioritized local captures, space limits, archive authentication and scoped cleanup.
   - name: boot-guide
     file: test_boot_guide.py
     purpose: Preserve existing custody, verify automatic recovery review after secret preflight, and require explicit confirmation of configured USB boot checks.

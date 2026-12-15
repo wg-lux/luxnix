@@ -52,6 +52,38 @@ into database hosts, broker URLs or bind addresses. Explicit host policy retains
 precedence: for example, gs-02's local database and local broker stay local.
 The separate application-managed Redis instance is not the shared Redis service.
 
+### LX-Annotate hub URL
+
+The managed GPU clients offer [gs-02](https://gs-02.intern) in the remote
+machine selector. With outbound transfer and node provisioning enabled,
+`remoteAccess.machines` defaults to the provisioned `central_hub` entries
+from `ansible/inventory/group_vars/gpu_client.yml`. An explicit list replaces
+that default. Set it to `[ ]` to suppress the selector. The browser navigates
+to the hub and authenticates there. Transfer credentials stay on the site node.
+
+Keep the hub URL aligned with `django.hostname` in
+`ansible/inventory/host_vars/gs-02.yml`, the server certificate DNS names,
+the Keycloak redirect allowlist and the inventory alias in `30-nix.yml`.
+The default Django base URL and trusted HTTPS origin follow the hostname.
+Run `python -m pytest -q tests/lx-annotate/test_lx_annotate_remote_access.py`
+before rollout.
+
+After activation, run these checks on **each browser machine** connected to
+AGLNet, including workstations using an SSH tunnel to a site node.
+
+```bash
+getent ahostsv4 gs-02.intern
+ip route get "$(getent ahostsv4 gs-02.intern | awk 'NR == 1 {print $1}')"
+curl --connect-timeout 5 --max-time 15 --fail --silent --show-error \
+  --output /dev/null --write-out '%{remote_ip} %{http_code}\n' https://gs-02.intern/
+```
+
+Expect the inventory VPN address on the tunnel and a successful response
+or login redirect. Verify the browser trusts the approved issuing CA and
+complete a Keycloak login from the selector. A site's transfer CA file does
+not establish browser trust. Stop rollout on a certificate error, an
+unexpected route or a redirect back to the local site.
+
 ## Network service lifecycle
 
 NetworkManager uses the upstream NixOS restart trigger for its configuration.

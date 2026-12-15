@@ -141,7 +141,7 @@ def main():
     if args.storage_types:
         findings, locations = scan_storage_types(ROOT, policy)
     elif (policy.get('rules') != ['E', 'F', 'W']
-            or policy.get('line_length') != 88
+            or policy.get('line_length') != 120
             or not isinstance(policy.get('scope'), list)
             or not all(isinstance(p, str) and not Path(p).is_absolute()
                        and '..' not in Path(p).parts for p in policy['scope'])):

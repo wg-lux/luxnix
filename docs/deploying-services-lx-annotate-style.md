@@ -489,3 +489,168 @@ browser machine's own generated certificate cannot authenticate another host.
 Never distribute a private key or disable certificate validation. Importing a
 certificate as an authority grants CA trust within that Firefox profile; only
 use certificates controlled by the trusted deployment administrator.
+
+## Select an LX-Annotate role and install features
+
+On an enabled LX-Annotate host, set one inventory value under `host_services`.
+
+```yaml
+host_services:
+  luxnix.lxAnnotateLocal.hub.state: '"site_node"'
+```
+
+Choose `site_node` for a site, `central_hub` for the central server, or
+`standalone` for an isolated test deployment. The selector sets both
+`hub.enable` and `runtime.deploymentRole`. Omit it to preserve the existing
+settings. Remove conflicting role settings before switching. Inbound transfer,
+outbound transfer, provisioning and backup keep their own enable switches.
+Central hosts retain the secure transport and mTLS requirements.
+
+Define named study features in group inventory and enable selected bundles
+per host. This example uses the [package channel guide](guides/lx-package-channel.md)
+pins. Replace them with versions published to your channel and list
+dependencies first.
+
+```yaml
+group_services:
+  luxnix.lxAnnotateLocal.hub.studyPackageRollout.baseUrl: '"https://gs-02.intern:9444"'
+  luxnix.lxAnnotateLocal.hub.studyPackageRollout.features.reports.packages:
+    - module: example_terms
+      version: "1.0.0"
+    - module: example_study
+      version: "1.2.0"
+
+host_services:
+  luxnix.lxAnnotateLocal.hub.studyPackageRollout.features.reports.enable: "true"
+```
+
+The installer reads `networks` first, then enabled features in name order,
+keeping the first occurrence of each identical pin. Disabling a feature
+stops requesting it and leaves installed packages in place. The wheel stays
+unchanged. Configure the HTTPS `baseUrl` and outbound client certificate and
+key paths as for network packages. The existing
+`lx-annotate-study-package-rollout.service` is manual unless
+`applyOnSwitch` is true. An empty plan creates no unit.
+
+## Compose native application services
+
+Select just the units your application needs. A worker host can omit nginx
+and Beat. A proxy host can omit `nativeApps` entirely. An installer needs no
+Celery configuration.
+
+### Start with one worker
+
+The following inventory example assumes a deployed application with an
+existing `reports` account, Python environment, and broker configuration.
+Use the real paths and queue names for the target host. Put shared values
+under `group_services` and host-specific choices under `host_services`.
+
+```yaml
+host_services:
+  luxnix.nativeApps.reports.user: '"reports"'
+  luxnix.nativeApps.reports.workingDirectory: '"/srv/reports"'
+  luxnix.nativeApps.reports.environmentFile: '"/run/keys/reports"'
+  luxnix.nativeApps.reports.celery.executable: '"/srv/reports/bin/celery"'
+  luxnix.nativeApps.reports.celery.application: '"reports:app"'
+  luxnix.nativeApps.reports.celery.workers.ingest.queues: '[ "incoming" "retry" ]'
+  luxnix.nativeApps.reports.celery.workers.ingest.concurrency: 2
+```
+
+This creates `reports.celery-worker.ingest.service`. Names for applications,
+workers and jobs start with a lowercase letter or digit and may also contain
+underscores and hyphens. Dots separate the components of a unit name.
+
+All units in the same app use the non-root account and its primary group.
+They run with `NoNewPrivileges` and a private temporary directory. The working
+directory and environment file are optional. If supplied, both must exist
+when the service starts. Provide secret values through the host's existing
+runtime secret delivery. Use `requires` for external units that must start
+first, such as a local broker or secret provisioner. The module adds both
+`Requires` and `After`. The host owns storage guards and account creation.
+
+### Add a scheduler, manual worker or installer
+
+Merge the desired keys into the same inventory mapping.
+
+```yaml
+luxnix.nativeApps.reports.celery.beat.enable: "true"
+luxnix.nativeApps.reports.celery.workers.archive.queues: '[ "archive" ]'
+luxnix.nativeApps.reports.celery.workers.archive.startAtBoot: "false"
+luxnix.nativeApps.reports.installJobs.index.executable: '"/srv/reports/bin/install-index"'
+```
+
+| Generated unit | Activation and state |
+| --- | --- |
+| `reports.celery-worker.ingest.service` | Starts at boot and restarts on failure. Default concurrency is one and prefetch is one. |
+| `reports.celery-worker.archive.service` | Manual. No boot target or automatic restart. |
+| `reports.celery-beat.service` | Opt-in. Keeps its schedule in `/var/lib/reports.celery-beat/schedule`. Enable one scheduler per schedule across the fleet. |
+| `reports.install.index.service` | Manual oneshot with a 15-minute timeout. Remains active after success. Restart to run again. |
+
+Each worker must list at least one distinct queue. Optional positive limits
+are `maxTasksPerChild`, `taskSoftTimeLimitSeconds` and
+`taskHardTimeLimitSeconds`. The soft limit must be lower than the hard limit.
+
+Use an executable script for an installer that needs arguments. Set
+`installJobs.index.applyOnSwitch` only for repeatable jobs that should run
+at boot and when their unit changes. In a Nix module, use `restartTriggers`
+for additional package inputs. Workers and installers start independently.
+A job required before startup needs explicit systemd ordering on its consumers.
+
+### Proxy an existing HTTP listener
+
+The quoted hostname is one Nix attribute. This independent example requires
+a listener on `127.0.0.1:8100` and a provisioned TLS certificate and key.
+
+```yaml
+host_services:
+  'luxnix.nginxProxies."reports.test".port': 8100
+  'luxnix.nginxProxies."reports.test".sslCertificate': '"/run/tls/chain.pem"'
+  'luxnix.nginxProxies."reports.test".sslCertificateKey': '"/run/tls/key.pem"'
+```
+
+Adding a proxy enables nginx, its recommended TLS and proxy settings, HTTPS
+redirection and WebSockets on `/`. Review other nginx sites on the same host
+before enabling global settings. This option creates no firewall rules or
+authentication policy. Configure those separately before exposing an application.
+The key and application environment file must remain outside the Nix store.
+
+### Verify locally
+
+Run `nix eval --offline --impure --json --file tests/native-apps.nix` with
+the locked nixpkgs input cached. It evaluates real NixOS units and checks
+invalid inputs without starting services. For inventory changes follow the
+[Autoconf workflow](autoconf.md), then evaluate the target host and
+inspect its generated systemd units and virtual hosts before activation.
+
+### Optional Kubernetes processing for a shared site
+
+A server can take a single task from the same Celery queue as a workstation.
+Use only nodes authorized for the same site, release, broker with verified TLS,
+database, encrypted shared media and master key. A reachable server alone
+does not qualify. Independent site databases and media stores cannot share
+these workers. Keep Kubernetes credentials off workstations.
+
+Render an optional server CronJob locally with
+`python kubernetes/lx-annotate/offload.py pipeline`. The other choices are
+`inference` and `training`. Review the output separately from the base
+Kustomization. Verify the release image supports Python, Celery prefork and
+the selected workload, complete bootstrap, and validate the shared storage and
+broker gates before activation. The repository's sample transport confirmation
+is false. Verify the actual transport before changing it.
+
+Jobs require a node labeled `luxnix.org/compute=server`. Training also needs
+`luxnix.org/training=dedicated`, the NVIDIA device plugin, a CUDA-capable
+image and one free GPU. Reserve those nodes for training. CPU requests favor
+the web and media proxy, then imports, inference and finally training. Check
+node capacity against the requests before scheduling. GPU allocation lasts
+for the pod lifetime.
+
+Each enabled pool checks once a minute with no overlapping Jobs. After
+bootstrap a worker listens for 15 seconds, deselects the queue on its first
+delivery and exits after Celery finishes that delivery. An empty poll exits
+cleanly. Keep local consumers for continued processing when the server is
+offline. Existing Deployments are independent consumers, so account for their
+replicas when sizing capacity. A server may lose the race to a local worker.
+Never resubmit on a timeout. Broker redelivery and task retries remain possible,
+so verify idempotence and recovery with synthetic work before using clinical
+queues. To withdraw capacity, suspend the CronJob and let active Jobs drain.

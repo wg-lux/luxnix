@@ -22,6 +22,29 @@ let
         versionMatch = builtins.match ".*lx_annotate-([^-]+)-.*[.]whl" wheelFileName;
       in
       if versionMatch == null then "" else elemAt versionMatch 0;
+  assetType =
+    extra:
+    types.submodule {
+      options = {
+        name = mkOption {
+          type = types.strMatching "[a-zA-Z0-9_][a-zA-Z0-9_.-]*";
+          description = "Exact model catalogue or lx-dtypes module name.";
+        };
+        version = mkOption {
+          type = types.strMatching "[a-zA-Z0-9][a-zA-Z0-9_.+-]*";
+          description = "Immutable upstream version, supplied as a string.";
+        };
+        source = mkOption {
+          type = types.strMatching "[a-zA-Z0-9_][a-zA-Z0-9_.+-]*";
+          description = "Single filename or directory name in the governed import directory.";
+        };
+        sha256 = mkOption {
+          type = types.strMatching "[0-9a-f]{64}";
+          description = "Reviewed lowercase digest printed by lux-assets digest.";
+        };
+      }
+      // extra;
+    };
   ffmpegWorkerType = types.submodule {
     options = {
       mode = mkOption {
@@ -315,6 +338,78 @@ in
               be present in that wheelhouse.
             '';
           };
+          assets = {
+            fleetTerminology = lib.mkEnableOption "reviewed public terminology releases through luxnix-release";
+            vocabularySourceNodeKey = mkOption {
+              type = types.nullOr (types.strMatching "[a-zA-Z0-9_-]+");
+              default = null;
+              description = "Provisioned local NetworkNode used to publish study vocabulary changes over mTLS.";
+            };
+            vocabularyTargets = mkOption {
+              type = types.either (types.enum [ "allProvisioned" ]) (
+                types.listOf (types.strMatching "[a-zA-Z0-9_-]+")
+              );
+              default = [ ];
+              description = "Permitted publication targets by NetworkNode key, or allProvisioned for all other provisioned site and hub nodes with an HTTPS origin.";
+            };
+            vocabularyPublishers = mkOption {
+              type = types.attrsOf (types.strMatching "[A-Za-z0-9][A-Za-z0-9.-]*");
+              default = { };
+              description = "Allowed incoming study vocabulary publishers. Map each provisioned node key to its exact client certificate common name.";
+            };
+            studyVocabulary = mkOption {
+              type = types.nullOr (
+                types.submodule {
+                  options = {
+                    source = mkOption {
+                      type = types.strMatching "[a-zA-Z0-9_][a-zA-Z0-9_.+-]*[.]ya?ml";
+                      description = "Single YAML filename below terminology.importRoot.";
+                    };
+                    sha256 = mkOption {
+                      type = types.strMatching "[0-9a-f]{64}";
+                      description = "Reviewed digest from lux-assets pin-vocabulary.";
+                    };
+                  };
+                }
+              );
+              default = null;
+              description = "Persistent deployment-wide study vocabulary overrides. Requires applyOnSwitch.";
+            };
+            applyOnSwitch = mkOption {
+              type = types.bool;
+              default = false;
+              description = "Reconcile pinned assets on startup and configuration changes.";
+            };
+            models = mkOption {
+              type = types.listOf (assetType {
+                model_type = mkOption {
+                  type = types.nonEmptyStr;
+                  description = "Existing EndoReg model type.";
+                };
+                labelset = mkOption {
+                  type = types.nonEmptyStr;
+                  description = "Existing EndoReg label set.";
+                };
+                labelset_version = mkOption {
+                  type = types.ints.unsigned;
+                  description = "Exact label set version.";
+                };
+              });
+              default = [ ];
+              description = "Weight files from EndoReg weights_import to register without activation.";
+            };
+            dtypes = mkOption {
+              type = types.listOf (assetType {
+                importModelCatalog = mkOption {
+                  type = types.bool;
+                  default = false;
+                  description = "Import AI models, label sets and their reference dependencies before weights.";
+                };
+              });
+              default = [ ];
+              description = "Local package trees under terminology.importRoot to verify and register.";
+            };
+          };
           terminology = mkOption {
             type = types.submodule {
               options = {
@@ -547,7 +642,7 @@ in
                 };
                 tailSeconds = mkOption {
                   type = types.ints.unsigned;
-                  default = 2;
+                  default = 10;
                   description = "Seconds of quiet after the final API request before restoring background capacity.";
                 };
                 cpuQuota = mkOption {

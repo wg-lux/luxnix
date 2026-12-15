@@ -208,12 +208,14 @@ the `after` snapshot matches or improves on `before`.
 
    or `devenv tasks run repo:state-summary --all --label after-full`.
 
-2. Deploy to one non-critical canary host and verify:
+2. Deploy to one non-critical canary host and verify. `safe-switch` rolls the
+   host back automatically when the new generation is not acknowledged; see
+   [Safe remote activation](deployment-guide.md#safe-remote-activation).
 
    ```bash
-   sudo nixos-rebuild rollback   # know the escape hatch first
-   systemctl --failed
-   journalctl -p err -b
+   devenv shell safe-switch <canary-host>
+   ssh <canary-host> systemctl --failed
+   ssh <canary-host> journalctl -p err -b
    ```
 
 3. Only then roll the remaining hosts, in small batches, checking
@@ -228,10 +230,14 @@ git checkout -- flake.nix flake.lock
 ```
 
 After activation on a host, roll that host back to its previous generation:
+select it in the boot menu or run, in a terminal at the host's console:
 
 ```bash
-sudo nixos-rebuild rollback
+nh os rollback
 ```
+
+A `devenv shell safe-switch <host>` activation that is not acknowledged rolls
+back automatically; see [Safe remote activation](deployment-guide.md#safe-remote-activation).
 
 Never delete input paths directly from `/nix/store`; let the generation
 history and `nix-collect-garbage` manage them.

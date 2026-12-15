@@ -301,13 +301,19 @@ commands:
     summary: Fresh encrypted installation by default; preservation requires an explicit command.
     risk: destructive-local
     operator_confirmation_required: true
-    usage: devenv shell luxnix [--profile <file.yml>] | [setup|install|inspect|prepare|migrate|status|verify|recover|retire-containers|storage|ram] [options]
+    usage: devenv shell luxnix [--profile <file.yml>] | [setup|profile|install|inspect|prepare|backup|migrate|status|verify|recover|retire-containers|storage|ram] [options]
     implementation: lx_administration/cli.py
     documentation: docs/boot-storage-quickstart.md
+    draft_profile: devenv shell luxnix profile <host> (--new-disks | --discard-approved) --output <file.yml> [--hardware-uuid UUID]
+    check_profile: devenv shell luxnix install --check-profile <file.yml>
+    migration_launch: devenv shell luxnix migrate [--backup [DIR]] [--include PATH] [--files-only] --launch-ram [--controller-cidr CIDR]
+    migration_copies: devenv shell luxnix backup [plan|list|verify|free] [ID] [--directory DIR] [--identity PATH] [--apply]
     ram_prepare: devenv shell luxnix ram push <host> [--settings <settings.yml>]
     ram_start: devenv shell luxnix ram [<host>] [--apply]
     ram_implementation: lx_administration/storage/ram_boot.py
     effects:
+      - migrate --backup streams PostgreSQL then application files to local space with a separate custody key. Backup free previews one ID and requires --apply and typed confirmation to delete it.
+      - migrate --launch-ram offers unsigned one-shot staging after recovery review and requires separate typed confirmation to reboot. Secure Boot requires signed staging.
       - ram push sends the operator helper and settings and builds under normal target Nix trust; it never starts RAM or changes boot entries.
       - ram checks the prepared host, revision, helper and artifact hashes and invokes the existing kexec wrapper; only --apply with typed confirmation loads it.
       - RAM preparation requires pinned SSH, reviewed settings and a clean target checkout matching the controller's selected Git HEAD; copy the fresh SSH pin before confirmation.
@@ -385,6 +391,22 @@ commands:
     implementation: scripts/lx-annotate-streamable-migration.sh
     documentation: modules/nixos/services/lx-annotate-local/README.md
 
+  - id: luxnix-release
+    summary: Plan a pinned fleet release and concurrently switch reachable active clients after approval.
+    risk: remote-state
+    operator_confirmation_required: true
+    usage: >-
+      devenv shell luxnix-release [terminology] plan | apply <plan-sha256> [--ask-sudo-password]
+      | terminology status | terminology rollback <release-id> [<plan-sha256> [--ask-sudo-password]]
+    implementation: packages/lux-assets/release.go
+    documentation: docs/deployment-guide.md
+    prerequisites:
+      - Clean durable checkout, pinned SSH host keys, trusted Nix users and remote sudo.
+    effects:
+      - Terminology mode targets opted-in active clients, copies public inputs through Nix, registers snapshots and restarts the web service. See docs/guides/lx-package-channel.md.
+      - Plan probes active clients and builds locally. Apply recomputes the plan and requires its reviewed digest.
+      - Prepare copies closures and checks sudo before concurrent guarded switches with per-host rollback and profile verification.
+
   - id: safe-switch
     summary: SAFE ROUTE for remote hosts - build on the controller, activate detached with a rollback watchdog, acknowledge only through a fresh SSH login.
     risk: remote-state
@@ -402,6 +424,18 @@ commands:
       - Starts luxnix-safe-activate start; the switch runs in a detached systemd unit and survives SSH loss.
       - Acknowledges through a new SSH login; without it the host returns to the previous generation 35 minutes after start.
       - By policy the rollback is armed even when the release migrates data (--accept-data-rollback); after a rollback the application may stay stopped and is reconciled over SSH. --receipt or --require-compatibility replace that policy.
+
+  - id: lx-annotate-monitor
+    summary: Review site storage and host utilization and request verified video offload.
+    risk: remote-state
+    operator_confirmation_required: true
+    usage: devenv shell lx-annotate-monitor --user <personal-login> <host> [<host> ...]
+    implementation: scripts/lx-annotate-monitor.py
+    documentation: docs/guides/lx-annotate-monitoring.md
+    prerequisites:
+      - Check connectivity, pin each SSH host key and configure personal monitoring operators.
+    effects:
+      - Starts a loopback dashboard. Confirmed per-site actions queue eligible videos with verified processed-copy cleanup.
 
   - id: lx-annotate-tunnel
     summary: Open one host's lx-annotate browser UI through a scoped SSH tunnel for annotation and hub export.

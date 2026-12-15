@@ -18,22 +18,11 @@ recovery drive at `/recovery` to read the plan. It does not convert or install
 anything. Check that the host and plan on screen match the machine you intend
 to migrate. If the command stops, write down the reason before proceeding.
 
-If the error names a missing `.lock` in the host's plan directory, check that
-the correct recovery drive is mounted and the expected plan is present. For
-an incomplete handoff, restore only the missing empty lock file. Set `state`
-to the host directory printed in the error:
-
-```sh
-state=/recovery/luxnix-state/HOST
-mountpoint -q /recovery && test -s "$state/plan.json" &&
-  test ! -e "$state/.lock" && test ! -L "$state/.lock" &&
-  (umask 077; set -C; : > "$state/.lock") &&
-  chown --reference="$state" -- "$state/.lock" &&
-  luxnix-migration next
-```
-
-Keep an existing lock file in place. If the plan itself is missing, verify
-the handoff before proceeding.
+Current images verify the mounted recovery filesystem, its backing disks and
+the host's plan before running the saved source. A missing operation lock is
+recreated under the parent directory lock only if the plan and progress agree.
+If that fails, check the original drive and the complete host state. Keep
+existing locks and evidence intact.
 
 | What the guide reports | What to do |
 | --- | --- |
@@ -128,31 +117,28 @@ Each step names where it runs.
    git status --short    # must print nothing
    ```
 
-3. **Target: plan, back up and review.** In that SSH session:
+3. **Target preparation and startup.** Pause application writers. In that SSH
+   session run
 
    ```sh
-   devenv shell luxnix migrate
+   devenv shell luxnix migrate --backup --launch-ram
    ```
 
-   The guide saves the plan, prepares the encrypted secrets backup on the
-   recovery drive and records the recovery stage. When the guide prints
-   *Conversion runs in the RAM environment*, the target disk is ready for the
-   next step. Encryption starts only when you
-   run `luxnix-migration run --apply` there and approve the displayed target.
+   This saves the plan, verifies credential custody and records recovery review.
+   It offers a [local safety copy](boot-storage-migration.md#local-application-copies)
+   before building the image. Omit `--backup` when repeating only the launch.
+   Check the controller CIDR. Specify `--controller-cidr <wired-ip>/32` when
+   necessary. A first local console run without saved settings restricts the
+   controller address to loopback. Network discovery still needs a default route.
+   Firmware Secure Boot requires the signed workflow below.
 
-4. **Target: prepare the firmware boot.**
+4. **Schedule one boot.** Type `ARM UNVERIFIED <host>` after checking the target.
+   The guide verifies firmware readback and asks for `REBOOT <host>`. Press
+   Enter to leave the machine running with the next boot scheduled. For manual
+   staging after a completed review, the separate command remains
+   `devenv shell migration-boot prepare --allow-unverified-boot --apply`.
 
-   ```sh
-   devenv shell migration-boot prepare --allow-unverified-boot --apply
-   ```
-
-   The command verifies the image, machine and recovery drive before scheduling
-   the migration system for the next boot. It uses the current clean checkout
-   and reuses unchanged Nix build outputs. You restart the machine yourself. Check the printed settings; `controller_cidr` must be your
-   controller's wired address. Over VPN, supply
-   `--controller-cidr <controller wired ip>/32` on both commands.
-
-   Reboot the target when ready. At its screen, enter the displayed
+   If you deferred the restart, reboot when ready. At its screen, enter the displayed
    `BOOT UNVERIFIED <host> <revision-prefix>` phrase. This opens a root terminal;
    encryption still requires step 6. Keep the recovery drive connected.
    With Secure Boot enabled, use the [signed build](#3-build) and

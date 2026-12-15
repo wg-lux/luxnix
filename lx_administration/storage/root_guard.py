@@ -49,6 +49,8 @@ class Finding:
     message: str
     # A hard finding describes physical incompatibility: no override can fix it.
     hard: bool = True
+    # An advisory finding is printed but never refuses an activation or rollback.
+    advisory: bool = False
 
 
 def run(*args: str) -> str | None:
@@ -712,7 +714,10 @@ def capacity_findings(
                 f"No other boot entry on the EFI partition mounts {kind} root, "
                 "so a failure of "
                 "this generation has no fallback. Keep recovery media ready.",
-                False,
+                hard=False,
+                # Refusing cannot create a fallback; it only blocks the install or
+                # rollback that would rewrite the boot entries.
+                advisory=True,
             )
         )
     return findings
@@ -857,7 +862,15 @@ def withdraw(system: str, root: Path = Path("/")) -> str:
 def report(findings: list[Finding], stream=None) -> None:
     for item in findings:
         kind = "physical mismatch" if item.hard else "unmet requirement"
+        if item.advisory:
+            kind = "warning"
         print(f"  [{kind}] {item.code}: {item.message}", file=stream or sys.stderr)
+
+
+def blocking(findings: list[Finding]) -> list[Finding]:
+    """Print advisory findings and return the ones that must refuse."""
+    report([item for item in findings if item.advisory])
+    return [item for item in findings if not item.advisory]
 
 
 def check(spec: dict, *, system: str, action: str, root: Path = Path("/")) -> int:
@@ -869,8 +882,8 @@ def check(spec: dict, *, system: str, action: str, root: Path = Path("/")) -> in
     )
     if os.environ.get("NIXOS_NO_CHECK") == "1":
         audit({"event": "no-check-environment", "system": system, "action": action})
-    findings = assess(
-        spec, seen, action=action, system=system, first_install=first_install
+    findings = blocking(
+        assess(spec, seen, action=action, system=system, first_install=first_install)
     )
     if not findings:
         return 0
@@ -905,9 +918,8 @@ def check(spec: dict, *, system: str, action: str, root: Path = Path("/")) -> in
 
 def verify(spec: dict, *, system: str, action: str, root: Path = Path("/")) -> int:
     """The full check, for callers about to publish: never withdraws or consumes."""
-    findings = assess(
-        spec, observe(spec, root=root, system=system), action=action, system=system
-    )
+    seen = observe(spec, root=root, system=system)
+    findings = blocking(assess(spec, seen, action=action, system=system))
     if findings:
         print(f"This system cannot {action} on {spec['host']}:", file=sys.stderr)
         report(findings)

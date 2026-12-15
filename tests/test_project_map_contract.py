@@ -228,7 +228,7 @@ def test_topology_has_one_flake_imported_entry_point() -> None:
 
     assert canonical == REPO_ROOT / "topology/default.nix"
     assert canonical.is_file()
-    assert "(import ./topology {" in flake
+    assert len(re.findall(r"\(\s*import \./topology \{", flake)) == 1
     assert "nixosConfigurations" in flake
     assert not (REPO_ROOT / "topology.nix").exists()
     for stale_static_claim in (

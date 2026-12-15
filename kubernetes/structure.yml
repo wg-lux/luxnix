@@ -10,6 +10,9 @@ boundaries:
   - Do not apply resources as part of validation
   - Do not store production secret values in manifests
 entrypoints:
+  - name: offload
+    file: lx-annotate/offload.py
+    purpose: Render opt-in single-delivery server Jobs from the reviewed worker pools.
   - name: browser-media-proxy
     file: lx-annotate/media-proxy.yml
     purpose: Serve per-pod release assets and application-authorized video ranges without exposing media directories.

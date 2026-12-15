@@ -23,7 +23,8 @@ def evaluations():
             "--file",
             str(ROOT / "tests/lx-annotate/image-staging.nix"),
             "--apply",
-            'f: builtins.listToAttrs (map (variant: {name = variant; value = f {inherit variant;};}) ["valid" "disabled" "coexist" "gpu" "hub" "public-parent" "overlap"])',
+            "f: builtins.listToAttrs (map (variant: {name = variant; value = f {inherit variant;};}) "
+            '["valid" "disabled" "coexist" "gpu" "hub" "public-parent" "overlap"])',
         ],
         cwd=ROOT,
         capture_output=True,

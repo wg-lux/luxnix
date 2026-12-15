@@ -10,6 +10,15 @@ boundaries:
 - Shared defaults can affect the entire fleet
 - Shared contributor tools belong in roles/custom-packages
 entrypoints:
+- name: lx-cluster
+  file: services/lx-cluster/default.nix
+  purpose: Enroll site-local stateless compute identities and constrain Go admission, leases and coordinator credentials.
+- name: atomic-compute
+  file: services/atomic-compute/default.nix
+  purpose: Opt-in rootless per-host Celery slots for isolated Rust tasks on the dedicated compute broker.
+- name: native-apps
+  file: services/native-apps/default.nix
+  purpose: Share runtime identities across named Celery workers, Beat and install jobs, with independent nginx TLS proxies.
 - name: protected-apps
   file: services/protected-apps/default.nix
   purpose: Run digest-pinned Podman workloads on dedicated host-guarded encrypted data mounts.
@@ -27,7 +36,7 @@ entrypoints:
   purpose: Restrict opt-in scheduled upgrades to reviewed immutable revisions staged for a separate operator reboot.
 - name: boot-storage
   file: luxnix/operator-unlocked-storage/boot.nix
-  purpose: LUKS2 root unlock with no plaintext fallback by default, explicit password setup, secondary crypttab, layout-aware operator start, opt-in initrd SSH unlock with a one-time host identity command, opt-in USB key-file unlock with passphrase fallback, and advisory service storage checks with enforced mount dependencies.
+  purpose: LUKS2 root unlock, explicit password setup, secondary crypttab, operator start, opt-in SSH and USB unlock, and guarded service mounts. The operator-enabled root bridge can admit selected secret-writing services only on its active plaintext root.
 - name: root-storage-guard
   file: luxnix/operator-unlocked-storage/root-guard.nix
   purpose: Publish each generation's root-storage contract and enforce the target-host preflight before activation.
@@ -87,6 +96,7 @@ entrypoints:
   purpose: Inspect hub profile ownership and interfaces.
 dependencies:
   internal:
+  - lib/module
   - packages
   - lx_administration
   external:

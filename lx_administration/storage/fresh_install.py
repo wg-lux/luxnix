@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from uuid import UUID
 
 import yaml
 
@@ -19,17 +20,79 @@ from lx_administration.secret_storage import encrypted_storage
 from lx_administration.storage import boot_migration as migration
 from lx_administration.storage.cutover import atomic_json
 from lx_administration.utils.file_operations import atomic_create_file
+from lx_administration.yaml import load_unique_yaml_file
 
 
 Error = migration.MigrationError
 
 
 def validate_profile(spec: dict) -> None:
+    if isinstance(spec, dict) and (
+        type(spec.get("schema_version")) is not int
+        or not isinstance(spec.get("installation"), str)
+        or not isinstance(spec.get("source_retention"), str)
+    ):
+        raise Error(
+            "Use integer schema_version and text installation and source_retention"
+        )
     migration.validate_spec(spec)
     if spec.get("installation") not in {"fresh", "disposable"}:
         raise Error(
             "Select a fresh or disposable profile; use migrate to preserve data"
         )
+
+    if (
+        not isinstance(spec["checkout"], str)
+        or not Path(spec["checkout"]).is_absolute()
+    ):
+        raise Error("Specify an absolute checkout path")
+    if str(UUID(spec["hardware_uuid"])) != spec["hardware_uuid"].lower():
+        raise Error("Use a canonical hardware UUID")
+    if any(d["path"].split("/")[-1] in {"", ".", ".."} for d in spec["disks"]):
+        raise Error("Select a disk by its full by-id name")
+
+
+def read_profile(profile: Path) -> dict:
+    try:
+        spec = load_unique_yaml_file(profile)
+    except (yaml.YAMLError, TypeError) as error:
+        mark = getattr(error, "problem_mark", None)
+        where = f" on line {mark.line + 1}" if mark else ""
+        raise Error(f"Invalid YAML{where}. Check syntax and duplicate keys") from None
+    if not isinstance(spec, dict):
+        raise Error("Expected a YAML mapping for the server profile")
+    validate_profile(spec)
+    return spec
+
+
+def profile_main(argv: list[str]) -> None:
+    """Observe only the disks declared by the selected host on this machine."""
+    from lx_administration.storage.boot_setup import observe
+
+    parser = argparse.ArgumentParser(prog="luxnix profile", description=profile_main.__doc__, allow_abbrev=False)
+    parser.add_argument("host")
+    parser.add_argument("--hardware-uuid", help="Target DMI UUID if access is restricted")
+    parser.add_argument("--output", type=Path, required=True, help="New private YAML file outside the checkout")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--new-disks", dest="selection", action="store_const", const=("fresh", "new-disks"))
+    mode.add_argument(
+        "--discard-approved", dest="selection", action="store_const", const=("disposable", "discard-approved")
+    )
+    args = parser.parse_args(argv)
+    checkout = Path.cwd()
+    try:
+        if args.output.resolve().is_relative_to(checkout):
+            parser.error("Keep hardware profiles outside the release checkout")
+        spec = observe(checkout, args.host, *args.selection, hardware_uuid=args.hardware_uuid)
+        validate_profile(spec)
+        atomic_create_file(
+            destination=args.output,
+            content=[yaml.safe_dump(spec, sort_keys=False).encode()],
+            file_mode=0o600,
+        )
+        print(f"Review {args.output} for {args.host} ({len(spec['disks'])} disks). No installer built.")
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"Profile creation stopped: {error}\n")
 
 
 def validate_config(config: dict) -> None:
@@ -65,8 +128,7 @@ def nix_string(value: str) -> str:
 
 
 def prepare(profile: Path) -> str:
-    spec = yaml.safe_load(profile.read_text())
-    validate_profile(spec)
+    spec = read_profile(profile)
     checkout = Path(spec["checkout"])
     source = migration.source_identity(checkout)
     config = migration.evaluate(checkout, spec["host"])
@@ -149,33 +211,55 @@ def independent(path: Path, disks: set[int]) -> None:
         )
 
 
-def credential_files(plan: dict, credentials: Path) -> dict[str, bytes]:
-    """Read only explicitly declared inputs; never discover secrets on the old root."""
-    migration.private_path(credentials, directory=True)
-    encrypted_storage(credentials)
+def require_encrypted(path: Path) -> None:
+    if encrypted_storage(path):
+        raise Error("Provisioning requires encrypted storage")
+
+
+def credential_paths(plan: dict) -> list[str]:
+    """The public input list shared by the installer and its staging checklist."""
     required = {item["path"] for item in plan["config"]["secret_contract"]["items"]}
     admin = plan["config"]["admin"]
     required.add(admin["hash_file"])
     if admin["source"]:
         required.add(admin["source"])
-    values = {}
-    for name in sorted(required):
+    for name in required:
         path = Path(name)
-        if not path.is_absolute() or ".." in path.parts or name.startswith("/nix/"):
+        if (
+            not path.is_absolute()
+            or name.startswith("//")
+            or str(path) != name
+            or ".." in path.parts
+            or path == Path("/")
+            or path.is_relative_to("/nix")
+        ):
             raise Error("Invalid credential destination in the evaluated profile")
+    return sorted(required)
+
+
+def credential_files(plan: dict, credentials: Path) -> dict[str, bytes]:
+    """Read only explicitly declared inputs; never discover secrets on the old root."""
+    migration.private_path(credentials, directory=True)
+    require_encrypted(credentials)
+    admin = plan["config"]["admin"]
+    values = {}
+    for name in credential_paths(plan):
         source = credentials / name.lstrip("/")
         migration.private_path(source, directory=source.is_dir())
         sources = sorted(source.rglob("*")) if source.is_dir() else [source]
-        if not sources:
-            raise Error(f"Empty provisioning credential directory: {name}")
+        found = False
         for item in sources:
             migration.private_path(item, directory=item.is_dir())
             if item.is_dir():
                 continue
+            require_encrypted(item)
             value = item.read_bytes()
             if not value:
                 raise Error(f"Empty provisioning credential: {name}")
             values["/" + str(item.relative_to(credentials))] = value
+            found = True
+        if not found:
+            raise Error(f"Empty provisioning credential directory: {name}")
     account_paths = {
         item["path"]
         for item in plan["config"]["secret_contract"]["items"]
@@ -188,31 +272,31 @@ def credential_files(plan: dict, credentials: Path) -> dict[str, bytes]:
     return values
 
 
-def verify_credential_copies(values: dict[str, bytes]) -> None:
-    """A partial provisioning run may keep matching files, never replace them."""
+def verify_credential_copies(
+    values: dict[str, bytes], *, allow_missing: bool = False
+) -> dict[Path, bytes]:
+    """Check all destinations before creating any missing files."""
+    missing = {}
     for name, value in values.items():
         target = Path("/mnt") / name.lstrip("/")
         if target.resolve() != target:
             raise Error("Credential destination contains a symbolic link")
-        if target.exists() and migration.target_private(name).read_bytes() != value:
+        require_encrypted(target)
+        if not target.exists():
+            if not allow_missing:
+                raise Error(f"Missing provisioned credential: {name}")
+            missing[target] = value
+        elif migration.target_private(name, encrypted=False).read_bytes() != value:
             raise Error(f"Existing credential differs from provisioning media: {name}")
+    return missing
 
 
-def publish_credentials(values: dict[str, bytes], *, resume: bool = False) -> None:
-    if resume:
-        # Check every conflict before publishing any missing credential.
-        verify_credential_copies(values)
-    for name, value in values.items():
-        target = Path("/mnt") / name.lstrip("/")
-        if target.resolve() != target:
-            raise Error("Credential destination contains a symbolic link")
-        encrypted_storage(target.parent)
-        if resume and target.exists():
-            continue
+def publish_credentials(values: dict[str, bytes]) -> None:
+    for target, value in verify_credential_copies(values, allow_missing=True).items():
+        require_encrypted(target)
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         atomic_create_file(destination=target, content=[value], file_mode=0o600)
-        if target.read_bytes() != value:
-            raise Error("Provisioned credential verification failed")
+    verify_credential_copies(values)
 
 
 def confirm(plan: dict, resume: bool = False) -> None:
@@ -303,7 +387,9 @@ def recovery_check(
     if migration.verify_layout(plan, disks) != record["mounts"]:
         raise Error("Mounted filesystems differ from the recorded storage checkpoint")
     values = credential_files(plan, credentials)
-    verify_credential_copies(values)
+    verify_credential_copies(
+        values, allow_missing=record["status"] != "installed-awaiting-cold-boot"
+    )
     return record, disks, values
 
 
@@ -388,10 +474,7 @@ def install(
                 record.update(status="storage-ready", mounts=identities)
                 atomic_json(journal, record)
             identities = record["mounts"]
-            if resume:
-                publish_credentials(values, resume=True)
-            else:
-                publish_credentials(values)
+            publish_credentials(values)
             from lx_administration.storage.in_place import (
                 enroll_secondary_keys,
                 operation_locks,
@@ -424,6 +507,7 @@ def install(
                 raise Error("Installed system differs from the prepared release")
             if migration.verify_target(plan, disks) != identities:
                 raise Error("Installed storage identity changed")
+            verify_credential_copies(values)
             record["status"] = "installed-awaiting-cold-boot"
             atomic_json(journal, record)
         except BaseException:
@@ -475,6 +559,8 @@ def main(argv: list[str] | None = None) -> None:
     if not argv:
         print(
             "Fresh encrypted installation (default):\n"
+            "  On the target: devenv shell luxnix profile HOST --new-disks --output /absolute/host.yml\n"
+            "  devenv shell luxnix install --check-profile /absolute/host.yml\n"
             "  devenv shell luxnix --profile /absolute/host.yml\n"
             "Existing encrypted machine: luxnix inspect HOST\n"
             "Preserve existing contents: luxnix migrate\n"
@@ -483,11 +569,21 @@ def main(argv: list[str] | None = None) -> None:
         return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inspect", metavar="HOST")
-    parser.add_argument("--checkout", type=Path, default=Path.cwd())
+    parser.add_argument("--checkout", type=Path)
     parser.add_argument(
         "--profile",
         type=Path,
         help="Prepare a release bundle from an administrator YAML profile",
+    )
+    parser.add_argument(
+        "--check-profile",
+        type=Path,
+        help="Validate profile YAML offline without building or inspecting disks",
+    )
+    parser.add_argument(
+        "--list-credentials",
+        action="store_true",
+        help="List required paths from this installer bundle without reading credentials",
     )
     parser.add_argument("--plan", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--state", type=Path)
@@ -499,17 +595,26 @@ def main(argv: list[str] | None = None) -> None:
         help="Continue a journaled installation without formatting existing storage",
     )
     args = parser.parse_args(argv)
+    installer_options = any(
+        (args.plan, args.apply, args.state, args.credentials, args.resume)
+    )
     try:
-        if args.inspect:
-            if (
-                args.profile
-                or args.plan
-                or args.apply
-                or args.state
-                or args.credentials
-                or args.resume
-            ):
+        if args.list_credentials:
+            if not args.plan or any(v for k, v in vars(args).items() if k not in {"plan", "list_credentials"}):
+                parser.error("Run the prepared bundle with --list-credentials alone")
+            print(*credential_paths(load_plan(args.plan)), sep="\n")
+        elif args.check_profile:
+            if args.inspect or args.profile or args.checkout or installer_options:
+                parser.error("--check-profile must run separately")
+            spec = read_profile(args.check_profile)
+            print(
+                f"Valid profile for {spec['host']} ({spec['installation']}). "
+                f"Disk count: {len(spec['disks'])}. Release and hardware unchecked."
+            )
+        elif args.inspect:
+            if args.profile or installer_options:
                 parser.error("Inspection cannot be combined with installation")
+            args.checkout = args.checkout or Path.cwd()
             if os.geteuid() != 0:
                 os.execvp(
                     "sudo",
@@ -526,7 +631,7 @@ def main(argv: list[str] | None = None) -> None:
                 )
             inspect(args.inspect, args.checkout)
         elif args.profile:
-            if args.plan or args.apply or args.state or args.credentials or args.resume:
+            if installer_options:
                 parser.error(
                     "--profile prepares a bundle; run that installer separately"
                 )

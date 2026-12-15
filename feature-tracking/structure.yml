@@ -11,6 +11,15 @@ boundaries:
 - Percentages are not release approval
 - Do not mark readiness complete without verified criteria and an assessor
 entrypoints:
+- name: concurrent-state-safety
+  file: concurrent_state_safety.yaml
+  purpose: Independent evidence for native, database, admission and distributed safety properties.
+- name: cluster-live-acceptance
+  file: lx_cluster_live_acceptance.yaml
+  purpose: Require live multi-host evidence for each production coordination fault scenario.
+- name: durable-infrastructure-state
+  file: durable_infrastructure_state.yaml
+  purpose: Keep infrastructure recovery independent of PostgreSQL and consolidate local journals under one durable record contract.
 - name: cloud-workload-mobility
   file: lx_annotate_cloud_workload_mobility.yaml
   purpose: Track remote annotation delivery, partner isolation, and multi-node staging acceptance separately from production approval.

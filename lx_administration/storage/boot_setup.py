@@ -1227,6 +1227,8 @@ def record_review(
     kind: str = "human-attestation",
 ) -> None:
     """Record checks the operator confirmed in this terminal, or automated evidence."""
+    if step.stage is None:
+        raise migration.MigrationError("No assessment is currently requested")
     evidence = state / f"{step.stage}-review-{uuid4().hex}.json"
     payload = OperatorEvidence(
         plan_id=step.plan_id,
@@ -1398,7 +1400,8 @@ AFTER_INSTALL = (
 )
 INSTALL_RETRY = "luxnix-migration run --apply --retry-install"
 INSTALLER_STEP = (
-    "On the installed system run "
+    "For attended startup run `devenv shell luxnix migrate --launch-ram`. "
+    "For separate staging on the installed system run "
     "`devenv shell migration-boot prepare --allow-unverified-boot --apply`. "
     "At the computer's screen, restart into the temporary LuxNix system and type "
     f"BOOT UNVERIFIED when prompted. Then run `{RAM_RUN}`. "
@@ -1657,6 +1660,33 @@ def main(argv: list[str] | None = None) -> None:
             )
         if action == "guide":
             command.add_argument(
+                "--backup",
+                nargs="?",
+                const=Path.home(),
+                type=Path,
+                metavar="DIR",
+                help="Save an authenticated local copy (default: home)",
+            )
+            command.add_argument(
+                "--include",
+                type=Path,
+                action="append",
+                default=[],
+                help="Additional application file or directory to preserve",
+            )
+            command.add_argument(
+                "--files-only", action="store_true", help="Explicitly skip PostgreSQL"
+            )
+            mode = command.add_mutually_exclusive_group()
+            mode.add_argument(
+                "--launch-ram",
+                action="store_true",
+                help="Offer one-shot console boot and a separately confirmed reboot",
+            )
+            command.add_argument(
+                "--controller-cidr", help="RAM SSH controller IPv4/CIDR"
+            )
+            mode.add_argument(
                 "--preflight-only",
                 action="store_true",
                 help="Check disks and custody without recording a recovery review",
@@ -1698,6 +1728,12 @@ def main(argv: list[str] | None = None) -> None:
         parser.print_help()
         return
     args = parser.parse_args(argv)
+    if args.action == "guide" and (args.include or args.files_only) and not args.backup:
+        parser.error("--include and --files-only require --backup")
+    if args.action == "guide" and args.backup and args.preflight_only:
+        parser.error("--backup cannot run in preflight-only mode")
+    if args.action == "guide" and args.controller_cidr and not args.launch_ram:
+        parser.error("--controller-cidr requires --launch-ram")
     if args.action == "retire-containers" and os.geteuid() != 0:
         module = "lx_administration.storage.boot_setup"
         os.execvp("sudo", ["sudo", sys.executable, "-m", module, *argv])
@@ -1711,6 +1747,9 @@ def main(argv: list[str] | None = None) -> None:
                 boot_guide.run(
                     host, args.config, device=args.device, custody=args.custody,
                     preflight_only=args.preflight_only,
+                    launch_ram=args.launch_ram, controller_cidr=args.controller_cidr,
+                    backup=args.backup, include=args.include,
+                    files_only=args.files_only,
                 )
                 return
             # Only explicit planning can replace a saved plan. Inspection and

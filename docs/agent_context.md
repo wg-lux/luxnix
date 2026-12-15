@@ -1,19 +1,16 @@
 # Agent context
 
-Start at `structure.yml` in the repository root. It routes work to inventory
-and deployment (`ansible`), generation options and templates (`autoconf`,
-`conf`), reusable modules (`modules`), host and home outputs (`systems`,
-`homes`), Python libraries (`lx_administration`), deployment resources
-(`packages`, `kubernetes`, `lib`), and contributor tooling and evidence
-(`devenv`, `scripts`, `tests`, `docs`, `feature-tracking`). `wg-lux-mcp` is an
-independent read-only service with its own dependency lock and test environment.
+Start at root `structure.yml`. It routes to inventory and deployment
+(`ansible`), generation (`autoconf`, `conf`), reusable modules (`modules`), host
+and home outputs (`systems`, `homes`), Python libraries (`lx_administration`),
+deployment resources (`packages`, `kubernetes`, `lib`), and contributor tools
+and evidence (`devenv`, `scripts`, `tests`, `docs`, `feature-tracking`).
+`wg-lux-mcp` is an independent read-only service with its own lock and tests.
 
-The module branch splits into NixOS and Home Manager, with a dedicated
-LX-Annotate deployment manifest. The Python branch splits at Autoconf, vault
-models and storage. Trivial folders such as overlays, shells, topology and tmux
-use root entrypoints rather than additional manifests. Preserved autodocs and
-release provenance also have root entrypoints; local facts and media payloads
-are not context inputs.
+Modules split into NixOS and Home Manager, with a dedicated LX-Annotate
+deployment manifest. Python libraries cover Autoconf, vault models, and storage.
+Overlays, shells, topology, tmux, preserved autodocs, and release provenance use
+root entrypoints. Local facts and media payloads are not context inputs.
 
 ## Read and write protocol
 
@@ -22,6 +19,9 @@ owning boundary. Inspect its entrypoints, contracts and declared dependencies;
 search within that tree to locate implementation details. Manifests complement
 `luxnix.yml` ownership and risk metadata and `devenv/commands.yml` workflows;
 they do not replace those sources or actual code contracts.
+Devenv commands read secretspec values and refuse agent access without a
+reason: prefix each with `SECRETSPEC_REASON="<why>"` (see
+[Development](./development.md#prepare-the-local-environment-file)).
 
 Every file addition, removal, rename or boundary change requires reviewing and
 updating the owning manifest in the same changeset. List architectural

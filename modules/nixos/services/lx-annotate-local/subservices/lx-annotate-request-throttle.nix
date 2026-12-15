@@ -26,8 +26,9 @@ mkIf throttle.enable {
       sliceConfig = {
         CPUAccounting = true;
         IOAccounting = true;
-        CPUWeight = 100;
-        IOWeight = 100;
+        CPUQuota = throttle.cpuQuota;
+        CPUWeight = throttle.cpuWeight;
+        IOWeight = throttle.ioWeight;
       };
     };
     sockets.lx-annotate-request-throttle = {
@@ -81,6 +82,7 @@ mkIf throttle.enable {
         User = "root";
         NoNewPrivileges = true;
         ProtectSystem = "strict";
+        ReadWritePaths = [ directory ];
         ProtectHome = true;
         PrivateTmp = true;
         RestrictAddressFamilies = [ "AF_UNIX" ];

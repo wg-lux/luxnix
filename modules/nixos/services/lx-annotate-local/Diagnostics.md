@@ -342,9 +342,11 @@ sudo journalctl --namespace=lx-annotate -u lx-annotate-request-throttle.service 
 
 Use the configured journal namespace from the host profile if it differs. During
 an ordinary authorized frontend API request, the background slice should have the
-configured quota (default 50%, or 500 ms per second). It returns to an unlimited
-aggregate quota only after every API response closes and the two-second trailing
-buffer expires; individual worker limits still apply. Repeated frontend polling
+configured quota (default 50%, or 500 ms per second). After all API responses close and the default
+ten-second buffer expires, the aggregate quota returns to half the available
+CPUs, capped at four with default settings. Check the controller's
+`/run/lx-annotate-request-throttle/foreground` marker while playing video.
+It should disappear after quiet time. Individual worker limits still apply. Repeated frontend polling
 can keep the lower profile active. Streaming responses hold priority until they
 finish or disconnect. Nginx media delivery after application handoff does not.
 The web and database services must stay outside `lx-annotate-background.slice`.

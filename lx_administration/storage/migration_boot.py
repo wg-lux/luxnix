@@ -596,6 +596,16 @@ def build(args) -> None:
     )
 
 
+def check_plan_target(image: dict, plan: dict) -> None:
+    spec = plan["spec"]
+    if (
+        image["host"] != spec["host"]
+        or image["hardware_uuid"] != spec["hardware_uuid"].lower()
+        or sorted(image["target_serials"]) != sorted(d["serial"] for d in spec["disks"])
+    ):
+        raise ValueError("RAM image and saved plan target different hardware")
+
+
 def prepare(args) -> None:
     """Build fresh reviewed artifacts, then preview or arm their firmware entry."""
     host = socket.gethostname().split(".")[0]
@@ -615,6 +625,12 @@ def prepare(args) -> None:
     build(args)
     args.bundle = args.output
     args.image = args.payload = args.sha256 = None
+    if args.before_stage:
+        args.bundle = None
+        args.image = args.output / "migration.efi"
+        args.payload = args.output / "migration.squashfs"
+        args.sha256 = digest(args.image)
+        args.before_stage(image_spec(args.image), args.sha256)
     local_stage(args)
     if args.apply:
         print(
@@ -846,6 +862,10 @@ def local_stage(args) -> None:
     subprocess.run(command, check=True)
 
 
+def entry_name(host: str, sha256: str) -> str:
+    return f"{MIGRATION_PREFIX}{host}-{sha256[:16]}.conf"
+
+
 def stage(args) -> None:
     import fcntl
 
@@ -899,8 +919,8 @@ def stage(args) -> None:
     )
     if len(mount) != 1 or mount[0]["fstype"] != "vfat":
         raise ValueError("Selected ESP is not a mounted FAT filesystem")
-    name = f"luxnix-migration-{args.host}-{args.sha256[:16]}"
-    entry = name + ".conf"
+    entry = entry_name(args.host, args.sha256)
+    name = entry.removesuffix(".conf")
     image = esp / "EFI/LuxNixMigration" / (name + ".efi")
 
     def require_capacity():
@@ -1302,7 +1322,7 @@ def kexec(args) -> None:
     as_root("systemctl", "kexec")
 
 
-def main(argv=None) -> None:
+def main(argv=None, *, before_stage=None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1357,6 +1377,7 @@ def main(argv=None) -> None:
         "prepare",
         help="Build a fresh console-approved image and verify or arm its one-shot boot",
     )
+    preparation.set_defaults(before_stage=before_stage)
     preparation.add_argument("host", nargs="?", help="Defaults to the local hostname")
     preparation.add_argument("--flake", type=Path, default=sb.ROOT)
     preparation.add_argument("--settings", type=Path)
@@ -1405,6 +1426,8 @@ def main(argv=None) -> None:
         sb.SecureBootError,
         subprocess.CalledProcessError,
     ) as error:
+        if before_stage:
+            raise
         reason = str(error) or "The terminal closed or the command was interrupted."
         if isinstance(error, subprocess.CalledProcessError):
             reason = "The system command above failed."

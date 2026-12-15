@@ -6,6 +6,7 @@ summary: LuxNix deployment composition for the upstream LX-Annotate application.
 responsibilities:
 - Reject retired file-free identity delivery and preserve established local identity storage.
 - Own service options, runtime environment contracts and systemd composition
+- Bind study vocabulary publication to provisioned HTTPS peers, explicit certificate identities, VPN access and the shared CRL gate.
 - Derive the runtime version and service environment from the selected wheel or repo package.
 - Reject complete control-directory unit overrides before switching to a generated deployment.
 - Supply the immutable report-embedding model path to the shared application environment.
@@ -17,6 +18,9 @@ boundaries:
 - Runtime dependency versions belong to the selected application artifact, not independent source inputs
 - Preserve database ownership, encrypted storage and least-privilege secret contracts
 entrypoints:
+- name: site-monitor
+  file: scripts.nix
+  purpose: Bind the two site monitoring operations to the personal sudo caller and deployed runtime.
 - name: image-staging
   file: image-staging.nix
   purpose: Explicit opt-in CPU-only image staging with immutable archive checks, existing host identities and storage preflight; no fleet mode change.
@@ -41,9 +45,15 @@ entrypoints:
 - name: module
   file: default.nix
   purpose: Inspect module ownership and interfaces.
+- name: training-metrics
+  file: subservices/lx-annotate-training-metrics.nix
+  purpose: Export aggregate training gauges and events through the configured node exporter.
+- name: local-asset-installation
+  file: subservices/lx-annotate-assets.nix
+  purpose: Reconcile local asset pins and optionally install the separate fleet terminology job and persistent vocabulary environment.
 - name: study-package-rollout
   file: subservices/lx-annotate-study-package-rollout.nix
-  purpose: Register exact package channel versions for this host's declared study networks using the existing mutual TLS client.
+  purpose: Register exact package channel versions for this host's study networks and enabled features using the existing mutual TLS client; then, after lx-annotate-migrate (and ordered after, never pulling in, the manual lx-annotate-load-base-data), project listed clinicalReferences with import_clinical_reference_data (never --adopt-existing; conflicts fail with no rows changed) and listed importPresets with import_study_preset, in that order.
 - name: options
   file: options.nix
   purpose: Inspect options ownership and interfaces.
@@ -55,8 +65,10 @@ entrypoints:
   purpose: Inspect runtime context ownership and interfaces.
 dependencies:
   internal:
+  - lib/module
   - modules/nixos/services/protected-apps
   - packages/report-embedding-model
+  - packages/lux-assets
   - scripts
   - lx_administration
   - ansible

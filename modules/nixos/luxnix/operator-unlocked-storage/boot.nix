@@ -26,9 +26,9 @@ let
     done
   '';
   enabled = cfg.enable && cfg.layout == "boot-luks";
-  plaintextSecretEnvironment = lib.optionalAttrs (
-    config.networking.hostName == "gc-06" && cfg.plaintextRootBridge
-  ) { LUXNIX_GC06_PLAINTEXT_SECRETS = "1"; };
+  plaintextSecretEnvironment = lib.optionalAttrs cfg.plaintextRootBridge {
+    LUXNIX_PLAINTEXT_ROOT_BRIDGE = "1";
+  };
   plaintextSecretServices = [
     "managed-secrets-setup"
     "vault-auth-setup"
@@ -54,7 +54,7 @@ let
       echo "Root is neither LUKS2 nor the configured plaintext filesystem; refusing to mount it" >&2
       exit 1
     fi
-    echo 'Booting plaintext root for migration; protected storage remains unavailable.' >&2
+    echo 'Booting plaintext root. Selected services may store credentials unencrypted.' >&2
     exec dmsetup create cryptroot --uuid LUXNIX-PLAINTEXT-ROOT \
       --table "0 $(blockdev --getsz "$device") linear $(readlink -f "$device") 0"
   '';
@@ -643,8 +643,7 @@ in
                 # systemctl --failed and the journal, but the service still starts.
                 wants = [ "${check name}.service" ];
                 after = [ "${check name}.service" ];
-                environment = lib.optionalAttrs (builtins.elem name plaintextSecretServices)
-                  plaintextSecretEnvironment;
+                environment = lib.optionalAttrs (builtins.elem name plaintextSecretServices) plaintextSecretEnvironment;
               }
             ]
           ) cfg.guardedServices)
@@ -652,7 +651,7 @@ in
             name: requiredPaths:
             lib.nameValuePair (check name) (
               lib.recursiveUpdate (guard requiredPaths) {
-                description = "Verify mounted encrypted storage before ${name}; see storage migration runbook";
+                description = "Verify mounted storage policy before ${name}; see storage migration runbook";
                 environment = plaintextSecretEnvironment;
                 path = [
                   pkgs.util-linux

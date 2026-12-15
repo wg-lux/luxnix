@@ -65,7 +65,9 @@ mkOption {
           memoryHigh = "2G";
           memoryMax = "4G";
           cpuQuota = "45%";
-          nice = 16;
+          cpuWeight = 400;
+          ioWeight = 400;
+          nice = 5;
           oomScoreAdjust = 800;
         };
         description = "Celery pool for upload/import/anonymization pipeline work.";
@@ -80,7 +82,7 @@ mkOption {
           cpuQuota = "600%";
           cpuWeight = 100;
           ioWeight = 100;
-          nice = 0;
+          nice = 12;
           oomScoreAdjust = 850;
         };
         description = "Celery pool for bounded FFmpeg media reprocessing.";
@@ -105,9 +107,11 @@ mkOption {
           maxTasksPerChild = 1;
           memoryHigh = "24G";
           memoryMax = "32G";
-          cpuQuota = "400%";
-          nice = 5;
-          oomScoreAdjust = 200;
+          cpuQuota = "100%";
+          cpuWeight = 5;
+          ioWeight = 5;
+          nice = 19;
+          oomScoreAdjust = 900;
         };
         description = "Celery pool for single-GPU model training jobs.";
       };

@@ -1,7 +1,7 @@
 # Network source map
 
-Navigation map only (`derived-source-map`, schema version 1). Runtime network
-data belongs to the canonical sources below; do not copy host addresses here.
+Navigation map only (`derived-source-map`, schema version 1). Keep runtime
+network data in the canonical sources below; do not copy host addresses here.
 
 ## Canonical sources
 

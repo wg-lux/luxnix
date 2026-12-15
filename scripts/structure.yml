@@ -11,6 +11,12 @@ boundaries:
   - Do not bypass documented Devenv wrappers for sensitive operations
   - Manual destructive operations require reviewed targets and explicit authorization
 entrypoints:
+  - name: site-monitor
+    file: lx-annotate-monitor.py
+    purpose: Serve the loopback browser dashboard for inventory-scoped status and verified offload over pinned SSH.
+  - name: site-monitor-browser
+    file: lx-annotate-monitor.html
+    purpose: Display site resource samples and request explicit per-site transfers.
   - name: python-quality
     file: python-quality.py
     purpose: Enforce fingerprinted Ruff debt without permitting new diagnostics or baseline increases.

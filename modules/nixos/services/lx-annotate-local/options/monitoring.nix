@@ -12,6 +12,16 @@ in
       default = true;
       description = "Expose the immutable host-owned monitoring inventory to LX-Annotate.";
     };
+    trainingMetrics = lib.mkEnableOption "aggregate EndoReg training metrics through the local Prometheus node exporter";
+    remoteOperators = mkOption {
+      type = types.listOf (types.strMatching "[a-z_][a-z0-9_-]*");
+      default = [ ];
+      description = ''
+        Personal SSH logins allowed to run the two site monitor operations as the
+        application service. Each must match an active LX-Annotate username.
+        Site lifecycle roles and center membership still apply.
+      '';
+    };
     deploymentRevision = mkOption {
       type = types.nullOr (types.strMatching "[0-9a-f]{7,64}");
       default = null;

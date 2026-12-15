@@ -24,6 +24,7 @@ entrypoints:
     purpose: Inspect catalog ownership and interfaces.
 dependencies:
   internal:
+    - packages
     - scripts
     - tests
   external:

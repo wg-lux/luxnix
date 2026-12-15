@@ -26,7 +26,14 @@ def ram(tmp_path, monkeypatch):
     source.mkdir(parents=True)
     spec = tmp_path / "migration.json"
     recovery = {"uuid": "1" * 8, "fstype": "ext4", "luks_uuid": None}
-    spec.write_text(json.dumps({"host": "gc-09", "recovery": recovery}))
+    image = {
+        "host": "gc-09",
+        "recovery": recovery,
+        "hardware_uuid": "uuid",
+        "target_serials": ["disk"],
+    }
+    spec.write_text(json.dumps(image))
+    monkeypatch.setattr(handoff.migration_boot, "require_recovery", lambda *a: None)
     mount = tmp_path / "recovery"
     monkeypatch.setattr(handoff.recovery_media, "MOUNT", mount)
     monkeypatch.setattr(handoff.os.path, "ismount", lambda path: path == mount)
@@ -36,7 +43,18 @@ def ram(tmp_path, monkeypatch):
     monkeypatch.setattr(handoff.recovery_media, "STATE_ROOT", state_root)
     monkeypatch.setattr(migration, "installer_environment", lambda: True)
     monkeypatch.setattr(migration, "private_path", lambda *a, **k: None)
-    monkeypatch.setattr(migration, "load_plan", lambda state: {"source": SOURCE})
+    monkeypatch.setattr(
+        migration,
+        "load_plan",
+        lambda state: {
+            "source": SOURCE,
+            "spec": {
+                "host": "gc-09",
+                "hardware_uuid": "uuid",
+                "disks": [{"serial": "disk"}],
+            },
+        },
+    )
     monkeypatch.setattr(migration, "source_identity", lambda path: SOURCE)
     calls = []
     monkeypatch.setattr(
@@ -255,3 +273,34 @@ def test_launcher_names_an_absent_or_encrypted_recovery_drive(ram, monkeypatch):
     with pytest.raises(migration.MigrationError, match="encrypted"):
         handoff.mount_recovery()
     assert calls == []
+
+
+def test_revalidate_mounted_recovery_before_loading_code(ram, monkeypatch):
+    _, _, calls = ram
+
+    def reject(*args):
+        raise ValueError("wrong recovery")
+
+    monkeypatch.setattr(handoff.migration_boot, "require_recovery", reject)
+    monkeypatch.setattr(migration, "load_plan", lambda *_: pytest.fail("untrusted"))
+    with pytest.raises(SystemExit, match="wrong recovery"):
+        handoff.main(["next"])
+    assert not calls
+
+
+def test_missing_lock_repaired_only_with_matching_progress(ram, monkeypatch):
+    root, _, _ = ram
+    lock = root / "gc-09/.lock"
+    lock.unlink()
+
+    def reject(*args):
+        raise ValueError("wrong progress")
+
+    monkeypatch.setattr(migration, "load_progress", reject)
+    with pytest.raises(SystemExit, match="wrong progress"):
+        handoff.main(["next"])
+    assert not lock.exists()
+    monkeypatch.setattr(migration, "load_progress", lambda *a: {})
+    with pytest.raises(SystemExit) as result:
+        handoff.main(["next"])
+    assert result.value.code == 0 and stat.S_IMODE(lock.stat().st_mode) == 0o600

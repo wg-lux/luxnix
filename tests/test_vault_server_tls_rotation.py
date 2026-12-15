@@ -204,7 +204,8 @@ def test_private_volume_root_group_is_explicit_and_tls_guarded() -> None:
             luxnix.storage.operatorUnlocked.layout = lib.mkForce "legacy-containers";
           }]; }).config;
           failures = c: map (a: a.message) (builtins.filter
-            (a: !a.assertion && lib.hasPrefix "An operator-unlocked volume mounted at managedTls.stateDirectory" a.message)
+            (a: !a.assertion
+              && lib.hasPrefix "An operator-unlocked volume mounted at managedTls.stateDirectory" a.message)
             c.assertions);
       in {
         inherit group;

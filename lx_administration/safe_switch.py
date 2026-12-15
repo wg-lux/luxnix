@@ -67,6 +67,10 @@ def ssh_target(host: str, inventory: Path) -> list[str]:
     variables = json.loads(
         run(tool("ansible-inventory"), "-i", inventory, "--host", host)
     )
+    return inventory_target(host, variables)
+
+
+def inventory_target(host: str, variables: dict) -> list[str]:
     address = variables.get("ansible_host", host)
     user = variables.get("ansible_user")
     # Host keys must already be pinned in known_hosts; never trust on first use.
@@ -80,12 +84,14 @@ def remote(ssh: list[str], *command: str) -> str:
     ).strip()
 
 
-def reviewed_checkout(flake: Path, allow_dirty: bool) -> str:
+def reviewed_checkout(flake: Path, allow_dirty: bool | None) -> str:
     flake = flake.resolve()
     if flake == Path("/tmp") or Path("/tmp") in flake.parents:
         raise SafeSwitchError("Use a durable reviewed checkout, not /tmp")
     revision = run("git", "-C", flake, "rev-parse", "--short", "HEAD").strip()
     if run("git", "-C", flake, "status", "--porcelain").strip():
+        if allow_dirty is None:
+            raise SafeSwitchError("Fleet releases require a clean, committed checkout")
         if not allow_dirty:
             raise SafeSwitchError(
                 "The checkout has uncommitted changes. Commit the reviewed state, "
@@ -97,11 +103,12 @@ def reviewed_checkout(flake: Path, allow_dirty: bool) -> str:
 
 def build(flake: Path, host: str) -> str:
     attribute = f"{flake}#nixosConfigurations.{host}.config.system.build.toplevel"
-    print(f"Building {host} on the controller ...")
+    print(f"Building {host} on the controller ...", file=sys.stderr)
     return run(
         "nix",
         "build",
         "--no-link",
+        "--no-update-lock-file",
         "--print-out-paths",
         "--accept-flake-config",
         attribute,
@@ -152,13 +159,12 @@ def confirm(host: str, prompt: str) -> None:
         raise SafeSwitchError("Not confirmed; nothing was changed on the host")
 
 
-def start(
-    ssh: list[str],
+def start_command(
     toplevel: str,
     action: str,
     receipt: str | None,
     accept_data_rollback: bool = True,
-) -> str:
+) -> list[str]:
     command = [
         f"{toplevel}/sw/bin/luxnix-safe-activate",
         "start",
@@ -171,6 +177,16 @@ def start(
         command += ["--receipt", receipt]
     elif accept_data_rollback:
         command.append("--accept-data-rollback")
+    return command
+
+
+def start(ssh, toplevel, action, receipt, accept_data_rollback=True, *, sudo=None):
+    command = start_command(toplevel, action, receipt, accept_data_rollback)
+    if sudo:
+        identifier = sudo(command)
+        if not ACTIVATION_ID.fullmatch(identifier):
+            raise SafeSwitchError("Invalid activation identifier")
+        return identifier
     result = subprocess.run(
         ["ssh", "-t", *FRESH, *ssh, shlex.join(["sudo", "--", *command])],
         stdout=subprocess.PIPE,
@@ -186,7 +202,9 @@ def start(
     return identifier[0]
 
 
-def await_acknowledgement(ssh: list[str], toplevel: str, identifier: str) -> None:
+def await_acknowledgement(
+    ssh: list[str], toplevel: str, identifier: str, *, sudo=None
+) -> None:
     helper = f"{toplevel}/sw/bin/luxnix-safe-activate"
     print(
         f"Activation {identifier} runs detached on the host; the SSH connection "
@@ -202,6 +220,9 @@ def await_acknowledgement(ssh: list[str], toplevel: str, identifier: str) -> Non
             return
         if status == "awaiting-ack":
             # Acknowledge only through a new authenticated connection.
+            if sudo:
+                sudo([helper, "ack", "--id", identifier])
+                return
             subprocess.run(
                 ["ssh", "-t", *FRESH, *ssh, "sudo", helper, "ack", "--id", identifier],
                 check=True,
@@ -234,6 +255,25 @@ def verify(ssh: list[str], toplevel: str, action: str) -> None:
         )
 
 
+def prepare(ssh, toplevel, action):
+    copy_closure(ssh, toplevel)
+    impact = json.loads(
+        remote(
+            ssh,
+            f"{toplevel}/sw/bin/luxnix-connectivity-guard",
+            "impact",
+            "--incoming",
+            toplevel,
+        )
+    )
+    if impact["kernel_changed"] and action == "switch":
+        raise SafeSwitchError(
+            "The kernel changes; it cannot be activated live. Rerun with "
+            "--action boot and reboot in an authorized maintenance window."
+        )
+    return impact
+
+
 def safe_switch(
     host: str,
     flake: Path = REPO_ROOT,
@@ -259,21 +299,7 @@ def safe_switch(
     ):
         print(f"{host} already runs {toplevel}; nothing to do.")
         return 0
-    copy_closure(ssh, toplevel)
-    impact = json.loads(
-        remote(
-            ssh,
-            f"{toplevel}/sw/bin/luxnix-connectivity-guard",
-            "impact",
-            "--incoming",
-            toplevel,
-        )
-    )
-    if impact["kernel_changed"] and action == "switch":
-        raise SafeSwitchError(
-            "The kernel changes; it cannot be activated live. Rerun with "
-            "--action boot and reboot in an authorized maintenance window."
-        )
+    impact = prepare(ssh, toplevel, action)
     restarts = describe(impact)
     print(f"\nHost:     {host} ({ssh[-1]})")
     print(f"Source:   {flake} @ {revision}")

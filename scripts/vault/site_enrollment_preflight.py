@@ -77,9 +77,18 @@ def parse_inventory(path: Path) -> tuple[dict[str, str], dict[str, set[str]]]:
         groups.setdefault(current_group, set()).add(host)
         for field in fields[1:]:
             if field.startswith("ansible_host="):
-                host_addresses[host] = field.split("=", 1)[1]
+                address = field.split("=", 1)[1]
+                if host_addresses.setdefault(host, address) != address:
+                    raise ValueError(f"conflicting inventory addresses for {host}")
 
     return host_addresses, groups
+
+
+def literal_ip(address: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        return ipaddress.ip_address(address)
+    except ValueError:
+        return None  # Unrelated inventory entries may use DNS names.
 
 
 def normalize_boolean(value: object) -> bool | None:
@@ -96,6 +105,8 @@ def normalize_boolean(value: object) -> bool | None:
 
 def ssh_identity_is_pinned(registry: Path, host: str, address: str) -> bool:
     expected_aliases = {host, f"{host}.intern", address}
+    pinned = False
+    keys = set()
     for raw_line in registry.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
@@ -103,9 +114,11 @@ def ssh_identity_is_pinned(registry: Path, host: str, address: str) -> bool:
         fields = line.split()
         if len(fields) < 3 or fields[1] != "ssh-ed25519":
             continue
-        if expected_aliases <= set(fields[0].split(",")):
-            return True
-    return False
+        aliases = set(fields[0].split(","))
+        if expected_aliases & aliases:
+            keys.add(fields[2])
+            pinned |= expected_aliases <= aliases
+    return pinned and len(keys) == 1
 
 
 def _target_eval_expression() -> str:
@@ -219,13 +232,15 @@ def inspect_repository(
                 if not missing_groups
                 else f"missing groups: {', '.join(missing_groups)}",
             )
-            try:
-                ipaddress.ip_address(address)
-                address_valid = True
-            except ValueError:
-                address_valid = False
+            site_ip = literal_ip(address)
+            address_valid = site_ip is not None and all(
+                other == host or literal_ip(value) != site_ip
+                for other, value in host_addresses.items()
+            )
             record(
-                "inventory.address", address_valid, "inventory address is a literal IP"
+                "inventory.address",
+                address_valid,
+                "site requires a unique literal inventory IP",
             )
         except (OSError, ValueError) as error:
             record("inventory.parse", False, f"inventory could not be parsed: {error}")
@@ -295,7 +310,7 @@ def inspect_repository(
         record(
             "ssh.identity",
             ssh_identity_is_pinned(ssh_registry, host, address),
-            "ed25519 identity pins hostname, FQDN, and inventory IP",
+            "one Ed25519 identity must pin hostname, FQDN, and inventory IP",
         )
 
     target_config: dict[str, Any] | None = None

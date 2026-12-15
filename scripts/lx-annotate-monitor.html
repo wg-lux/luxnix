@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site monitor · LuxNix</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#152e43;font:16px/1.5 system-ui,sans-serif}
+main,header div{max-width:1180px;margin:auto;padding:24px}header{background:#122d41;color:white;border-bottom:4px solid #53c3b4}
+header div,section,footer,form{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header b{letter-spacing:.08em}h1{font-size:clamp(28px,4vw,40px);margin:16px 0 0;letter-spacing:-.04em}h2,p{margin:0}
+small,main>p{color:#516779}main>p{margin:6px 0 24px}form,article{background:white;border:1px solid #d1dce4;padding:22px;border-radius:12px;margin:16px 0}
+input,button{padding:10px 15px;border:1px solid #aec1ce;border-radius:7px;font:inherit}input{flex:1;min-width:180px}
+button{color:#12354c;background:white;font-weight:600;cursor:pointer}form button,footer button{background:#086a61;color:white;border-color:#086a61}
+button:hover{filter:brightness(.93)}button:disabled{opacity:.55;cursor:default}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:18px 0}
+.metric{background:#f1f6fa;padding:14px;border-radius:8px;overflow-wrap:anywhere}
+.metric b{display:block;font-size:13px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px}
+.warning,.unknown{background:#fff3d4;color:#744808}.error{background:#ffedeb;color:#982f20}
+meter{width:100%;margin-top:8px}footer{margin-top:14px;border-top:1px solid #dfe7ed;padding-top:16px}
+.message{margin-top:10px;font-weight:600;max-width:75ch}#login[hidden],button[hidden]{display:none}
+</style>
+<header><div><b>LUXNIX</b><span>LX-Annotate &nbsp; / &nbsp; Operations</span></div></header>
+<main>
+<h1>Site monitor</h1>
+<p>Check storage and compute usage. Only approved, anonymized videos can be sent to the hub.</p>
+<form id="login"><label for="code">Controller session code</label><input id="code" type="password" autocomplete="off" required><button>Connect</button></form>
+<p id="alert" role="alert"></p>
+<div id="sites"></div>
+<template id="card">
+<article>
+<section><h2></h2><small></small><button>Refresh</button></section>
+<div class="metrics"></div>
+<p class="jobs"></p>
+<p class="message" role="status"></p>
+<footer><span>Originals stay local. New processed copies are removed only after verified receipt.</span>
+<button disabled>Send eligible videos</button></footer>
+</article>
+</template>
+</main>
+<script>
+'use strict'
+const get = selector => document.querySelector(selector)
+let token
+async function request(path, confirmation) {
+  const headers = {Authorization: 'Bearer ' + token}
+  if (confirmation) headers['X-Confirmation'] = confirmation
+  const response = await fetch('/' + path, {method: 'POST', headers, redirect: 'error', credentials: 'omit'})
+  if (!response.ok) throw new Error('Request failed')
+  return response.json()
+}
+function metric(check) {
+  const box = document.createElement('div')
+  box.className = 'metric ' + check.status
+  const title = document.createElement('b')
+  title.textContent = check.key.split('.').slice(1).join(' ').replaceAll('_',' ') + ' · ' + check.status
+  box.append(title, document.createTextNode(check.summary))
+  const free = check.metadata.free_percent
+  if (typeof free === 'number') {
+    const bar = document.createElement('meter')
+    bar.max = 100
+    bar.low = check.metadata.error_free_percent
+    bar.high = check.metadata.warning_free_percent
+    bar.optimum = 100
+    bar.value = free
+    bar.setAttribute('aria-label','Free space percentage')
+    box.append(bar)
+  }
+  return box
+}
+function addSite(host) {
+  const card = get('#card').content.firstElementChild.cloneNode(true)
+  const find = selector => card.querySelector(selector)
+  find('h2').textContent = host
+  const refresh = find('section button'), send = find('footer button'), message = find('.message')
+  let confirmation
+  async function load() {
+    refresh.disabled = send.disabled = true
+    find('small').textContent = 'Checking site…'
+    find('.metrics').replaceChildren()
+    find('.jobs').textContent = message.textContent = ''
+    try {
+      const data = await request('status/' + host)
+      const j = data.jobs
+      find('small').textContent = 'Observed ' + new Date(data.checks[0].observed_at).toLocaleString()
+      find('.metrics').replaceChildren(...data.checks.map(metric))
+      find('.jobs').textContent = j.active + ' active · ' + j.failed + ' failed · ' + j.pending_cleanup + ' awaiting cleanup · ' + j.cleaned + ' cleaned'
+      message.textContent = data.blocked || ''
+      confirmation = data.confirmation
+      send.disabled = !confirmation
+    } catch {
+      find('small').textContent = 'Status unavailable'
+      message.textContent = 'Check connectivity, pinned SSH key, site monitor installation and operator access.'
+    } finally { refresh.disabled = false }
+  }
+  refresh.onclick = load
+  send.onclick = async () => {
+    if (!confirm('Send all eligible videos from ' + host + ' to its configured hub, including eligible retries? Existing retention policies stay in force. New processed copies can be reclaimed after verified receipt. Originals stay local.')) return
+    refresh.disabled = send.disabled = true
+    message.textContent = 'Verifying eligibility and requesting transfers…'
+    try {
+      const result = await request('offload/' + host, confirmation)
+      message.textContent = result.queued_count + ' queued · ' + result.already_registered_count + ' already registered · ' + result.skipped_count + ' skipped. Refresh to check progress and actual free space.'
+    } catch {
+      message.textContent = 'Transfer outcome unknown. Check Hub Export on this site before retrying.'
+    } finally { refresh.disabled = false }
+  }
+  get('#sites').append(card)
+  load()
+}
+get('#login').onsubmit = async event => {
+  event.preventDefault()
+  token = get('#code').value.trim()
+  get('#code').value = ''
+  get('#alert').textContent = ''
+  try {
+    const hosts = await request('sites')
+    get('#login').hidden = true
+    hosts.forEach(addSite)
+  } catch { get('#alert').textContent = 'Connection failed. Check the session code and controller.' }
+}
+</script>
+</html>

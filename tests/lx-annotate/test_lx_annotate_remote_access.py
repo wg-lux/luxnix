@@ -159,3 +159,48 @@ def test_ssh_tunnel_permits_only_the_own_browser_virtual_host() -> None:
         "permitOpen": None,
         "gatewayPorts": "no",
     }
+
+
+def test_gpu_clients_reach_the_advertised_hub_over_vpn() -> None:
+    fleet = _nix_eval_expr_json(
+        """
+        let
+          flake = builtins.getFlake "__LUXNIX_FLAKE_URI__";
+          inherit (flake.inputs.nixpkgs) lib;
+          hosts = flake.nixosConfigurations;
+          hub = hosts.gs-02.config;
+          name = hub.services.luxnix.lxAnnotateLocal.django.hostname;
+          env = hub.systemd.services.lx-annotate.environment;
+          clients = lib.filterAttrs (key: _: lib.hasPrefix "gc-" key) hosts;
+        in {
+          inherit name;
+          inherit (env) BASE_URL DJANGO_CSRF_TRUSTED_ORIGINS DJANGO_ALLOWED_HOSTS;
+          tls = hub.services.nginx.virtualHosts.${name}.forceSSL
+            && builtins.elem 443 hub.networking.firewall.allowedTCPPorts;
+          vpn = hub.luxnix.generic-settings.network.hosts.gs-02.ip-vpn;
+          clients = lib.mapAttrs (_: host: let c = host.config; in {
+            vpnEnabled = c.roles.aglnet.client.enable;
+            addresses = builtins.attrNames (lib.filterAttrs
+              (_: aliases: builtins.elem name aliases) c.networking.hosts);
+            machines = builtins.fromJSON
+              c.systemd.services.lx-annotate.environment.LX_ANNOTATE_REMOTE_MACHINES;
+          }) clients;
+        }
+        """
+    )
+    assert fleet["tls"]
+    assert fleet["BASE_URL"] == f"https://{fleet['name']}"
+    assert fleet["name"] in fleet["DJANGO_ALLOWED_HOSTS"].split(",")
+    assert fleet["BASE_URL"] in fleet["DJANGO_CSRF_TRUSTED_ORIGINS"].split(",")
+    assert fleet["clients"]
+    for host, client in fleet["clients"].items():
+        assert client["vpnEnabled"], host
+        assert client["addresses"] == [fleet["vpn"]], host
+        assert client["machines"] == [
+            {
+                "key": "gs-02",
+                "display_name": "gs-02 central hub",
+                "deployment_role": "central_hub",
+                "base_url": fleet["BASE_URL"],
+            }
+        ], host

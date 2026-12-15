@@ -24,8 +24,11 @@ container. For VFIO, also verify that the host display and SSH access remain
 available.
 
 If activation, host access, or a VM fails, stop the affected VM, use console or
-out-of-band access, and boot or switch to the previous NixOS generation (for
-example `sudo nixos-rebuild switch --rollback`). Restore the prior PCI IDs and
+out-of-band access, and return to the previous NixOS generation: select it in
+the boot menu or run `nh os rollback` at the host's console. A
+`devenv shell safe-switch <host>` activation rolls back automatically when the
+new generation is not acknowledged; see
+[Safe remote activation](deployment-guide.md#safe-remote-activation). Restore the prior PCI IDs and
 IOMMU/VFIO settings in the canonical host configuration, regenerate, and
 repeat validation. Do not detach a production GPU or delete VM storage while
 diagnosing a failed change.

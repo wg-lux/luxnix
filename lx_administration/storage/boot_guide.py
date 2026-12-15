@@ -17,6 +17,7 @@ from pathlib import Path
 from lx_administration.storage import boot_migration as migration
 from lx_administration.storage import boot_setup as setup
 from lx_administration.storage import (
+    migration_data,
     recovery_custody,
     recovery_media,
     secret_preflight,
@@ -310,9 +311,91 @@ def recovery_stage(spec: dict, state: Path, custody: Path | None) -> None:
     )
 
 
+def launch(state: Path, step: setup.NextStep, controller: str | None) -> None:
+    from lx_administration.storage import migration_boot as boot
+
+    expected_entry = None
+
+    def before_stage(image: dict, sha256: str) -> None:
+        nonlocal expected_entry
+        expected_entry = boot.entry_name(step.host, sha256)
+        plan = setup.saved_plan(state)
+        if (
+            not plan
+            or setup.next_step(state) != step
+            or plan["plan_id"] != step.plan_id
+        ):
+            raise migration.MigrationError(
+                "Plan or recovery review changed during build"
+            )
+        boot.check_plan_target(image, plan)
+        if image["revision"] != plan["source"]["revision"]:
+            raise migration.MigrationError(
+                "RAM build differs from the planned revision"
+            )
+        migration.publish_source(state, plan)
+        setup.snapshot_disks(plan)
+        phrase = f"ARM UNVERIFIED {step.host}"
+        print(
+            f"Unsigned one-shot RAM boot for {step.host} at {image['revision'][:12]}. "
+            "Physical console approval required. No encryption starts on boot."
+        )
+        if input(f"Type {phrase} to schedule it: ").strip() != phrase:
+            raise Stopped("No boot entry armed.")
+
+    command = ["prepare", step.host, "--allow-unverified-boot", "--apply"]
+    if controller:
+        command.extend(["--controller-cidr", controller])
+    elif (
+        not os.environ.get("SSH_CONNECTION")
+        and not boot.plan_settings(step.host).exists()
+    ):
+        command.extend(["--controller-cidr", "127.0.0.1/32"])
+    try:
+        with migration.state_lock(state):
+            if boot.sb.firmware_enabled():
+                raise migration.MigrationError(
+                    "Secure Boot requires signed staging",
+                    fix="see docs/migration-environment.md#3-build",
+                )
+            boot.main(command, before_stage=before_stage)
+            entry = boot.loader_variable("LoaderEntryOneShot")
+            if not entry or entry != expected_entry:
+                raise migration.MigrationError("Cannot confirm one-shot RAM entry")
+            phrase = f"REBOOT {step.host}"
+            if (
+                input(f"Type {phrase} now or press Enter to leave it armed: ").strip()
+                != phrase
+            ):
+                print("One-shot entry remains armed for the next restart.")
+                return
+            if (
+                setup.next_step(state) != step
+                or boot.loader_variable("LoaderEntryOneShot") != entry
+            ):
+                raise migration.MigrationError("One-shot entry changed; reboot refused")
+            try:
+                recovery_media.privileged("systemctl", "reboot")
+            except subprocess.CalledProcessError as error:
+                raise migration.MigrationError(
+                    "Restart failed. The one-shot entry may still be armed"
+                ) from error
+    except boot.sb.SecureBootError as error:
+        raise migration.MigrationError(str(error)) from error
+
+
 def run(
-    host: str, config: Path, *, device: str | None = None, custody: Path | None = None,
+    host: str,
+    config: Path,
+    *,
+    device: str | None = None,
+    custody: Path | None = None,
     preflight_only: bool = False,
+    launch_ram: bool = False,
+    controller_cidr: str | None = None,
+    backup: Path | None = None,
+    include: list[Path] | None = None,
+    files_only: bool = False,
 ) -> None:
     if not sys.stdin.isatty():
         raise migration.MigrationError(
@@ -320,6 +403,11 @@ def run(
         )
     spec, state = setup.target_spec(config, host)
     setup.show_target(spec)
+    if backup is not None:
+        migration_data.describe(backup, host)
+    elif not preflight_only:
+        print("Before conversion, preserve PostgreSQL first and application files "
+              "second. See `luxnix backup plan` or add `--backup [DIR]`.")
     recovery_media.setup(spec, state, apply=True, device=device)
     if preflight_only:
         plan = setup.saved_plan(state)
@@ -334,6 +422,8 @@ def run(
         step = setup.next_step(state)
         print(f"Next: {setup.next_command(step, state) or step.reason}")
         return
+    if (state / "plan.json").exists():
+        migration.restore_plan_lock(state)
     setup.refresh_plan(state, spec)
     plan = setup.saved_plan(state)
     if plan is None:
@@ -346,4 +436,24 @@ def run(
     if step.action == setup.Action.ASSESS and step.stage == "recovery":
         with migration.state_lock(state):
             recovery_stage(spec, state, custody)
+    if backup is not None:
+        with migration.state_lock(state):
+            plan = migration.load_plan(state)
+            step = setup.next_step(state)
+            if step.action != setup.Action.PROVISION or setup.plan_has_started(state):
+                raise migration.MigrationError(
+                    "Capture application data before conversion starts"
+                )
+            directory = custody or CustodyVolume(state.parent, host).ensure()
+            secret_preflight.require_custody_directory(directory, plan)
+            migration_data.capture(plan, directory, backup, include or [], files_only)
+    if launch_ram and not migration.installer_environment():
+        step = setup.next_step(state)
+        if step.action in {
+            setup.Action.PROVISION,
+            setup.Action.PREPARE_ACCESS,
+            setup.Action.INSTALL,
+        }:
+            launch(state, step, controller_cidr)
+            return
     setup.drive(state, config)

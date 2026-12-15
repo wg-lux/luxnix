@@ -278,7 +278,8 @@ def test_preflight_only_does_not_record_a_review_or_advance(monkeypatch, tmp_pat
     assert events == ["source", "disks", "custody"]
 
 
-def test_rerun_publishes_saved_source_before_handoff(monkeypatch, tmp_path):
+@pytest.mark.parametrize("mode", ["plan", "backup", "failed"])
+def test_rerun_publishes_saved_source_before_handoff(monkeypatch, tmp_path, mode):
     from contextlib import nullcontext
 
     spec = {"host": "gc-06"}
@@ -293,9 +294,120 @@ def test_rerun_publishes_saved_source_before_handoff(monkeypatch, tmp_path):
     monkeypatch.setattr(migration, "state_lock", lambda _: nullcontext())
     monkeypatch.setattr(migration, "load_plan", lambda _: plan)
     monkeypatch.setattr(migration, "publish_source", lambda s, p: events.append(p))
-    monkeypatch.setattr(setup, "next_step", lambda _: step([]).model_copy(
-        update={"action": setup.Action.PROVISION}
-    ))
+    monkeypatch.setattr(
+        setup,
+        "next_step",
+        lambda _: step([]).model_copy(update={"action": setup.Action.PROVISION}),
+    )
     monkeypatch.setattr(setup, "drive", lambda *a: events.append("continue"))
-    guide.run("gc-06", tmp_path / "config.yml")
-    assert events == [plan, "continue"]
+    if mode == "plan":
+        guide.run("gc-06", tmp_path / "config.yml")
+        assert events == [plan, "continue"]
+        return
+
+    def capture(*args):
+        events.append("copy")
+        if mode == "failed":
+            raise ValueError("dump failed")
+
+    monkeypatch.setattr(guide.migration_data, "capture", capture)
+    monkeypatch.setattr(setup, "plan_has_started", lambda _: False)
+    monkeypatch.setattr(
+        guide.secret_preflight,
+        "require_custody_directory",
+        lambda *a: events.append("custody"),
+    )
+    monkeypatch.setattr(guide, "launch", lambda *a: events.append("launch"))
+    with (
+        pytest.raises(ValueError, match="dump failed")
+        if mode == "failed"
+        else nullcontext()
+    ):
+        guide.run(
+            "gc-06",
+            tmp_path / "config.yml",
+            backup=tmp_path,
+            custody=tmp_path,
+            launch_ram=True,
+        )
+    assert events == [plan, "custody", "copy"] + (
+        ["launch"] if mode == "backup" else []
+    )
+
+
+@pytest.mark.parametrize(
+    "case", ["success", "secure", "changed", "decline", "later", "replaced"]
+)
+def test_launch_requires_matching_plan_and_separate_approvals(
+    case, monkeypatch, tmp_path
+):
+    from contextlib import nullcontext
+    from lx_administration.storage import migration_boot as boot
+
+    ready = step([]).model_copy(update={"action": setup.Action.PROVISION})
+    plan = {
+        "plan_id": ready.plan_id,
+        "spec": {
+            "host": ready.host,
+            "disks": [{"serial": "abc"}],
+            "hardware_uuid": "uuid",
+        },
+        "source": {"revision": "a" * 40},
+    }
+    expected = boot.entry_name(ready.host, "c" * 64)
+    events = []
+    replies = iter(
+        [
+            "" if case == "decline" else "ARM UNVERIFIED gc-09",
+            "" if case == "later" else "REBOOT gc-09",
+        ]
+    )
+    entries = iter([expected, "another" if case == "replaced" else expected])
+    monkeypatch.setattr(boot.sb, "firmware_enabled", lambda: case == "secure")
+    monkeypatch.setattr(boot, "loader_variable", lambda _: next(entries))
+    monkeypatch.setattr(migration, "state_lock", lambda _: nullcontext())
+    monkeypatch.setattr(migration, "publish_source", lambda *a: None)
+    monkeypatch.setattr(setup, "saved_plan", lambda _: plan)
+    monkeypatch.setattr(setup, "snapshot_disks", lambda _: None)
+    monkeypatch.setattr(setup, "next_step", lambda _: ready)
+    monkeypatch.setattr("builtins.input", lambda _: next(replies))
+    monkeypatch.setattr(
+        guide.recovery_media, "privileged", lambda *args: events.append(args)
+    )
+
+    def build(args, before_stage):
+        assert args == [
+            "prepare",
+            "gc-09",
+            "--allow-unverified-boot",
+            "--apply",
+            "--controller-cidr",
+            "127.0.0.1/32",
+        ]
+        before_stage(
+            {
+                "host": ready.host,
+                "hardware_uuid": "uuid",
+                "target_serials": ["abc"],
+                "revision": "b" * 40 if case == "changed" else "a" * 40,
+            },
+            "c" * 64,
+        )
+        events.append("armed")
+
+    monkeypatch.setattr(boot, "main", build)
+    error = {
+        "secure": migration.MigrationError,
+        "changed": migration.MigrationError,
+        "decline": migration.Stopped,
+        "replaced": migration.MigrationError,
+    }.get(case)
+    with pytest.raises(error) if error else nullcontext():
+        guide.launch(tmp_path, ready, "127.0.0.1/32")
+    assert events == (
+        ["armed", ("systemctl", "reboot")]
+        if case == "success"
+        else ["armed"]
+        if case in {"later", "replaced"}
+        else []
+    )

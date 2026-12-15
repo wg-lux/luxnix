@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import fcntl
 import json
 import math
+import os
 from pathlib import Path
 import pwd
 import selectors
@@ -66,15 +67,29 @@ class ThrottleState:
 
 
 def apply_profile(
-    active: bool, *, systemctl: str, cpu_quota: str, cpu_weight: int, io_weight: int
+    active: bool,
+    *,
+    systemctl: str,
+    cpu_quota: str,
+    cpu_weight: int,
+    io_weight: int,
+    directory: Path,
 ) -> None:
+    # Never make an explicit active quota more generous than the idle profile.
+    idle_quota = min(400, 50 * len(os.sched_getaffinity(0)))
+    quota = cpu_quota
+    if not active and float(cpu_quota.removesuffix("%")) < idle_quota:
+        quota = f"{idle_quota}%"
+    marker = directory / "foreground"
+    if active:
+        marker.touch()
     subprocess.run(
         [
             systemctl,
             "set-property",
             "--runtime",
             SLICE,
-            f"CPUQuota={cpu_quota if active else ''}",
+            f"CPUQuota={quota}",
             f"CPUWeight={cpu_weight if active else 100}",
             f"IOWeight={io_weight if active else 100}",
         ],
@@ -82,6 +97,8 @@ def apply_profile(
         capture_output=True,
         timeout=2,
     )
+    if not active:
+        marker.unlink(missing_ok=True)
     print(
         json.dumps({"event": "request_throttle.profile", "active": active}), flush=True
     )
@@ -171,6 +188,7 @@ def main() -> None:
         apply_profile(
             active,
             systemctl=args.systemctl,
+            directory=args.directory,
             cpu_quota=args.cpu_quota,
             cpu_weight=args.cpu_weight,
             io_weight=args.io_weight,

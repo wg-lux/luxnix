@@ -89,7 +89,7 @@ step requires the previous one.
 | 1 | controller | Deploy every pending change and confirm the host is healthy | The host runs the current commit and `systemctl --failed` is empty. After step 3, normal rebuilds are refused (`root-not-luks`). |
 | 2 | controller | Choose the passphrase and keep it off the host; the guide runs the secret preflight | The preflight receipt is all verified (automated) |
 | 3 | controller | Inventory `boot-luks` plus disk facts, Autoconf, commit | `autoconf:check` passes and the checkout is clean |
-| 4 | target | `devenv shell luxnix migrate`: plan and secret preflight | Plan saved and the recovery stage recorded automatically |
+| 4 | target | `devenv shell luxnix migrate --backup --launch-ram` | Recovery verified, local copy checked and attended one-shot boot offered |
 | 5 | target console | Boot the RAM environment and type its approval phrase | This proves console access and that the installer sees the drives |
 | 6 | RAM | `luxnix-migration run --apply`: convert, automated review, install | Every automated check passes; the boot default is the encrypted generation |
 | 7 | target console | Cold boot, unlock, log in, rerun `devenv shell luxnix migrate` | Automated acceptance passes (below) |
@@ -190,6 +190,56 @@ State belongs to the planning operator and stays private; root in the RAM
 environment uses it and hands new files back. Conversion starts with targets
 unmounted, swap off and no conflicting mappings.
 
+### Local application copies
+
+Run `devenv shell luxnix backup plan` to see the priorities and available space
+without touching the database. On the installed host, pause imports, workers,
+timers and other application writers. Keep PostgreSQL running. For a hub use
+the coordinated hub backup service for an independently recoverable snapshot.
+The guided copy does not stop writers or guarantee a shared point in time.
+
+1. `devenv shell luxnix migrate --backup --launch-ram` offers a native
+   `pg_dumpall` of the local default cluster on `/run/postgresql` as postgres.
+   This includes Endoreg databases and roles. Remote databases and additional
+   clusters need their own backup. A dump failure stops the launch. Only use
+   `--files-only` if you intentionally want to omit PostgreSQL.
+2. The guide shows existing roots from `lx_administration/storage/migration-data.yml`
+   and includes them in a tar archive with ACLs and extended attributes.
+   Review the configured media, intake and ledger locations. Repeat
+   `--include /absolute/path` for additional files or directories. Existing hub
+   backup history is excluded. Confirm the displayed scope with `BACKUP <host>`.
+3. The guide streams directly into private age archives and checks each by
+   decrypting and hashing the entire stream. The default destination is
+   `~/.luxnix-backup-<host>/<id>/`. Choose an existing operator-writable
+   directory with `--backup /absolute/directory`. A 10 GiB reserve protects
+   working space. The host-specific age key stays in independent encrypted
+   custody. Keep the printed key location and access to that custody.
+4. A local copy shares the disk's failure risk. Preserve an independent copy
+   and test in an isolated encrypted environment. Decrypt `postgresql.sql.age`
+   into a disposable PostgreSQL cluster using `psql`, and `files.tar.age` into
+   an empty private restore directory using tar. Check database records against
+   the restored media and application keys before conversion. Never restore
+   over production. For extra time, omit `--launch-ram` and resume with
+   `devenv shell luxnix migrate --launch-ram` after verification.
+
+Use the same operator and add `--directory /absolute/directory` for a custom
+destination. Each confirmed capture creates a new ID. Failed captures retain
+completed components and any partial file. Listing shows the space and
+completion status. For `verify` and `free`, use only the 32 lowercase hexadecimal
+characters at the end of the listed directory name. Paths are rejected.
+Use the key path printed at capture while custody is open.
+
+```sh
+devenv shell luxnix backup list
+devenv shell luxnix backup verify <id> --identity <key-path>
+devenv shell luxnix backup free <id>
+```
+
+After acceptance and independent restore testing, add `--apply` to the last
+command and type `FREE <id>` to remove that run. The command refuses unexpected
+files and links. It keeps custody, keys, migration state, source files and older
+recovery media archives. It never searches for unrelated files to delete.
+
 ### Strict admission per host
 
 A host can require more than the fleet contract before its root is converted.
@@ -218,6 +268,25 @@ The block becomes part of the plan, so changing an active setting requires a new
 plan. The retired `backup` setting can be removed from older configurations.
 gc-06 requires a staged migration boot. Its inherited legacy container entries
 are cleared because inspection confirmed those images are absent.
+
+#### Operator policy for services on a plaintext root
+
+When a host has `luxnix.storage.operatorUnlocked.plaintextRootBridge` enabled and runs on its initrd's
+plaintext root mapping, the managed-secrets setup, Vault client authentication,
+hub certificate renewal, LX-Annotate runtime setup and identity-salt services
+can access credentials on that filesystem. The verifier logs a warning when
+it admits an unencrypted path. The default is off. LX-Annotate still verifies
+application-managed media encryption and the master key. This does not encrypt
+the key file, service environment or database. The bridge can leave Vault credentials, application
+keys and identity salts on disk in plaintext. Keep the disk under physical
+control. In-place conversion can leave remnants of earlier plaintext writes
+on SSD flash.
+
+The verifier requires the path's sole backing device to be the active
+plaintext root mapping. Paths on other filesystems and swap still require
+their normal protection. A LUKS2 boot automatically restores strict checking
+for these services. Remove `plaintextRootBridge` from the host inventory when
+pinning the converted root's LUKS UUID.
 
 To publish a plan without entering the guided recovery and conversion steps, run
 `devenv shell boot-storage-setup plan --host gc-06` from the reviewed checkout
@@ -392,6 +461,23 @@ temporary LuxNix migration system in the boot menu and run
 `luxnix-migration run --apply` again. It resumes encryption from the disk's own
 progress record. If encryption already finished, it can open and mount the
 recorded filesystems with your disk passphrase and continue with installation.
+
+If setup stopped before the LUKS header was created, the retry checks how
+much space is already reserved at the end of each partition. It leaves at
+least 32 MiB for the header without shrinking an already prepared filesystem
+again. Leave secondary key files and the original containers in place.
+
+If a container copy stopped before verification, setup rebuilds the partial
+copy only when its copy record is present. If setup reports an untracked
+`.consolidating` directory, preserve it for inspection. This can happen after
+an interruption with an older installer. Missing destination directories,
+damaged completion records and conflicting progress records block recovery
+and container retirement. Never create completion records by hand.
+
+If setup stopped while publishing a verified container copy, the retry compares
+the staged or published directory with the original container again. A mismatch
+stops setup. Keep both copies, any `.pre-consolidation` directory and the
+records under `/var/lib/luxnix-in-place` for inspection.
 
 If the command reports that **system installation** was interrupted, first fix
 the error it reported. Then run `luxnix-migration run --apply --retry-install`

@@ -133,11 +133,20 @@ requests and the trailing activity window; individual worker limits still apply.
 Startup gates remain outside the background slice. Disabling request throttling
 removes these LuxNix slice assignments.
 
-The upstream LX-Annotate Nix module additionally defines sibling foreground and
-background slices for proportional scheduling. Consume the reviewed upstream
-module release to enable that policy; a wheel update alone is insufficient.
-Slice changes require service restarts, so preserve the shutdown rules above.
-Web CPU quotas and memory limits must still leave enough capacity for annotation.
+The pinned LX-Annotate module places web requests in the foreground sibling.
+Within the background slice, the import pipeline, SAP intake and file watcher
+have CPU and I/O weights of 400, ordinary workers 100 and training 5. HLS
+backfill and materialization also join this slice. Weights govern contention.
+Training has a separate one-CPU ceiling and remains manual by default.
+
+The controller creates a root-owned `foreground` marker in the request throttle
+directory before acknowledging activity. Endoreg DB's multilabel trainer with
+batch pacing waits 500 ms before each training or evaluation batch while this
+marker exists. Deploy that backend release through LX-Annotate to use pacing.
+The gap slows GPU submissions without stopping worker heartbeats. It cannot
+interrupt a running kernel, free model memory or control an external GPU
+service. Keep training on a dedicated device when interactive GPU capacity
+must be guaranteed. Slice changes require worker restarts.
 
 Use the same record layout as the existing pipeline worker:
 

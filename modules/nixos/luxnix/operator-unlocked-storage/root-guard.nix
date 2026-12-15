@@ -115,7 +115,7 @@ in
     plaintextRootBridge = lib.mkOption {
       type = lib.types.bool;
       default = false;
-      description = "Let a boot-luks initrd boot whichever root the disk holds: a LUKS2 header is always unlocked first (a failed unlock never falls back), and only a plaintext root of the configured filesystem type is mounted unencrypted, with a console warning. Use it for hosts awaiting or undergoing in-place conversion; set rootIdentity.luksUUID after conversion, which forbids the bridge.";
+      description = "Let a boot-luks initrd boot whichever root the disk holds: a LUKS2 header is always unlocked first (a failed unlock never falls back), and only a plaintext root of the configured filesystem type is mounted unencrypted, with a console warning. On that plaintext mapping, selected service credentials may be stored unencrypted. Use it for hosts awaiting or undergoing in-place conversion; set rootIdentity.luksUUID after conversion, which forbids the bridge.";
     };
     rootIdentity = {
       disk = lib.mkOption {

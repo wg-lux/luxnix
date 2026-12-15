@@ -1586,3 +1586,30 @@ def test_kexec_flags_an_unverifiable_off_subnet_controller(spec, monkeypatch):
     assert boot.require_controller_session(spec) is None
     monkeypatch.delenv("SSH_CONNECTION")
     assert boot.require_controller_session(spec) is None
+
+
+def test_guided_stage_rejects_image_changed_after_approval(
+    local_bundle, monkeypatch, spec
+):
+    command, _, args, variables, _ = local_bundle
+    spec["boot_trust"] = "local-console"
+    built = []
+
+    def build(fresh):
+        fresh.output.mkdir()
+        image = fresh.output / "migration.efi"
+        image.write_bytes(args.image.read_bytes())
+        (fresh.output / "migration.squashfs").write_bytes(args.payload.read_bytes())
+        built.append(image)
+
+    def approve(image, digest):
+        assert image == spec and digest == boot.digest(built[0])
+        built[0].write_bytes(b"modified")
+
+    monkeypatch.setattr(boot, "build", build)
+    with pytest.raises(ValueError, match="SHA256 differs"):
+        boot.main(
+            ["prepare", *command[1:], "--allow-unverified-boot", "--apply"],
+            before_stage=approve,
+        )
+    assert "LoaderEntryOneShot" not in variables

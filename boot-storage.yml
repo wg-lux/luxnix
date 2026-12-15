@@ -12,6 +12,9 @@ baseline:
   - Disk installation never rotates application keys or identities.
 workflows:
   fresh:
+    draft_profile: devenv shell luxnix profile <host> (--new-disks | --discard-approved) --output <administrator-profile.yml>
+    credential_paths: <prepared-bundle>/bin/luxnix-install --list-credentials
+    check_profile: devenv shell luxnix install --check-profile <administrator-profile.yml>
     command: devenv shell luxnix --profile <administrator-profile.yml>
     implementation: lx_administration/storage/fresh_install.py
     scope: GPT system disk with EFI and LUKS2 Btrfs root, plus independent LUKS2 Btrfs data disks; manual root console unlock.
@@ -31,6 +34,7 @@ workflows:
       apply: Add --apply to continue after the read-only recovery preview.
       behavior: Verify the original plan, hardware, mounted filesystem identities and existing credentials; copy only missing credentials and retry the same system installation without Disko.
       limit: Missing verified storage checkpoints or conflicting credentials stop recovery; incomplete formatting never authorizes another erase.
+    credential_delivery: Check all destinations before copying. Create only missing files, preserve matching private files and stop on conflicts. Verify every copy after installation and on completed resume.
     acceptance:
       - Installation completes against the matching closure and verified encrypted mounts.
       - Cold boot, unlock, administrator login and application initialization are verified separately.
@@ -46,8 +50,9 @@ workflows:
     behavior: Preserve existing data with the established in-place conversion and recovery journal.
     prerequisites: Credential recovery, identity preservation and acceptance checks apply. Prepare and test any data backup independently.
     multidisk: Encrypt independent Btrfs partitions in place; preserve filesystem identities and source containers, with data keys on encrypted root.
-    ram_start: devenv shell migration-boot prepare --allow-unverified-boot
-    ram_start_apply: Repeat with --apply, reboot and approve at the physical console; then run luxnix-migration run --apply.
+    ram_start: devenv shell luxnix migrate --backup --launch-ram
+    ram_start_apply: Confirm unsigned staging and reboot separately, approve at the physical console, then run luxnix-migration run --apply. Secure Boot requires signed staging.
+    local_copy: Optional PostgreSQL then application files with a separate custody key. Use luxnix backup list and preview luxnix backup free <id> before explicit deletion.
     excludes: MD arrays and multi-member Btrfs conversion.
 remote_unlock:
   laptop_guide: docs/remote-unlock-laptop.md

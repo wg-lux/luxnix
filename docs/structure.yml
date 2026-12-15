@@ -10,9 +10,12 @@ boundaries:
 - Do not create parallel readiness trackers
 - Do not include secrets or local host facts in guides
 entrypoints:
+- name: infrastructure-state-boundary
+  file: infrastructure-state-boundary.md
+  purpose: Ownership boundary between LuxNix infrastructure journals, lx-cluster admission and EndoReg DB job state; durable record requirements.
 - name: lx-package-channel
   file: guides/lx-package-channel.md
-  purpose: gs-02 package channel contract, package kinds, mTLS access, operator publication, backup and consumption boundary.
+  purpose: gs-02 package channel contract, package kinds, mTLS access, operator publication, backup and local model and package registration.
 - name: migration-environment
   file: migration-environment.md
   purpose: Signed or console-confirmed one-shot RAM migration workflow, identity verification and remaining recovery prerequisites.
@@ -79,6 +82,9 @@ entrypoints:
 - name: documentation-home
   file: index.md
   purpose: Inspect documentation home ownership and interfaces.
+- name: glossary
+  file: glossary.md
+  purpose: Plain-language project terms, host roles and read-only steps to find out what a machine does.
 - name: architecture
   file: architecture.md
   purpose: Inspect architecture ownership and interfaces.

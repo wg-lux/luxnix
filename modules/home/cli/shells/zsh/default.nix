@@ -33,6 +33,12 @@ in
         ];
       };
 
+      # direnv prepends its prompt hook at order 1000. Loading devenv's hook earlier
+      # lets direnv activate first, so devenv opens a subshell only without direnv.
+      initContent = mkOrder 990 ''
+        eval "$(${getExe pkgs.devenv} hook zsh)"
+      '';
+
       shellAliases = {
         show-auth-keys = "for f in /etc/ssh/authorized_keys.d/*; do echo \$f; cat \$f; done";
         lx-monitor = "scripts/monitor-lx-annotate-pipeline.sh --follow";

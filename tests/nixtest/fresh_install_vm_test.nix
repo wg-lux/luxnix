@@ -83,6 +83,11 @@ let
         ];
         documentation.enable = false;
         networking.hostName = "fresh-test";
+        services.openssh = {
+          enable = true;
+          openFirewall = false;
+          settings.PasswordAuthentication = false;
+        };
         system.stateVersion = "26.05";
         boot = {
           loader.systemd-boot.enable = true;
@@ -90,7 +95,9 @@ let
           initrd.systemd.enable = true;
           kernelParams = [ "console=ttyS0" ];
         };
-        environment.etc.crypttab.text = lib.mkIf multidisk "luxnix-app-storage /dev/disk/by-partlabel/disk-data-payload /etc/luks-keys/luxnix-app-storage.key luks\n";
+        environment.etc = lib.mkIf multidisk {
+          crypttab.text = "luxnix-app-storage /dev/disk/by-partlabel/disk-data-payload /etc/luks-keys/luxnix-app-storage.key luks\n";
+        };
         users.mutableUsers = false;
         users.users.admin = {
           isNormalUser = true;
@@ -271,7 +278,7 @@ pkgs.testers.runNixOSTest {
     documentation.enable = false;
     virtualisation = {
       diskImage = null;
-      memorySize = 3072;
+      memorySize = 1536;
       qemu.options = [ "-uuid ${uuid}" ];
       emptyDiskImages = [
         {
@@ -315,7 +322,7 @@ pkgs.testers.runNixOSTest {
     machine.succeed("sync")
     machine.shutdown()
     original = machine
-    command = shlex.split("${pkgs.qemu}/bin/qemu-system-x86_64 -enable-kvm -m 2048") + [
+    command = shlex.split("${pkgs.qemu_test}/bin/qemu-system-x86_64 -enable-kvm -nic none -m 1024") + [
       "-drive", f"file={original.state_dir}/empty0.qcow2,if=none,id=root",
       "-device", "virtio-blk-pci,drive=root,serial=fresh-target",
       "-drive", "if=pflash,format=raw,unit=0,readonly=on,file=${pkgs.OVMF.firmware}",
@@ -332,6 +339,11 @@ pkgs.testers.runNixOSTest {
     booted.send_chars("vm-disk-password\n")
     booted.wait_for_unit("multi-user.target")
     booted.succeed("cryptsetup status cryptroot | grep LUKS2")
+    booted.succeed("test $(hostname) = fresh-test")
+    booted.succeed("grep -Eq '^[0-9a-f]{32}$' /etc/machine-id")
+    booted.succeed("nix-store --check-validity $(readlink -f /run/current-system)")
+    booted.wait_for_unit("sshd.service")
+    booted.succeed("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub >/dev/null")
     ${lib.optionalString multidisk ''
       booted.succeed("cryptsetup status luxnix-app-storage | grep LUKS2")
       booted.succeed("findmnt -no SOURCE /var/lib/lx-annotate | grep luxnix-app-storage")

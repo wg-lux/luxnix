@@ -1,4 +1,18 @@
 { pkgs, ... }:
+let
+  migrationPath = ''
+    export PATH=${
+      pkgs.lib.makeBinPath [
+        pkgs.binutils
+        pkgs.sbsigntool
+        pkgs.age
+        # migration-boot kexec: load the RAM runtime and pin its SSH host key.
+        pkgs.kexec-tools
+        pkgs.openssh
+      ]
+    }:$PATH
+  '';
+in
 {
   # Configuration and validation
   check-secret-rotation.package = pkgs.zsh;
@@ -22,16 +36,7 @@
   # Remote operations
   migration-boot.package = pkgs.zsh;
   migration-boot.exec = ''
-    export PATH=${
-      pkgs.lib.makeBinPath [
-        pkgs.binutils
-        pkgs.sbsigntool
-        pkgs.age
-        # migration-boot kexec: load the RAM runtime and pin its SSH host key.
-        pkgs.kexec-tools
-        pkgs.openssh
-      ]
-    }:$PATH
+    ${migrationPath}
     ${pkgs.uv}/bin/uv run python -m lx_administration.storage.migration_boot "$@"
   '';
 
@@ -63,10 +68,10 @@
   '';
 
   luxnix.package = pkgs.zsh;
-  luxnix.exec = ''${pkgs.uv}/bin/uv run python -m lx_administration.cli "$@"'';
+  luxnix.exec = ''${migrationPath}${pkgs.uv}/bin/uv run python -m lx_administration.cli "$@"'';
   boot-storage-setup.package = pkgs.zsh;
   boot-storage-migration.package = pkgs.zsh;
-  boot-storage-setup.exec = ''${pkgs.uv}/bin/uv run python -m lx_administration.storage.boot_setup "$@"'';
+  boot-storage-setup.exec = ''${migrationPath}${pkgs.uv}/bin/uv run python -m lx_administration.storage.boot_setup "$@"'';
   boot-storage-migration.exec = ''${pkgs.uv}/bin/uv run python -m lx_administration.storage.boot_migration "$@"'';
   storage-recovery-custody.package = pkgs.zsh;
   storage-recovery-custody.exec = ''${pkgs.uv}/bin/uv run python -m lx_administration.storage.recovery_custody "$@"'';
@@ -138,8 +143,16 @@
   vault-migrate-local-key.exec = ''${pkgs.uv}/bin/uv run python scripts/vault/migrate_local_key.py "$@"'';
 
   # Safe route for every remote host activation (rollback watchdog, fresh-SSH ack).
+  luxnix-release.package = pkgs.zsh;
+  luxnix-release.exec = ''exec ${
+    pkgs.callPackage ../packages/lux-assets { }
+  }/bin/lux-assets release "$@"'';
+
   safe-switch.package = pkgs.zsh;
   safe-switch.exec = ''${pkgs.uv}/bin/uv run python -m lx_administration.safe_switch "$@"'';
+
+  lx-annotate-monitor.package = pkgs.zsh;
+  lx-annotate-monitor.exec = ''${pkgs.uv}/bin/uv run python scripts/lx-annotate-monitor.py "$@"'';
 
   lx-annotate-tunnel.package = pkgs.zsh;
   lx-annotate-tunnel.exec = ''${pkgs.uv}/bin/uv run python scripts/lx-annotate-tunnel.py "$@"'';

@@ -4,6 +4,61 @@
 
 **Feature:** `feature-tracking/lx_annotate_operational_monitoring.yaml`
 
+## Browser dashboard for site operators
+
+The LuxNix controller serves a temporary dashboard on its own loopback interface.
+Use a trusted personal workstation with a browser, access to the LuxNix inventory
+and a personal SSH key. Do not expose the HTTP listener through a public proxy.
+All controller-to-site requests use fresh, host-key-verified SSH connections.
+Media travels directly from the site to the hub over the existing protected
+transfer channel.
+
+### Site setup
+
+Install a matching LX-Annotate release containing the `site_monitor` management
+command. In the site's canonical configuration, set
+`services.luxnix.lxAnnotateLocal.runtime.monitoring.remoteOperators` to the list
+of authorized personal SSH logins. Its empty default disables remote operations.
+Use the standard `endoreg-service-user` service identity. Each personal login
+must match an active LX-Annotate username with the appropriate Hub Export role
+and center membership. Shared logins cannot identify the operator and must not
+be enrolled. The generated sudo rules allow only the fixed status and offload
+commands. The browser cannot supply a username, shell command, destination,
+storage path or retention override.
+
+A sender needs one active site node, one central hub, HTTPS, a valid mTLS
+identity and node credentials. Check that Celery Beat, the hub transfer worker
+and the maintenance worker are running. The controller checks schedule
+configuration but cannot prove a worker is alive. Use the reviewed deployment
+workflow before enabling the application on a host.
+
+### Operation
+
+1. Confirm the inventory targets, addresses and pinned SSH keys. Run
+   `devenv shell check-connectivity <host-or-group>`.
+2. Run `devenv shell lx-annotate-monitor --user <personal-login> <host> [<host> ...]`
+   from the LuxNix root. Open the printed local URL and enter the session code
+   from the same terminal. Keep the code private. Stop the controller with
+   Ctrl+C when finished.
+3. Review the observation time, free GiB, CPU usage, NVIDIA utilization per
+   device, active transfers, failures and cleanup counts. Storage aliases may
+   refer to the same filesystem. Never sum them. Unknown readings indicate a
+   failed or unsupported probe. Refresh requests a new observation.
+4. Choose **Send eligible videos** on one site and confirm the named site.
+   The site checks authorization again and runs the existing eligibility and
+   retry workflow for its own center. A queued count only confirms scheduling.
+   Existing jobs retain their recorded cleanup policies. New jobs permit the
+   scheduled reaper to remove processed copies after verified hub receipt.
+   Originals remain local. The dashboard cannot invoke full file deletion.
+5. Refresh to check for completed cleanup and actual free space. If a request
+   times out, inspect Hub Export before requesting another transfer. Resolve
+   skipped or failed items there, including required reviews and export proof.
+   The browser never automatically retries an offload.
+
+Local operators can also use **Hub Export** in LX-Annotate to check resources,
+review individual jobs and select their retention policy. The full runtime
+diagnostics page remains limited to global administrators.
+
 ## Web resilience
 
 **Ownership:** LuxNix wheel wrapper and systemd web unit

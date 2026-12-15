@@ -94,14 +94,34 @@ definition_of_done:
     no duplicate publication, and playback.
   - Record representative remote startup, seek and annotation-save latency for the agreed concurrent workload,
     plus a restore drill.
+  - For coordinated NixOS pools on gs-01 and gs-02, require verified lx_cluster_live_acceptance
+    evidence for enrollment, recovery, isolation, local availability and publication safety.
+  - Require fresh stopped reports before storage maintenance. Independently quiesce all writers, interrupt
+    and resume a disposable migration, verify restored hashes and access before resume.
+  - Repeat at the intended site size with pinned generations, isolated trust and broker boundaries, recorded
+    queue latency, throughput and recovery times against agreed site objectives.
   required: true
   verification:
     kind: manual
     instructions: Review the implementation and execute the documented staging acceptance checks.
     timeout_seconds: 900
   assessment:
-    status: not_assessed
-    evidence: []
+    status: in_progress
+    evidence:
+    - kind: test
+      reference: packages/lx-cluster/main_test.go
+    - kind: test
+      reference: tests/atomic-compute/pool.py
+    - kind: test
+      reference: tests/atomic-compute/hosts.nix
+    - kind: test
+      reference: tests/test_migration_lifecycle.py
+    note: Local Go tests including 16 simulated agents passed under the race detector. Both NixOS profiles
+      evaluated. Loopback TLS Redis, Celery, Go and Podman passed drain, restart, exclusive coordinator
+      and recovery checks. All 22 migration lifecycle tests passed. Physical gs-01/gs-02 failover, broker
+      restart, application continuity, restore and target-scale measurements remain open.
+    assessed_by: codex-study-7e314
+    assessed_at: '2026-12-14T12:22:15.879364Z'
 - id: operator_contract
   category: documentation
   title: Document staging prerequisites and honest acceptance limits

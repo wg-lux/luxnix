@@ -10,6 +10,27 @@ boundaries:
   - Ordinary shared contributor tools belong in roles/custom-packages
   - Do not traverse bundled font or wheel payloads for context discovery
 entrypoints:
+  - name: lux-assets
+    file: lux-assets/default.nix
+    purpose: Build and test the Go digest, snapshot and service helper without fetching Go dependencies.
+  - name: fleet-release
+    file: lux-assets/release.go
+    purpose: Bind approval to a plan digest and coordinate parallel preparation and guarded activation through the Python controller.
+  - name: terminology-release
+    file: lux-assets/terminology.py
+    purpose: Inspect public releases, run the opt-in application job and verify live bundle identities through local HTTPS.
+  - name: application-asset-registration
+    file: lux-assets/bridge.py
+    purpose: Use the installed Django entrypoint for encrypted model registration, registry updates and verified vocabulary snapshots.
+  - name: lx-cluster
+    file: lx-cluster/default.nix
+    purpose: Build and test the Go mTLS coordinator and agent that controls local Celery consumer capacity.
+  - name: atomic-compute
+    file: atomic-compute/default.nix
+    purpose: Compile and test each named Rust processor into a separate immutable Podman root filesystem.
+  - name: compute-worker
+    file: atomic-compute/worker.py
+    purpose: Dispatch bounded numeric inputs by name and publish idempotent receipts over mutual TLS.
   - name: report-embedding-model
     file: report-embedding-model/default.nix
     purpose: Hash-pinned offline German report-embedding model data and licenses, independent of Python releases.
@@ -18,9 +39,15 @@ entrypoints:
     purpose: Inspect installer ownership and interfaces.
 dependencies:
   internal:
+    - lx_administration
     - modules/nixos
   external:
     - Nixpkgs
+    - Go
+    - Rust
+    - Celery
+    - Redis
+    - Podman
 submodules: []
 contracts:
   - name: architecture

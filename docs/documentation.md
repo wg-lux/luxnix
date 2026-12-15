@@ -1,24 +1,22 @@
 # Maintaining documentation
 
-Use this guide when adding or changing LuxNix instructions. Keep documentation
-in the same change as the behavior it describes, so readers can use the guides
-from their configuration's branch or commit.
+Keep documentation in the same change as the behavior it describes so each
+branch or commit has matching instructions.
 
 ## Choose a home
 
-- Put maintained operator and contributor guides in `docs/` as Markdown.
-- Keep one canonical procedure per topic; link to it from other guides.
-- Add a new guide to `mkdocs.yaml` and the relevant section of
-  [Documentation Home](index.md).
-- Keep command names, effects, and risk labels aligned with `luxnix.yml` and
-  `devenv/commands.yml` in the repository root.
-- Edit `mkdocs.yaml` to change navigation. `TABLE_OF_CONTENTS.md` is generated.
+- Put maintained operator and contributor guides in `docs/`.
+- Keep one canonical procedure per topic and link to it elsewhere.
+- Add guides to `mkdocs.yaml` and [Documentation Home](index.md).
+- Align commands, effects, and risk labels with root `luxnix.yml` and
+  `devenv/commands.yml`.
+- Edit `mkdocs.yaml` for navigation; `TABLE_OF_CONTENTS.md` is generated.
 
 ## Write for the reader
 
-Start with the task, intended audience, and expected outcome. Use descriptive
-headings, short paragraphs, numbered steps for procedures, and bullets for
-choices. Explain unfamiliar terms where they first appear.
+State the task, audience, and outcome first. Use clear headings, short
+paragraphs, numbered procedures, and bullets for choices. Define unfamiliar
+terms on first use.
 
 For an operational procedure, include:
 
@@ -29,34 +27,32 @@ For an operational procedure, include:
 5. **Failure handling:** when to stop, which logs to retain, and the applicable
    rollback or recovery procedure.
 
-Avoid copying command catalogs into several guides. Link to detailed secret,
-installation, and recovery procedures instead of shortening away prerequisites.
-Distinguish an implemented feature from a deployed or independently verified one.
+Link to canonical command, secret, installation, and recovery procedures
+instead of duplicating them or omitting prerequisites. Distinguish implemented
+features from deployed or independently verified ones.
 
 ## Make information accessible
 
-Use relative links between guides, descriptive link text, and language labels
-on code blocks. Do not rely on color, icons, or a screenshot to convey a required
-step. Introduce diagrams with a text explanation, and give images meaningful
-alternative text. Prefer small text diagrams for flows that should also work in
-a terminal or an offline Markdown viewer; see [Architecture](architecture.md).
+Use relative links, descriptive link text, and language labels on code blocks.
+Do not communicate required steps through color, icons, or screenshots alone.
+Explain diagrams in text and give images useful alt text. Prefer text diagrams
+for terminal and offline use; see [Architecture](architecture.md).
 
-Readers can browse Markdown directly in the repository or a local checkout.
-The MkDocs navigation defines the documentation site's structure; publishing a
-site is a separate deployment task. Check long commands and tables in a narrow
-window, and use browser print preview when distributing a printed guide.
-Never include credentials, host facts, or sensitive logs in screenshots.
+Markdown works in the repository and local checkouts. MkDocs defines site
+navigation; publishing is a separate deployment. Check long commands and
+tables at narrow widths and in print preview. Never include credentials, host
+facts, or sensitive logs in screenshots.
 
 ## Validate a change
 
-Run from the repository root with Devenv available. When navigation changes,
-regenerate the table of contents first:
+From the repository root, regenerate the table of contents after navigation
+changes:
 
 ```bash
 devenv tasks run docs:toc-generator
 ```
 
-Then check navigation and local links, and review the changed files:
+Then validate links and review the diff:
 
 ```bash
 devenv tasks run docs:check
@@ -64,17 +60,15 @@ git diff --check
 git diff --stat
 ```
 
-Expect both checks to exit successfully. Review the generated table of contents
-alongside the navigation change. The documentation tests check repository
-contracts and portable links; they do not prove that external links are live,
-that every command works operationally, or that a new reader understands a guide.
-Verify command examples against their current scripts, templates, and tests.
-Do not execute installation, activation, or secret changes merely to test prose.
+Both checks should pass. Review generated navigation with the change. These
+checks cover repository contracts and local links, not external links, command
+behavior, or reader comprehension. Verify examples against current scripts,
+templates, and tests. Do not run installation, activation, or secret changes to
+test prose.
 
 ## Test with a first-time reader
 
-Before releasing a new or substantially changed workflow, ask a colleague
-unfamiliar with it to follow this walkthrough:
+For new or substantially changed workflows, ask an unfamiliar colleague to:
 
 1. Start at the README and find the relevant guide without a direct link from you.
 2. Explain the prerequisites, command location, placeholders, and expected outcome.
@@ -85,14 +79,13 @@ unfamiliar with it to follow this walkthrough:
 5. Record confusing wording, missing steps, the repository revision, and which
    steps were actually tested in the review or pull request.
 
-Revise the guide and repeat the affected steps. If no independent reader is
-available, record that gap; automated checks are not a substitute for this review.
+Revise the guide and repeat affected steps. Record when no independent reader
+was available; automated checks do not replace this review.
 
 ## Keep guides current
 
-Review related guides whenever commands, options, ownership, or recovery behavior
-change, and before a release that depends on them. Search for the old command or
-path to find cross-references. Remove obsolete instructions or label their exact
-compatibility scope and link to the replacement. Record verification results
-and unresolved gaps in the change review; use the existing feature tracker for
-tracked readiness work rather than creating another completion checklist.
+When commands, options, ownership, or recovery behavior change, review related
+guides and search for old references. Remove obsolete instructions or state
+their compatibility scope and link to replacements. Record verification and
+open gaps in the change review. Use the existing feature tracker for readiness
+work; do not create another checklist.

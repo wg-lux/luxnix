@@ -1,4 +1,4 @@
-"""Fail before secret writes unless the destination has an encrypted boundary."""
+"""Verify the operator's storage policy before secret writes."""
 
 from __future__ import annotations
 
@@ -160,8 +160,7 @@ def _require_protected_swap() -> None:
 
 def _plaintext_bridge(devices: list[str]) -> bool:
     if (
-        os.environ.get("LUXNIX_GC06_PLAINTEXT_SECRETS") != "1"
-        or os.uname().nodename.split(".", 1)[0] != "gc-06"
+        os.environ.get("LUXNIX_PLAINTEXT_ROOT_BRIDGE") != "1"
         or len(devices) != 1
     ):
         return False
@@ -185,10 +184,10 @@ def _plaintext_bridge(devices: list[str]) -> bool:
 
 
 def encrypted_storage(path: Path, *, allow_runtime: bool = False) -> bool:
-    """Require every backing-device branch to cross an encryption mapping.
+    """Require encrypted storage except on the operator-enabled root bridge.
 
     The caller must retain mount ordering and protect parent directories against
-    concurrent replacement. Return true only if the gc-06 bridge was used.
+    concurrent replacement. Return true only if the plaintext root bridge was used.
     """
     if not path.is_absolute() or ".." in path.parts or path.resolve() != path:
         raise ValueError("Secret storage requires absolute paths without symlinks")
@@ -204,7 +203,7 @@ def encrypted_storage(path: Path, *, allow_runtime: bool = False) -> bool:
     devices = filesystem_devices(filesystem)
     if _plaintext_bridge(devices):
         print(
-            "WARNING: gc-06 plaintext root bridge admitted unencrypted secret storage.",
+            "WARNING: plaintext root bridge admitted unencrypted secret storage.",
             file=sys.stderr,
         )
         return True

@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 from lx_administration.storage import boot_migration as migration
-from lx_administration.storage import recovery_media
+from lx_administration.storage import migration_boot, recovery_media
 
 SPEC = Path("/etc/luxnix/migration.json")
 SESSION = "luxnix-migration"
@@ -71,10 +71,12 @@ def mount_recovery() -> None:
     print(f"Mounted the recovery drive at {mount}.", file=sys.stderr)
 
 
-def plan_source(state: Path) -> Path:
+def plan_source(state: Path, image: dict) -> Path:
     """The verified copy of the plan's source; refuses any other revision."""
+    migration.restore_plan_lock(state)
     with migration.locked_state(state):
         plan = migration.load_plan(state)
+        migration_boot.check_plan_target(image, plan)
     source = migration.source_copy(state, plan)
     if not source.is_dir():
         raise migration.MigrationError(
@@ -160,24 +162,42 @@ def main(argv: list[str] | None = None) -> None:
                 "migration environment"
             )
         host = image_host()
+        if any(arg == "--current-host" or arg.startswith("--host") for arg in argv):
+            raise migration.MigrationError(
+                "The RAM image selects the host automatically"
+            )
         mount_recovery()
+        image = json.loads(SPEC.read_text())
+        migration_boot.require_recovery(recovery_media.MOUNT, image)
         state = recovery_media.STATE_ROOT / host
-        source = plan_source(state)
-    except (ValueError, OSError, subprocess.SubprocessError) as error:
-        sys.exit(migration.explain_stop(
-            error, retry="keep the original recovery drive connected, then run "
-            "`luxnix-migration run --apply` again in the temporary system",
-        ))
+        source = plan_source(state, image)
+    except (
+        ValueError,
+        KeyError,
+        OSError,
+        migration_boot.sb.SecureBootError,
+        subprocess.SubprocessError,
+    ) as error:
+        sys.exit(
+            migration.explain_stop(
+                error,
+                retry="keep the original recovery drive connected, then run "
+                "`luxnix-migration run --apply` again in the temporary system",
+            )
+        )
     detach_from_ssh(argv)
     print(f"Running this plan's own source: {source}", file=sys.stderr)
     command = [sys.executable, "-m", "lx_administration.storage.boot_setup", *argv]
-    if argv and "--host" not in argv and "--current-host" not in argv:
+    if argv:
         command += ["--host", host]
     # The terminal's Ctrl-C reaches the workflow; this launcher still hands back.
     previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
         result = subprocess.run(
-            command, env=os.environ | {"PYTHONPATH": str(source)}, check=False
+            command,
+            cwd=source,
+            env=os.environ | {"PYTHONPATH": str(source)},
+            check=False,
         )
     finally:
         signal.signal(signal.SIGINT, previous)

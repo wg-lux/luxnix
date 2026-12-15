@@ -1,6 +1,14 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import time
+
+import pytest
 
 import yaml
 
@@ -133,6 +141,8 @@ def test_lx_annotate_kubernetes_singleton_batch_workloads_forbid_overlap() -> No
 def test_web_service_requires_proxy_and_release_assets() -> None:
     pod = yaml.safe_load(_read("web-deployment.yaml"))["spec"]["template"]["spec"]
     web, proxy = pod["containers"]
+    assert web["resources"]["requests"]["cpu"] == "2"
+    assert proxy["resources"]["requests"]["cpu"] == "1"
     assert "prepare_web_assets" in web["args"][0]
     assert "daphne -b 127.0.0.1" in web["args"][0]
     service = yaml.safe_load(_read("service.yaml"))
@@ -145,3 +155,93 @@ def test_web_service_requires_proxy_and_release_assets() -> None:
     assert "master-key" not in mounts
     assert "env" not in proxy and "envFrom" not in proxy
     assert "  - media-proxy.yml" in _read("kustomization.yaml")
+
+
+def test_server_job_preserves_worker_contract_and_priority():
+    render = runpy.run_path(str(K8S_DIR / "offload.py"))["render"]
+    requests = {}
+    for pool in ("pipeline", "inference", "training"):
+        job = render(pool)
+        assert job["spec"]["concurrencyPolicy"] == "Forbid"
+        spec = job["spec"]["jobTemplate"]["spec"]
+        assert spec["backoffLimit"] == 0
+        pod = spec["template"]["spec"]
+        assert (
+            pod["restartPolicy"] == "Never" and not pod["automountServiceAccountToken"]
+        )
+        assert pod["nodeSelector"]["luxnix.org/compute"] == "server"
+        assert pod["initContainers"][0]["name"] == "wait-for-bootstrap"
+        (worker,) = pod["containers"]
+        assert worker["args"][0] == f"CELERY_{pool.upper()}_QUEUE"
+        assert {
+            "--concurrency=1",
+            "--prefetch-multiplier=1",
+            "--max-tasks-per-child=1",
+        } <= set(worker["args"])
+        compile(worker["command"][2], "<offload>", "exec")
+        requests[pool] = worker["resources"]["requests"]["cpu"]
+    assert requests == {"pipeline": "1", "inference": "500m", "training": "100m"}
+    assert worker["resources"]["limits"]["nvidia.com/gpu"] == 1
+    assert pod["nodeSelector"]["luxnix.org/training"] == "dedicated"
+
+
+def test_one_delivery_per_server_process(tmp_path, monkeypatch):
+    for name in tuple(os.environ):
+        if name.startswith(("CELERY_", "DJANGO_")):
+            monkeypatch.delenv(name)
+    celery = pytest.importorskip("celery")
+    redis = pytest.importorskip("redis")
+    if not shutil.which("redis-server"):
+        pytest.skip("requires a local Redis executable")
+    socket = tmp_path / "r.sock"
+    server = subprocess.Popen(
+        [
+            "redis-server",
+            "--port",
+            "0",
+            "--unixsocket",
+            str(socket),
+            "--save",
+            "",
+            "--dir",
+            str(tmp_path),
+        ],
+        stdout=subprocess.DEVNULL,
+    )
+    try:
+        for _ in range(100):
+            if socket.exists():
+                break
+            time.sleep(0.05)
+        client = redis.Redis(unix_socket_path=str(socket))
+        broker = f"redis+socket://{socket}"
+        app = celery.Celery("check", broker=broker, backend=broker, fixups=[])
+        ids = [
+            app.send_task("celery.accumulate", args=[i], queue="pipeline").id
+            for i in range(2)
+        ]
+        render = runpy.run_path(str(K8S_DIR / "offload.py"))["render"]
+        worker = render("pipeline")["spec"]["jobTemplate"]["spec"]["template"]["spec"][
+            "containers"
+        ][0]
+        code = worker["command"][2].replace(
+            "from lx_annotate.celery import app",
+            "from celery import Celery\n"
+            f"app = Celery('check', broker={broker!r}, backend={broker!r}, fixups=[])",
+        )
+        for remaining in (1, 0, 0):
+            subprocess.run(
+                [sys.executable, "-c", code, *worker["args"]],
+                env=dict(os.environ, CELERY_PIPELINE_QUEUE="pipeline"),
+                timeout=35,
+                check=True,
+                capture_output=True,
+            )
+            assert client.llen("pipeline") == remaining
+            assert (
+                client.exists(*(f"celery-task-meta-{key}" for key in ids))
+                == 2 - remaining
+            )
+    finally:
+        server.terminate()
+        server.wait(timeout=5)

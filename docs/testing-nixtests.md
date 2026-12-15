@@ -79,6 +79,43 @@ These are fast source-level checks that verify:
 - lx-annotate Vault secrets stay root-only
 - lx-annotate Vault mode asserts required prerequisites
 
+### Fresh encrypted installation in a small VM
+
+Run the packaged installer against disposable virtual disks before using a new
+release. This fixture uses a minimal NixOS target and test-only credentials.
+It exercises interrupted installation, resume, UEFI boot, LUKS2 unlock and
+PAM login. The offline installed guest must have its expected hostname,
+machine ID, readable Ed25519 host public key and registered system closure.
+There is no network adapter on this boot, so DHCP can time out before the
+multi-user target. This does not enroll a production site or test physical hardware.
+
+On a Linux controller with KVM and a user systemd instance, first check
+`free -h`, `cat /proc/pressure/memory` and `df -h "$HOME" /nix/store`.
+Use a disk-backed private directory with space for the closure and virtual
+disks. The driver prefers `XDG_RUNTIME_DIR` over `TMPDIR`. Setting only
+`TMPDIR` can leave the entire guest disk on the desktop's runtime tmpfs.
+
+```bash
+set -eu
+work=$(mktemp -d "$HOME/.luxnix-vm-XXXXXXXX")
+driver=$(systemd-run --user --pipe --quiet --wait --working-directory="$PWD" \
+  -p MemoryMax=1500M -p MemorySwapMax=0 \
+  nix build .#checks.x86_64-linux.boot-storage-fresh.driver \
+  --no-link --no-update-lock-file --max-jobs 1 --cores 1 --print-out-paths)
+systemd-run --user --pipe --quiet --wait --working-directory="$work" \
+  -p MemoryMax=2100M -p MemorySwapMax=0 -p 'UnsetEnvironment=DISPLAY WAYLAND_DISPLAY' \
+  -E XDG_RUNTIME_DIR="$work" -E TMPDIR="$work" \
+  "$driver/bin/nixos-test-driver" --output_directory "$work"
+```
+
+These limits apply separately to the Nix client and test driver. The Nix
+daemon and other applications have their own budgets. Monitor available RAM
+and swap in another terminal. Run one VM at a time. On memory pressure, stop
+the test and investigate before retrying. Keep test output private. For a
+separate data disk, repeat with `boot-storage-fresh-multidisk.driver` in a
+new directory. Run registration checks separately with
+`python -m pytest -q tests/test_vault_site_enrollment_preflight.py tests/test_vault_fleet_enrollment.py`.
+
 ### VM Reachability Tests
 
 These use NixOS VMs to verify:

@@ -5,6 +5,7 @@
 - [Home](docs/index.md)
 - [Operator Change Notes](docs/changelog.md)
 - **Start Here**
+  - [Glossary](docs/glossary.md)
   - [Getting Started](docs/getting-started.md)
   - [Development](docs/development.md)
   - [Package Management](docs/package-management.md)
@@ -43,6 +44,7 @@
   - [lx-annotate Encrypted Data](docs/lx-annotate-encrypted-data.md)
   - [lx-annotate Secure HLS](docs/lx-annotate-secure-hls.md)
   - [lx-annotate Cluster Readiness](docs/lx-annotate-cluster-readiness.md)
+  - [Infrastructure State Boundary](docs/infrastructure-state-boundary.md)
   - [gs-02 Local Redis Recovery](docs/operations/gs-02-local-redis-broker.md)
 - **Vault**
   - [Machine Setup Secrets Checklist](docs/machine-secrets-checklist.md)

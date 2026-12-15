@@ -78,8 +78,17 @@ existing legacy containers remain an OS compatibility layout.
 LX-Annotate receives `runtime.encryptedDataDir` (the historical path option)
 and `runtime.masterKeyFile`. The application uses the same paths under either
 layout and has no LUKS UUID, disk key or unlock-service configuration.
-LuxNix orders consumers after their mounts and checks protected storage before
-startup. A locked or missing mount must not cause writes to an underlying directory.
+LuxNix orders consumers after their mounts. A locked or missing mount must not
+cause writes to an underlying directory.
+
+LX-Annotate startup does not require an encrypted root or encrypted block
+devices. Whether disks are encrypted is an operator decision that the OS
+storage layer enforces; plain and encrypted roots are both supported. Managed
+media remains encrypted at application level by `endoreg_db`, and
+`verify_encrypted_storage` checks that boundary before the web unit starts.
+Secrets the application does not encrypt itself, such as the master key file,
+database password, identity salts and the `.env` files, are protected at rest
+only when the operator places them on encrypted storage.
 
 Application encryption keys are independent of disk passphrases. Preserve the
 existing key during migration; changing the storage layout never rotates it.
@@ -506,17 +515,17 @@ files and media handed off to Nginx do not hold a reservation after Django close
 the response. No frontend header or individual SQL-query instrumentation is needed.
 
 The root controller acknowledges each admission only after applying runtime limits
-to `lx-annotate-background.slice`. This slice contains the FFmpeg, pipeline, frame
-extraction, inference, training, and LLM inference workers, including their child
-processes. Web, PostgreSQL, maintenance, and hub transfer services stay outside it.
-The defaults are an **aggregate** `CPUQuota = "50%"` (half of one CPU),
-`CPUWeight = 10`, and `IOWeight = 10`. Individual worker ceilings remain in force.
-CPU and I/O scheduling do not directly cap already-running GPU kernels or external
-Ollama services; this is not a GPU utilization limiter.
+to `lx-annotate-background.slice`. All Celery pools, file intake, frame export
+and HLS maintenance share this limit. PostgreSQL and the web service stay
+outside it. Under contention the web slice has weight 1000. The background
+slice starts with **half of one CPU** and CPU and I/O weights of 10.
+Individual worker ceilings remain in force.
 
 After the last reservation closes, `runtime.frontendRequestThrottle.tailSeconds`
-(default `2`) must pass without activity before the aggregate quota is removed and
-slice weights return to 100. A new request resets this buffer. The controller
+(default `10`) bridges gaps between video requests. Once quiet, the background
+slice returns to weight 100 and can use half of the controller's available CPUs,
+up to four CPUs. An explicitly higher active quota also raises this idle ceiling.
+A new request resets this buffer. The controller
 checks locks every 100 ms, so restoration can occur slightly later, never earlier.
 Independent shared file locks account for concurrent requests, survive controller
 restarts, and are released by the kernel when a web process dies. The root-owned

@@ -140,7 +140,11 @@ def test_real_socket_admission(tmp_path, authorized, payload):
             controller.close()
 
 
-def test_profile_only_changes_fixed_background_slice(monkeypatch):
+@pytest.mark.parametrize("cores, idle", [(1, "50%"), (4, "200%"), (32, "400%")])
+def test_profile_only_changes_fixed_background_slice(
+    monkeypatch, tmp_path, cores, idle
+):
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: set(range(cores)))
     calls = []
     monkeypatch.setattr(
         controller_module.subprocess, "run", lambda args, **kw: calls.append(args)
@@ -149,10 +153,12 @@ def test_profile_only_changes_fixed_background_slice(monkeypatch):
         controller_module.apply_profile(
             active,
             systemctl="/bin/systemctl",
+            directory=tmp_path,
             cpu_quota="50%",
             cpu_weight=10,
             io_weight=10,
         )
+        assert (tmp_path / "foreground").exists() == active
     assert calls[0][1:] == [
         "set-property",
         "--runtime",
@@ -161,7 +167,7 @@ def test_profile_only_changes_fixed_background_slice(monkeypatch):
         "CPUWeight=10",
         "IOWeight=10",
     ]
-    assert calls[1][-3:] == ["CPUQuota=", "CPUWeight=100", "IOWeight=100"]
+    assert calls[1][-3:] == [f"CPUQuota={idle}", "CPUWeight=100", "IOWeight=100"]
 
 
 def evaluate(body: str) -> subprocess.CompletedProcess[str]:
@@ -189,6 +195,13 @@ def test_nixos_worker_scope_and_runtime_contract():
           runtime = c.services.luxnix.lxAnnotateLocal.runtime;
       in {
         enabled = runtime.frontendRequestThrottle.enable;
+        weights = builtins.map (name: let unit = s.${name}.serviceConfig;
+          in [ unit.CPUWeight unit.IOWeight ]) [
+          "lx-annotate-celery-training-worker" "lx-annotate-celery-inference-worker"
+          "lx-annotate-celery-pipeline-worker"
+          "lx-annotate-filewatcher" "lx-annotate-sap-import"
+        ];
+        webWeight = c.systemd.slices.lx-annotate-foreground.sliceConfig.CPUWeight;
         tail = runtime.frontendRequestThrottle.tailSeconds;
         legacy = runtime.ffmpegStreamThrottle.enable;
         workers = builtins.map (name: s.${name}.serviceConfig.Slice or "system.slice") [
@@ -212,9 +225,13 @@ def test_nixos_worker_scope_and_runtime_contract():
     assert result.returncode == 0, result.stderr
 
     value = json.loads(result.stdout)
-    assert value["enabled"] and value["tail"] == 2 and not value["legacy"]
+    assert value["enabled"] and value["tail"] == 10 and not value["legacy"]
+    assert value["webWeight"] > 100
+    assert value["weights"] == [[5, 5], [100, 100]] + [[400, 400]] * 3
     assert value["workers"] == ["lx-annotate-background.slice"] * 11
-    assert value["foreground"] == ["system.slice"] * 3
+    assert (
+        value["foreground"] == ["lx-annotate-foreground.slice"] + ["system.slice"] * 2
+    )
     assert value["directory"] == "/run/lx-annotate-request-throttle"
     assert "--tail-seconds" in value["controller"]
     assert value["socket"] == "0660"

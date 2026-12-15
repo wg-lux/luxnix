@@ -19,6 +19,7 @@ let
     optionalString
     ;
 
+  appServices = import ../../../../lib/module/application-services.nix { inherit lib; };
   # Derived host policy and runtime paths.
   runtime = lxAnnotateRuntime;
   llmWorkerMode = if cfg.runtime.llm.enable then cfg.runtime.llmInferenceWorker.mode else "manual";
@@ -77,6 +78,21 @@ let
   # Reverse proxy and authenticated hub transfer.
   lxAnnotateSource = inputs.lx-annotate;
   hubTransferHttpTimeout = "${toString cfg.hub.transferApi.httpTimeoutSeconds}s";
+  inherit (cfg.runtime.assets) vocabularyPublishers vocabularySourceNodeKey vocabularyTargets;
+  receiveVocabulary = vocabularyPublishers != { };
+  publishVocabulary = vocabularySourceNodeKey != null;
+  authenticatedIngress = cfg.hub.transferApi.enable || receiveVocabulary;
+  vocabularyCidrs = cfg.remoteAccess.restrictToVpn.allowedClientCidrs;
+  provisionedVocabularyNode =
+    key:
+    lib.any (
+      node:
+      node.nodeKey == key
+      && builtins.elem node.role [
+        "central_hub"
+        "site_node"
+      ]
+    ) cfg.hub.nodeProvisioning.nodes;
 
   hubCrlPython = pkgs.python3.withPackages (ps: [ ps.cryptography ]);
   hubCrlPublishScript = pkgs.writeShellScript "publish-hub-crl" ''
@@ -102,7 +118,7 @@ let
     ${pkgs.coreutils}/bin/touch "$ready"
   '';
 
-  hubTransferProxyExtraConfig = ''
+  verifiedClientGate = ''
     # The shared virtual host also serves browser traffic, so client
     # certificates are requested at server scope and enforced only here.
     # Reject before reading or proxying a transfer request body.
@@ -115,34 +131,59 @@ let
     if ($ssl_client_verify != SUCCESS) {
       return 403;
     }
-  ''
-  + optionalString cfg.remoteAccess.restrictToVpn.enable ''
-    # Node-to-node transfer is gated by mTLS above, not by the browser VPN
-    # allow-list; same-cluster site nodes may connect from local addresses.
-    allow all;
-  ''
-  + ''
-
-    proxy_http_version 1.1;
-
-    # Stream large multipart uploads to Django instead of buffering the
-    # complete file in Nginx temporary storage.
-    client_max_body_size ${toString cfg.hub.transferApi.maxUploadBytes};
-    client_body_timeout ${hubTransferHttpTimeout};
-    proxy_request_buffering off;
-    proxy_buffering off;
-
-    # A processed video transfer may take considerably longer than an
-    # ordinary browser/API request.
-    proxy_connect_timeout 60s;
-    proxy_read_timeout ${hubTransferHttpTimeout};
-    proxy_send_timeout ${hubTransferHttpTimeout};
-    send_timeout ${hubTransferHttpTimeout};
-
-    # Never trust an incoming value for this header. Replace it with the
-    # result of Nginx client-certificate verification.
-    proxy_set_header X-Client-Cert-Verified $ssl_client_verify;
   '';
+  vocabularyLocation =
+    prefix:
+    mkIf receiveVocabulary {
+      proxyPass = "http://127.0.0.1:${toString cfg.django.port}";
+      extraConfig = verifiedClientGate + ''
+        if ($request_method != POST) { return 405; }
+        if ($request_uri != "${prefix}/media/studies/vocabulary/receive/") { return 404; }
+        ${lib.concatMapStrings (cidr: "allow ${cidr};\n") vocabularyCidrs}
+        deny all;
+        set $vocabulary_identity "$http_x_network_node_key:$ssl_client_s_dn";
+        set $vocabulary_allowed 0;
+        ${lib.concatStringsSep "\n" (
+          lib.mapAttrsToList (key: name: ''
+            if ($vocabulary_identity = "${key}:CN=${name}") { set $vocabulary_allowed 1; }
+          '') vocabularyPublishers
+        )}
+        if ($vocabulary_allowed != 1) { return 403; }
+        client_max_body_size 1m;
+        proxy_request_buffering off;
+        proxy_set_header X-Client-Cert-Verified $ssl_client_verify;
+        proxy_set_header X-Study-Vocabulary-Verified $ssl_client_verify;
+      '';
+    };
+  hubTransferProxyExtraConfig =
+    verifiedClientGate
+    + optionalString cfg.remoteAccess.restrictToVpn.enable ''
+      # Node-to-node transfer is gated by mTLS above, not by the browser VPN
+      # allow-list; same-cluster site nodes may connect from local addresses.
+      allow all;
+    ''
+    + ''
+
+      proxy_http_version 1.1;
+
+      # Stream large multipart uploads to Django instead of buffering the
+      # complete file in Nginx temporary storage.
+      client_max_body_size ${toString cfg.hub.transferApi.maxUploadBytes};
+      client_body_timeout ${hubTransferHttpTimeout};
+      proxy_request_buffering off;
+      proxy_buffering off;
+
+      # A processed video transfer may take considerably longer than an
+      # ordinary browser/API request.
+      proxy_connect_timeout 60s;
+      proxy_read_timeout ${hubTransferHttpTimeout};
+      proxy_send_timeout ${hubTransferHttpTimeout};
+      send_timeout ${hubTransferHttpTimeout};
+
+      # Never trust an incoming value for this header. Replace it with the
+      # result of Nginx client-certificate verification.
+      proxy_set_header X-Client-Cert-Verified $ssl_client_verify;
+    '';
 
   streamableExternalStorageRoot = cfg.runtime.streamableServing.externalStorageRoot;
   streamableExternalStorageEnabled = streamableExternalStorageRoot != null;
@@ -857,6 +898,14 @@ let
   ++ wheelRuntimePrepareServiceUnits
   ++ managedSecretsSetupUnits;
   lxAnnotateJournalNamespace = "lx-annotate";
+  applicationEnvFiles =
+    if cfg.runtime.assets.fleetTerminology then
+      [
+        envSystemdFilePath
+        "-/var/lib/lux-terminology/current.env"
+      ]
+    else
+      envSystemdFilePath;
   mkLxAnnotateAppService =
     {
       description,
@@ -874,6 +923,7 @@ let
       # after daemon-reload instead of stopping them before activation, when a
       # timer or path trigger could re-run them from the outgoing generation.
       stopIfChanged ? true,
+      restartIfChanged ? null,
     }:
     {
       inherit
@@ -894,7 +944,7 @@ let
         Group = endoreg-service-group-name;
         SupplementaryGroups = [ config.luxnix.generic-settings.sensitiveServiceGroupName ];
         WorkingDirectory = runtimeDataRootPath;
-        EnvironmentFile = envSystemdFilePath;
+        EnvironmentFile = applicationEnvFiles;
         LogNamespace = lxAnnotateJournalNamespace;
         ProtectSystem = "full";
         PrivateTmp = true;
@@ -905,7 +955,8 @@ let
         Slice = "lx-annotate-background.slice";
       }
       // serviceConfig;
-    };
+    }
+    // optionalAttrs (restartIfChanged != null) { inherit restartIfChanged; };
   # Application setup and intake commands.
   loadBaseDataServiceScript = pkgs.writeShellScript "lx-annotate-load-base-data-service" ''
     set -euo pipefail
@@ -1061,22 +1112,13 @@ let
   mkWorkerService =
     name: workerCfg:
     let
-      queueArg = lib.concatStringsSep "," workerCfg.queues;
-      workerArgs = [
-        "--hostname=${workerCfg.hostname}@%%h"
-        "--queues=${queueArg}"
-        "--concurrency=${toString workerCfg.concurrency}"
-        "--prefetch-multiplier=1"
-      ]
-      ++ lib.optionals (workerCfg.maxTasksPerChild != null) [
-        "--max-tasks-per-child=${toString workerCfg.maxTasksPerChild}"
-      ]
-      ++ lib.optionals ((workerCfg.taskSoftTimeLimitSeconds or null) != null) [
-        "--soft-time-limit=${toString workerCfg.taskSoftTimeLimitSeconds}"
-      ]
-      ++ lib.optionals ((workerCfg.taskHardTimeLimitSeconds or null) != null) [
-        "--time-limit=${toString workerCfg.taskHardTimeLimitSeconds}"
-      ];
+      worker = appServices.celeryWorker (
+        {
+          command = [ "${effectiveRuntimePackage}/bin/lx-annotate-worker" ];
+          always = workerCfg.mode == "always";
+        }
+        // builtins.intersectAttrs (builtins.functionArgs appServices.celeryWorker) workerCfg
+      );
       cudaVisibleDevices = workerCfg.cudaVisibleDevices or null;
       workerEnvironment =
         workerCfg.environment
@@ -1092,13 +1134,11 @@ let
         // lib.optionalAttrs (cudaVisibleDevices != null) {
           CUDA_VISIBLE_DEVICES = cudaVisibleDevices;
         };
-      runtimeMaxSec = workerCfg.runtimeMaxSec or null;
-      timeoutStopSec = workerCfg.timeoutStopSec or "45min";
     in
     lib.nameValuePair workerCfg.unitName (mkLxAnnotateAppService {
       description = "LX-Annotate Celery worker ${name}";
       background = true;
-      wantedBy = lib.optionals (workerCfg.mode == "always") [ "multi-user.target" ];
+      inherit (worker) wantedBy;
       after = [
         "lx-annotate-master-key-check.service"
       ]
@@ -1109,44 +1149,24 @@ let
       ]
       ++ workerCfg.requires;
       environment = workerEnvironment;
-      serviceConfig = {
-        ExecStart = lib.escapeShellArgs (
-          [ "${effectiveRuntimePackage}/bin/lx-annotate-worker" ] ++ workerArgs
-        );
-        Restart = if workerCfg.mode == "always" then "on-failure" else "no";
-        RestartSec = "5s";
-        TimeoutStopSec = timeoutStopSec;
-      }
-      // lib.optionalAttrs (runtimeMaxSec != null) {
-        RuntimeMaxSec = runtimeMaxSec;
-      }
-      // workerCfg.serviceConfig;
+      serviceConfig = worker.serviceConfig // workerCfg.serviceConfig;
     });
   workerServices = lib.listToAttrs (lib.mapAttrsToList mkWorkerService workerConfigs);
-  celeryBeatService = mkLxAnnotateAppService {
-    description = "LX-Annotate Celery periodic task scheduler";
-    after = [
-      "network-online.target"
-      "lx-annotate-master-key-check.service"
-    ];
-    wants = [
-      "network-online.target"
-    ];
-    requires = [
-      "lx-annotate-master-key-check.service"
-    ];
-    serviceConfig = {
-      ExecStart = lib.escapeShellArgs [
-        "${effectiveRuntimePackage}/bin/lx-annotate-celery"
-        "beat"
-        "--loglevel=INFO"
-        "--schedule=/var/lib/lx-annotate-celery-beat/schedule"
-      ];
-      StateDirectory = "lx-annotate-celery-beat";
-      Restart = "on-failure";
-      RestartSec = "5s";
-    };
-  };
+  celeryBeatService =
+    let
+      beat = appServices.celeryBeat {
+        command = [ "${effectiveRuntimePackage}/bin/lx-annotate-celery" ];
+        stateDirectory = "lx-annotate-celery-beat";
+      };
+    in
+    mkLxAnnotateAppService (
+      beat
+      // {
+        description = "LX-Annotate Celery periodic task scheduler";
+        after = beat.after ++ [ "lx-annotate-master-key-check.service" ];
+        requires = [ "lx-annotate-master-key-check.service" ];
+      }
+    );
   mkTimer = unitName: timerCfg: {
     inherit (timerCfg) description;
     wantedBy = [ "timers.target" ];
@@ -1255,33 +1275,13 @@ let
     echo "Reset FFmpeg worker runtime controls to the declared worker-pool profile."
   '';
 
-  # Explicit legacy root exceptions apply to runtime data, never credentials.
-  runtimeEncryptedPaths =
-    let
-      storage = config.luxnix.storage.operatorUnlocked;
-      exceptions =
-        if storage.enable && storage.layout == "legacy-containers" && !storage.migration.enable then
-          storage.unmigratedRootPaths
-        else
-          [ ];
-    in
-    builtins.filter (path: !lib.any (root: path == root || lib.hasPrefix "${root}/" path) exceptions) [
-      runtimeRootPath
-      envDataDir
-    ];
-
+  # Disk and root encryption are an operator decision enforced by the OS storage
+  # layer (luxnix.storage.operatorUnlocked). LX-Annotate startup only relies on
+  # mount ordering (encryptedDataMountUnitConfig) and on endoreg_db's
+  # application-level file encryption, which `verify_encrypted_storage` checks.
   runtimeEnvScript = pkgs.writeShellScript "lx-annotate-runtime-env" ''
     set -euo pipefail
 
-    export PATH=${lib.makeBinPath [ pkgs.util-linux ]}:"$PATH"
-    ${pkgs.python3}/bin/python ${../../../../lx_administration/secret_storage.py} --allow-runtime \
-      ${lib.escapeShellArgs (
-        runtimeEncryptedPaths
-        ++ [
-          envConfDir
-          cfg.database.applicationPasswordFile
-        ]
-      )}
     umask 077
 
     install -d -m 0750 -o ${endoreg-service-user-name} -g ${endoreg-service-group-name} ${endoreg-service-user-home}
@@ -1453,6 +1453,7 @@ let
   );
   inherit (lxAnnotateScripts.packages)
     lxAnnotateMigrateVideoStreamableStorageScript
+    siteMonitor
     runLocalDataRecoveryScript
     runLocalHlsMaterializationScript
     runLocalMasterKeyCheckScript
@@ -1549,6 +1550,7 @@ let
       envConfDir
       envDataDir
       envSystemdFilePath
+      applicationEnvFiles
       ffmpegStreamThrottleResetScript
       ffmpegStreamThrottleScript
       ffmpegStreamThrottleWorkerUnit
@@ -1601,6 +1603,8 @@ let
       ./subservices/lx-annotate-wheel-runtime.nix
       ./subservices/lx-dtypes-kb-bootstrap.nix
       ./subservices/lx-annotate-study-package-rollout.nix
+      ./subservices/lx-annotate-assets.nix
+      ./subservices/lx-annotate-training-metrics.nix
       ./subservices/lx-annotate-data-recovery.nix
       ./subservices/lx-annotate-migrate.nix
       ./subservices/lx-annotate-load-base-data.nix
@@ -1639,6 +1643,28 @@ in
   config = mkIf cfg.enable (
     mkMerge (
       [
+        (mkIf (cfg.runtime.monitoring.remoteOperators != [ ]) {
+          environment.systemPackages = [ siteMonitor ];
+          security.sudo.extraRules = [
+            {
+              users = cfg.runtime.monitoring.remoteOperators;
+              runAs = endoreg-service-user-name;
+              commands =
+                map
+                  (action: {
+                    command = "${siteMonitor}/bin/lx-annotate-site-monitor ${action}";
+                    options = [
+                      "NOPASSWD"
+                      "NOSETENV"
+                    ];
+                  })
+                  [
+                    "status"
+                    "offload"
+                  ];
+            }
+          ];
+        })
         {
           environment.systemPackages = [ lxAnnotateMigrateVideoStreamableStorageScript ];
 
@@ -1719,13 +1745,13 @@ in
             }
             {
               assertion =
-                !cfg.hub.transferApi.enable
+                !authenticatedIngress
                 || (
                   cfg.hub.transferApi.crlTlsCaFile != null
                   && cfg.hub.transferApi.crlUrls != [ ]
                   && lib.all (url: lib.hasPrefix "https://" url) cfg.hub.transferApi.crlUrls
                 );
-              message = "Hub transfer requires authenticated HTTPS CRL endpoints and an independently provisioned crlTlsCaFile.";
+              message = "Hub and vocabulary ingress require authenticated HTTPS CRL endpoints and an independently provisioned crlTlsCaFile.";
             }
             {
               assertion = cfg.hlsBackfill.enable;
@@ -1801,6 +1827,10 @@ in
               message = "frontendRequestThrottle.cpuQuota must be positive.";
             }
             {
+              assertion = !(builtins.hasAttr "ENDOREG_TRAINING_METRICS" cfg.runtime.extraEnvironment);
+              message = "Configure ENDOREG_TRAINING_METRICS through runtime.monitoring.trainingMetrics.";
+            }
+            {
               assertion = !(builtins.hasAttr "LX_ANNOTATE_MONITORING_CONFIG_FILE" cfg.runtime.extraEnvironment);
               message = "LX_ANNOTATE_MONITORING_CONFIG_FILE is generated from runtime.monitoring and cannot be overridden through runtime.extraEnvironment.";
             }
@@ -1814,6 +1844,16 @@ in
                 cfg.runtime.hlsEncodingProfile != "clinical_h264_nvenc_cq_v1"
                 || cfg.runtime.ffmpegWorker.cudaVisibleDevices != null;
               message = "services.luxnix.lxAnnotateLocal.runtime.hlsEncodingProfile = \"clinical_h264_nvenc_cq_v1\" requires runtime.ffmpegWorker.cudaVisibleDevices to isolate one GPU.";
+            }
+            {
+              assertion =
+                cfg.hub.state == null
+                || (
+                  cfg.runtime.deploymentRole == cfg.hub.state
+                  && cfg.hub.enable == (cfg.hub.state == "central_hub")
+                  && (cfg.django.extraSettings.IS_CENTRAL_NODE or false) == cfg.hub.enable
+                );
+              message = "LX-Annotate hub.state conflicts with the configured deployment role or central-node settings.";
             }
             {
               assertion = cfg.runtime.deploymentRole != "central_hub" || cfg.hub.enable;
@@ -2017,6 +2057,97 @@ in
               message = "hub.nodeProvisioning.enable requires at least one NetworkNode specification.";
             }
             {
+              assertion = lib.all (key: !(builtins.hasAttr key cfg.runtime.extraEnvironment)) (
+                [
+                  "LX_DTYPES_STUDY_PUBLICATION_SOURCE_NODE_KEY"
+                  "LX_DTYPES_STUDY_PUBLICATION_TARGETS"
+                  "LX_STUDY_VOCABULARY_PUBLISHERS"
+                ]
+                ++ lib.optionals receiveVocabulary [
+                  "ENDOREG_HUB_TRANSFER_REQUIRE_MTLS"
+                  "ENDOREG_HUB_TRANSFER_MTLS_META_KEY"
+                  "ENDOREG_HUB_TRANSFER_MTLS_META_VALUE"
+                  "ENDOREG_HUB_TRANSFER_REQUIRE_SECURE_TRANSPORT"
+                ]
+                ++ lib.optionals publishVocabulary [
+                  "LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS"
+                  "LX_ANNOTATE_HUB_EXPORT_CLIENT_CERT_FILE"
+                  "LX_ANNOTATE_HUB_EXPORT_CLIENT_KEY_FILE"
+                  "LX_ANNOTATE_HUB_EXPORT_CA_FILE"
+                  "LX_ANNOTATE_HUB_SOURCE_NODE_SECRET_FILE"
+                ]
+              );
+              message = "Configure vocabulary peers through runtime.assets and provisioned NetworkNode keys.";
+            }
+            {
+              assertion = !(receiveVocabulary || publishVocabulary) || cfg.hub.nodeProvisioning.enable;
+              message = "Study vocabulary publication requires NetworkNode provisioning.";
+            }
+            {
+              assertion =
+                if !publishVocabulary then
+                  vocabularyTargets == [ ]
+                else
+                  let
+                    inherit (envContract) vocabularyOrigins;
+                    origins = builtins.attrValues vocabularyOrigins;
+                  in
+                  provisionedVocabularyNode vocabularySourceNodeKey
+                  && origins != [ ]
+                  && lib.allUnique origins
+                  && lib.all (
+                    origin: builtins.match "https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?" origin != null
+                  ) origins
+                  && (
+                    vocabularyTargets == "allProvisioned"
+                    || lib.sort builtins.lessThan vocabularyTargets == builtins.attrNames vocabularyOrigins
+                  );
+              message = "Study vocabulary publication needs a local source and distinct HTTPS origins for every selected peer.";
+            }
+            {
+              assertion =
+                !publishVocabulary
+                || (
+                  cfg.hub.outboundTransfer.requireMtls
+                  &&
+                    lib.all
+                      (file: builtins.isString file && lib.hasPrefix "/" file && !lib.hasPrefix "/nix/store/" file)
+                      (
+                        with cfg.hub.outboundTransfer;
+                        [
+                          clientCertificateFile
+                          clientKeyFile
+                          caFile
+                          sourceNodeSecretFile
+                        ]
+                      )
+                );
+              message = "Study vocabulary publication requires client certificate, key, CA and node secret file handles outside the Nix store.";
+            }
+            {
+              assertion =
+                !receiveVocabulary
+                || (
+                  vocabularyCidrs != [ ]
+                  && lib.all (cidr: !lib.hasSuffix "/0" cidr) vocabularyCidrs
+                  && cfg.hub.transferApi.requireSecureTransport
+                  && cfg.hub.transferApi.requireMtls
+                  && cfg.hub.transferApi.clientCaFile != null
+                  && cfg.hub.transferApi.mtlsMetaKey == "HTTP_X_CLIENT_CERT_VERIFIED"
+                  && cfg.hub.transferApi.mtlsMetaValue == "SUCCESS"
+                  && lib.allUnique (builtins.attrValues vocabularyPublishers)
+                  && lib.all (
+                    key:
+                    key != vocabularySourceNodeKey
+                    && provisionedVocabularyNode key
+                    && lib.any (
+                      node: node.nodeKey == key && node.sharedSecretFile != null
+                    ) cfg.hub.nodeProvisioning.nodes
+                  ) (builtins.attrNames vocabularyPublishers)
+                );
+              message = "Study vocabulary ingress requires scoped VPN sources, mTLS and unique certificate names for provisioned publishers with node secrets.";
+            }
+            {
               assertion =
                 let
                   keys = map (node: node.nodeKey) cfg.hub.nodeProvisioning.nodes;
@@ -2158,6 +2289,7 @@ in
                   cfg.django.enrollLegacyDefaultSalt && !cfg.django.identitySaltViaSecretSpec
                 ) (mkDefault "/etc/secrets/vault/lx_annotate_identity_keyring.yml");
                 hub = {
+                  enable = mkIf (cfg.hub.state != null) (cfg.hub.state == "central_hub");
                   outboundTransfer = {
                     clientCertificateFile = mkIf vaultClientHubPkiEnabled (
                       mkDefault config.luxnix.vault.client.hubPki.certificateFile
@@ -2171,14 +2303,20 @@ in
                     );
                   };
                   transferApi = {
-                    requireMtls = mkIf (cfg.runtime.deploymentRole == "central_hub") (mkDefault true);
+                    requireMtls = mkIf (cfg.runtime.deploymentRole == "central_hub" || receiveVocabulary) (
+                      mkDefault true
+                    );
                     recipientPrivateKeyFiles = mkIf cfg.hub.transferApi.enable (mkDefault [
                       "/etc/secrets/vault/hub-pki/hub-recipient-current.pem"
                     ]);
                   };
                 };
                 runtime = {
-                  deploymentRole = mkDefault (if cfg.hub.enable then "central_hub" else "site_node");
+                  deploymentRole =
+                    if cfg.hub.state != null then
+                      cfg.hub.state
+                    else
+                      mkDefault (if cfg.hub.enable then "central_hub" else "site_node");
                   celeryBroker.requireSecureTransport = mkDefault (
                     cfg.runtime.clustered.enable
                     || (externalRedisConfigured && !isLocalRedisUrl cfg.runtime.externalServices.redisUrl)
@@ -2241,89 +2379,82 @@ in
               extraEnv = commonExtraEnv;
             };
 
-            nginx = {
-              enable = true;
-              recommendedProxySettings = true;
-              recommendedTlsSettings = true;
+            nginx = appServices.nginxServer {
+              inherit (cfg.django) hostname port;
+              sslCertificate = sslCertPath;
+              sslCertificateKey = sslKeyPath;
+              extraConfig = ''
+                client_max_body_size ${cfg.django.maxRequestSize};
+                proxy_request_buffering off;
+              ''
+              + optionalString cfg.remoteAccess.restrictToVpn.enable ''
+                # Browser UI and API are served over TLS to LuxNix VPN clients only.
+                ${lib.concatMapStrings (cidr: "allow ${cidr};\n") cfg.remoteAccess.restrictToVpn.allowedClientCidrs}
+                deny all;
+              ''
+              + optionalString sslCfg.enable ''
+                ssl_stapling off;
+                ssl_stapling_verify off;
+              ''
+              + optionalString authenticatedIngress ''
+                if ($http_x_study_vocabulary_verified != "") { return 400; }
+                ssl_verify_client optional;
+                ssl_client_certificate ${toString cfg.hub.transferApi.clientCaFile};
+                ssl_crl ${cfg.hub.transferApi.clientCrlFile};
+                # Resumed TLS sessions can retain an earlier verification
+                # result. Force new verification after a CRL refresh.
+                ssl_session_cache off;
+                ssl_session_tickets off;
+              '';
+              locations = {
+                "= /api/media/studies/vocabulary/receive/" = vocabularyLocation "/api";
+                "= /endoreg-api/media/studies/vocabulary/receive/" = vocabularyLocation "/endoreg-api";
+                "/index.html" = {
+                  extraConfig = ''
+                    expires 0;
+                    add_header Cache-Control "no-cache, must-revalidate";
+                  '';
+                };
+                "/static/" = {
+                  alias = "${packageStaticRoot}/";
+                  extraConfig = "expires 30d; add_header Cache-Control 'public';";
+                };
+                "/media/" = {
+                  extraConfig = "return 404;";
+                };
+                "/protected_media/" = {
+                  alias = "${runtimeStorageRootPath}/";
+                  extraConfig = "internal; sendfile on; tcp_nopush on;";
+                };
+                "/api/media/videos/" = {
+                  proxyPass = "http://127.0.0.1:${toString cfg.django.port}";
+                  proxyWebsockets = true;
+                  extraConfig = videoStreamProxyExtraConfig;
+                };
+                "/endoreg-api/media/videos/" = {
+                  proxyPass = "http://127.0.0.1:${toString cfg.django.port}";
+                  proxyWebsockets = true;
+                  extraConfig = videoStreamProxyExtraConfig;
+                };
+                "/api/media/hub/transfers/" = mkIf cfg.hub.transferApi.enable {
+                  proxyPass = "http://127.0.0.1:${toString cfg.django.port}";
+                  extraConfig = hubTransferProxyExtraConfig;
+                };
 
-              virtualHosts."${cfg.django.hostname}" = {
-                forceSSL = true;
-                sslCertificate = sslCertPath;
-                sslCertificateKey = sslKeyPath;
-                extraConfig = ''
-                  client_max_body_size ${cfg.django.maxRequestSize};
-                  proxy_request_buffering off;
-                ''
-                + optionalString cfg.remoteAccess.restrictToVpn.enable ''
-                  # Browser UI and API are served over TLS to LuxNix VPN clients only.
-                  ${lib.concatMapStrings (cidr: "allow ${cidr};\n") cfg.remoteAccess.restrictToVpn.allowedClientCidrs}
-                  deny all;
-                ''
-                + optionalString sslCfg.enable ''
-                  ssl_stapling off;
-                  ssl_stapling_verify off;
-                ''
-                + optionalString cfg.hub.transferApi.enable ''
-                  ssl_verify_client optional;
-                  ssl_client_certificate ${toString cfg.hub.transferApi.clientCaFile};
-                  ssl_crl ${cfg.hub.transferApi.clientCrlFile};
-                  # Resumed TLS sessions can retain an earlier verification
-                  # result. Force new verification after a CRL refresh.
-                  ssl_session_cache off;
-                  ssl_session_tickets off;
-                '';
-                locations = {
-                  "/index.html" = {
-                    extraConfig = ''
-                      expires 0;
-                      add_header Cache-Control "no-cache, must-revalidate";
-                    '';
-                  };
-                  "/static/" = {
-                    alias = "${packageStaticRoot}/";
-                    extraConfig = "expires 30d; add_header Cache-Control 'public';";
-                  };
-                  "/media/" = {
-                    extraConfig = "return 404;";
-                  };
-                  "/protected_media/" = {
-                    alias = "${runtimeStorageRootPath}/";
-                    extraConfig = "internal; sendfile on; tcp_nopush on;";
-                  };
-                  "/api/media/videos/" = {
-                    proxyPass = "http://127.0.0.1:${toString cfg.django.port}";
-                    proxyWebsockets = true;
-                    extraConfig = videoStreamProxyExtraConfig;
-                  };
-                  "/endoreg-api/media/videos/" = {
-                    proxyPass = "http://127.0.0.1:${toString cfg.django.port}";
-                    proxyWebsockets = true;
-                    extraConfig = videoStreamProxyExtraConfig;
-                  };
-                  "/api/media/hub/transfers/" = mkIf cfg.hub.transferApi.enable {
-                    proxyPass = "http://127.0.0.1:${toString cfg.django.port}";
-                    extraConfig = hubTransferProxyExtraConfig;
-                  };
-
-                  # Canonical lx-annotate API prefix. Keep the /api/ route above for
-                  # compatibility with the existing HubTransferClient.
-                  "/endoreg-api/media/hub/transfers/" = mkIf cfg.hub.transferApi.enable {
-                    proxyPass = "http://127.0.0.1:${toString cfg.django.port}";
-                    extraConfig = hubTransferProxyExtraConfig;
-                  };
-
-                  "/" = {
-                    proxyPass = "http://127.0.0.1:${toString cfg.django.port}";
-                    proxyWebsockets = true;
-                    extraConfig = ''
-                      proxy_set_header X-Client-Cert-Verified $ssl_client_verify;
-                      proxy_read_timeout 600s;
-                      proxy_send_timeout 600s;
-                      proxy_buffering off;
-                    '';
-                  };
+                # Canonical lx-annotate API prefix. Keep the /api/ route above for
+                # compatibility with the existing HubTransferClient.
+                "/endoreg-api/media/hub/transfers/" = mkIf cfg.hub.transferApi.enable {
+                  proxyPass = "http://127.0.0.1:${toString cfg.django.port}";
+                  extraConfig = hubTransferProxyExtraConfig;
                 };
               };
+              proxyConfig = ''
+                proxy_set_header X-Study-Vocabulary-Verified "";
+                proxy_set_header X-Client-Cert-Verified $ssl_client_verify;
+                proxy_read_timeout 600s;
+                proxy_send_timeout 600s;
+                proxy_buffering off;
+              '';
             };
 
             redis.servers."lx-annotate" = mkIf (!externalRedisConfigured) {
@@ -2377,7 +2508,7 @@ in
 
           systemd = {
             services = {
-              luxnix-hub-crl = mkIf cfg.hub.transferApi.enable {
+              luxnix-hub-crl = mkIf authenticatedIngress {
                 description = "Refresh authenticated hub CRLs and close transfers on failure";
                 after = [
                   "network-online.target"
@@ -2407,7 +2538,7 @@ in
                   UMask = "0022";
                 };
               };
-              luxnix-hub-crl-bootstrap = mkIf cfg.hub.transferApi.enable {
+              luxnix-hub-crl-bootstrap = mkIf authenticatedIngress {
                 description = "Require an authenticated CRL before starting Nginx";
                 wants = [ "network-online.target" ];
                 before = [ "nginx.service" ];
@@ -2433,13 +2564,13 @@ in
                   TimeoutStartSec = "90s";
                 };
               };
-              nginx = mkIf cfg.hub.transferApi.enable {
+              nginx = mkIf authenticatedIngress {
                 requires = [ "luxnix-hub-crl-bootstrap.service" ];
                 after = [ "luxnix-hub-crl-bootstrap.service" ];
               };
 
             };
-            timers.luxnix-hub-crl = mkIf cfg.hub.transferApi.enable {
+            timers.luxnix-hub-crl = mkIf authenticatedIngress {
               wantedBy = [ "timers.target" ];
               timerConfig = {
                 OnBootSec = "30s";

@@ -185,6 +185,9 @@
           nix-topology.overlays.default
           (final: _prev: {
             lx-annotate = inputs.lx-annotate.packages.${final.stdenv.hostPlatform.system}.default;
+            # devenv 2.1.2 from nixos-26.05 keeps literal quotes around some .env values
+            # in `devenv shell -- <command>`. Drop this once the stable channel has 2.4.
+            inherit (inputs.nixpkgs-unstable.legacyPackages.${final.stdenv.hostPlatform.system}) devenv;
             lx-annotate-feature-specifications = final.runCommand "lx-annotate-feature-specifications" { } ''
               mkdir -p "$out/share/lx-annotate/features"
               cp ${inputs.lx-annotate}/feature-tracking/*.yml \
@@ -199,20 +202,11 @@
           _system: deploy-lib: deploy-lib.deployChecks inputs.self.deploy
         ) inputs.deploy-rs.lib;
 
-        topology =
-          with inputs;
-          let
-            host = self.nixosConfigurations.${builtins.head (builtins.attrNames self.nixosConfigurations)};
-          in
-          import nix-topology {
-            inherit (host) pkgs;
-            modules = [
-              (import ./topology {
-                inherit (host) config;
-              })
-              { inherit (self) nixosConfigurations; }
-            ];
-          };
+        topology = import inputs.nix-topology (
+          import ./topology {
+            inherit (inputs.self) nixosConfigurations;
+          }
+        );
       };
 
       nixtestPackages = builtins.mapAttrs (
@@ -241,6 +235,33 @@
 
       nixtestChecks = builtins.mapAttrs (system: packages: {
         inherit (packages) nixtests;
+        go-coordinator-race =
+          let
+            pkgs = inputs.nixpkgs.legacyPackages.${system};
+          in
+          pkgs.runCommand "go-coordinator-race"
+            {
+              nativeBuildInputs = [
+                pkgs.go
+                pkgs.stdenv.cc
+              ];
+            }
+            ''
+              export HOME=$TMPDIR GO111MODULE=off GOPROXY=off CGO_ENABLED=1
+              cp ${./packages/lx-cluster}/*.go .
+              go vet ./...
+              go test -race -count=20 -shuffle=on ./...
+              touch "$out"
+            '';
+        distributed-lease-model =
+          let
+            pkgs = inputs.nixpkgs.legacyPackages.${system};
+          in
+          pkgs.runCommand "distributed-lease-model" { nativeBuildInputs = [ pkgs.tlaplus18 ]; } ''
+            cp ${./tests/atomic-compute/Lease.tla} Lease.tla
+            cp ${./tests/atomic-compute/Lease.cfg} Lease.cfg
+            tlc -workers 2 -config Lease.cfg Lease.tla > "$out" || { cat "$out"; exit 1; }
+          '';
         hub-backup =
           let
             pkgs = inputs.nixpkgs.legacyPackages.${system};
@@ -388,6 +409,17 @@
           luxnix-recovery-iso = recovery.iso;
         }
       ) nixtestPackages;
+      devShells.x86_64-linux.coordinator-audit =
+        let
+          pkgs = inputs.nixpkgs.legacyPackages.x86_64-linux;
+        in
+        pkgs.mkShell {
+          packages = [
+            pkgs.go
+            pkgs.go-tools
+            pkgs.govulncheck
+          ];
+        };
       checks = nixtestChecks;
       formatter = builtins.mapAttrs (
         system: _: inputs.nixpkgs.legacyPackages.${system}.nixfmt-tree

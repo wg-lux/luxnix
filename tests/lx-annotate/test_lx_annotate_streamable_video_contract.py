@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import subprocess
 
 
@@ -55,7 +56,8 @@ def test_nginx_media_requires_application_authorization():
     source = CONFIG_NIX.read_text(encoding="utf-8")
 
     def location_body(path: str) -> str:
-        return source.split(f'"{path}" = {{', 1)[1].split("\n                  };", 1)[0]
+        block = source.split(f'"{path}" = {{', 1)[1]
+        return re.split(r"\n +};", block, maxsplit=1)[0]
 
     # Deny legacy direct URLs even when the attacker knows a patient filename.
     legacy_media = location_body("/media/")

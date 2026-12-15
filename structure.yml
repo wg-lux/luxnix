@@ -40,12 +40,18 @@ entrypoints:
   - name: shells
     file: shells/default/default.nix
     purpose: Inspect shells ownership and interfaces.
+  - name: topology
+    file: topology/default.nix
+    purpose: Supply nix-topology with the exported host set and its package collection.
   - name: tmux
     file: tmux/config.yml
     purpose: Inspect tmux ownership and interfaces.
   - name: ci
     file: .github/workflows/nix-quality.yml
     purpose: Inspect ci ownership and interfaces.
+  - name: coordinator-ci
+    file: .github/workflows/coordinator.yml
+    purpose: Check Go races and lease safety on changes and audit the coordinator nightly.
   - name: legacy-autodocs-status
     file: autodocs/status.yml
     purpose: Inspect legacy autodocs status ownership and interfaces.

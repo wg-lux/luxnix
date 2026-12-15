@@ -13,6 +13,9 @@ entrypoints:
   - name: deploy
     file: deploy/default.nix
     purpose: Inspect deploy ownership and interfaces.
+  - name: application-services
+    file: module/application-services.nix
+    purpose: Compose Celery workers and Beat, installation jobs and TLS nginx virtual hosts.
   - name: module
     file: module/default.nix
     purpose: Inspect module ownership and interfaces.

@@ -4,7 +4,7 @@ support: tests/autoconf_test_support.py
 suites:
   - id: config
     path: tests/test_autoconf_config.py
-    scope: Central option schema, path resolution, and validation.
+    scope: Central option schema, mixed path roots, and validation errors.
   - id: cli
     path: tests/test_autoconf_cli.py
     scope: Command-line behavior, isolated render protection, and Vault bootstrap argument resolution.
@@ -31,4 +31,4 @@ suites:
     scope: Fact snapshots and inventory variable source loading.
   - id: nixos-integration
     path: tests/test_ansible_autoconf_nixos_config.py
-    scope: Generated Autoconf data consumed by NixOS configuration.
+    scope: Nix option paths, overlay ordering, and generated NixOS configuration.

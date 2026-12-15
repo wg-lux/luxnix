@@ -3,6 +3,7 @@
 The conversion runs on a real disk in nixtest/in_place_encryption_vm_test.
 """
 
+from contextlib import nullcontext
 import json
 import fcntl
 import os
@@ -192,6 +193,59 @@ def test_consolidation_publishes_a_compared_copy_and_keeps_old_content(tmp_path)
     assert (source / "salt").read_text() == "host-issued"
 
 
+@pytest.mark.parametrize("after_publish", [False, True])
+def test_resume_publication_without_recopy(tmp_path, monkeypatch, after_publish):
+    source, destination, marker = (
+        tmp_path / name for name in ("src", "dst", "state/dst")
+    )
+    source.mkdir()
+    destination.mkdir()
+    (source / "record").write_text("new")
+    (destination / "record").write_text("old")
+    rename = os.rename
+
+    def interrupt(src, dst):
+        if dst == (marker if after_publish else destination):
+            raise InterruptedError
+        rename(src, dst)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rename", interrupt)
+        with pytest.raises(InterruptedError):
+            in_place.consolidate_target(source, destination, marker)
+    assert not marker.exists()
+    copy = destination if after_publish else tmp_path / "dst.consolidating"
+    inode = copy.stat().st_ino
+    (copy / "record").write_text("conflict")
+    with pytest.raises(in_place.InPlaceError, match="diff"):
+        in_place.consolidate_target(source, destination, marker)
+    assert not marker.exists()
+    (copy / "record").write_text("new")
+    in_place.consolidate_target(source, destination, marker)
+    in_place.consolidate_target(source, destination, marker)
+    assert marker.read_text() == "consolidated\n"
+    assert destination.stat().st_ino == inode
+    assert (tmp_path / "dst.pre-consolidation/record").read_text() == "old"
+
+
+def test_untrusted_pending_copy_cannot_complete_publication(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    destination = tmp_path / "dst"
+    destination.mkdir()
+    marker = tmp_path / "state/dst"
+    pending = marker.parent / ".publishing/dst"
+    pending.parent.mkdir(parents=True)
+    pending.write_bytes(b"")
+    with pytest.raises(in_place.InPlaceError, match="unsafe consolidation copy"):
+        in_place.consolidate_target(source, destination, marker)
+    pending.unlink()
+    pending.symlink_to(source)
+    with pytest.raises(in_place.InPlaceError, match="Unsafe consolidation path"):
+        in_place.consolidate_target(source, destination, marker)
+    assert not marker.exists()
+
+
 def test_consolidation_state_never_touches_boot_password_state(tmp_path):
     # Nesting it there once left that directory group-readable, failing the install.
     state = in_place.CONSOLIDATION_STATE
@@ -236,6 +290,26 @@ def test_failed_copy_leaves_the_destination_untouched(tmp_path, monkeypatch):
     assert not (destination / "new").exists()
     assert not marker.exists()
 
+    staging = tmp_path / "destination.consolidating"
+    (staging / "partial").write_text("interrupted")
+    monkeypatch.setattr(in_place, "run", real)
+    in_place.consolidate_target(source, destination, marker)
+    assert (destination / "new").read_text() == "new"
+    assert not (destination / "partial").exists()
+    assert (tmp_path / "destination.pre-consolidation/old").read_text() == "old"
+
+
+def test_untracked_staging_directory_is_preserved(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    staging = tmp_path / "target.consolidating"
+    staging.mkdir()
+    (staging / "original").write_text("retain")
+    with pytest.raises(in_place.InPlaceError, match="Untracked staging"):
+        in_place.consolidate_target(source, tmp_path / "target", tmp_path / "state/m")
+    assert (staging / "original").read_text() == "retain"
+    assert not (tmp_path / "state").exists()
+
 
 def test_existing_aside_is_never_overwritten(tmp_path):
     source = tmp_path / "source"
@@ -277,6 +351,57 @@ def test_retire_refuses_while_data_was_not_consolidated(tmp_path, monkeypatch):
     with pytest.raises(in_place.InPlaceError, match="not consolidated"):
         in_place.retire_containers(containers, binds)
     assert container.exists()
+
+
+@pytest.mark.parametrize(
+    "damage", ["empty", "wrong", "link", "missing", "pending", "fifo"]
+)
+def test_invalid_completion_blocks_retry_and_retirement(tmp_path, monkeypatch, damage):
+    containers, binds, container, target, state = retire_fixture(tmp_path, monkeypatch)
+    marker = in_place.consolidation_marker(state, str(target))
+    if damage == "link":
+        marker.symlink_to(container)
+    elif damage == "fifo":
+        os.mkfifo(marker)
+    else:
+        marker.write_bytes(
+            {"empty": b"", "wrong": b"copying\n"}.get(damage, b"consolidated\n")
+        )
+        if damage == "missing":
+            target.rename(tmp_path / "moved")
+        elif damage == "pending":
+            (state / ".publishing").mkdir()
+            (state / ".publishing" / marker.name).write_bytes(b"copying\n")
+    with pytest.raises(in_place.InPlaceError, match="consolidation"):
+        in_place.consolidate_containers(containers, binds, {}, Path("/"))
+    with pytest.raises(in_place.InPlaceError, match="consolidation"):
+        in_place.retire_containers(containers, binds)
+    assert container.exists()
+
+
+def test_prepared_review_refuses_truncated_record(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "provision.json").write_text('{"phase":"complete"}')
+    (tmp_path / "data").mkdir()
+    markers = tmp_path / in_place.CONSOLIDATION_STATE.relative_to("/")
+    markers.mkdir(parents=True)
+    (markers / "data").touch()
+    plan = {"config": {"in_place": layout(containers=[], binds={"/data": {}})}}
+    monkeypatch.setattr(migration, "locked_state", lambda path: nullcontext())
+    monkeypatch.setattr(migration, "load_plan", lambda path: plan)
+    for check in (
+        "load_progress",
+        "verify_source",
+        "probe_disks",
+        "verify_target",
+        "require_closure",
+        "verify_root_guard",
+    ):
+        monkeypatch.setattr(migration, check, lambda *args: None)
+    with pytest.raises(in_place.InPlaceError, match="Invalid consolidation evidence"):
+        migration.prepared_review(state, tmp_path)
+    assert not list(state.glob("prepared-*.json"))
 
 
 def test_retire_refuses_while_the_container_is_attached(tmp_path, monkeypatch):
@@ -397,6 +522,44 @@ def test_unsafe_root_passphrase_stops_before_anything_else(monkeypatch):
             container_passphrases={},
             root=Path("/nonexistent"),
         )
+
+
+@pytest.mark.parametrize(
+    "reserved,devices,resize_ok",
+    [(n, "1", True) for n in (0, 16, 32, 64)]
+    + [(0, "2", False), (0, "unknown", False), (0, "1", False)],
+)
+def test_header_space_is_reserved_once(
+    monkeypatch, tmp_path, reserved, devices, resize_ok
+):
+    capacity = 1024**3
+    size = capacity - reserved * 1024**2
+    resizes = []
+
+    def run(*args, **kwargs):
+        nonlocal size
+        if args[0] == "blockdev":
+            return str(capacity)
+        if args[1:3] == ("inspect-internal", "dump-super"):
+            return f"num_devices\t{devices}\ndev_item.total_bytes\t{size}"
+        if args[1:3] == ("filesystem", "resize"):
+            assert devices == "1"
+            if resize_ok:
+                size = int(args[3])
+            resizes.append(size)
+        else:
+            assert args == ("sync",)
+
+    monkeypatch.setattr(in_place, "run", run)
+    monkeypatch.setattr(in_place, "check_filesystem", lambda d: None)
+    monkeypatch.setattr(in_place, "mounted", lambda *a: nullcontext(tmp_path))
+    if not resize_ok:
+        with pytest.raises(in_place.InPlaceError, match="single-device|reserve enough"):
+            in_place.shrink_filesystem("/dev/test")
+        return
+    in_place.shrink_filesystem("/dev/test")
+    in_place.shrink_filesystem("/dev/test")
+    assert resizes == ([capacity - 32 * 1024**2] if reserved < 32 else [])
 
 
 def test_interrupted_conversion_resumes_and_never_shrinks_again(monkeypatch):
@@ -623,6 +786,20 @@ def test_secondary_key_enrollment_and_verification(tmp_path, monkeypatch):
     assert len(key.read_bytes()) == 64
     assert key.stat().st_mode & 0o777 == 0o600
     assert calls == [(b"recovery", "luksAddKey", "/dev/data", str(key))]
+
+
+def test_failed_key_publication_never_leaves_a_partial_key(tmp_path, monkeypatch):
+    volume = {"name": "app", "device": "/dev/data"}
+    key = tmp_path / "etc/luks-keys/app.key"
+    monkeypatch.setattr(boot, "encrypted_storage", lambda p: None)
+
+    def interrupt(fd):
+        raise InterruptedError
+
+    monkeypatch.setattr(os, "fsync", interrupt)
+    with pytest.raises(InterruptedError):
+        in_place.enroll_secondary_keys([volume], tmp_path)
+    assert not key.exists()
 
 
 def test_secondary_key_helper_has_no_yaml_runtime_dependency():

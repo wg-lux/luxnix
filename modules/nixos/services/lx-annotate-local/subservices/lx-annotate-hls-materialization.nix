@@ -6,6 +6,7 @@ with ctx;
   systemd.services.lx-annotate-hls-materialization =
     mkIf cfg.hlsMaterialization.enable
       (mkLxAnnotateAppService {
+        background = true;
         description = "Dispatch local encrypted HLS materialization for LX-Annotate videos";
         wantedBy = [ ];
         after = [

@@ -28,9 +28,15 @@ entrypoints:
   - name: credential-backup-policy
     file: credential-backup-policy.yml
     purpose: Bounded optional credential scope and non-authoritative retirement candidates; no deletion rules.
+  - name: migration-data
+    file: migration_data.py
+    purpose: Capture, verify, inventory and explicitly free private local PostgreSQL and application file copies.
+  - name: migration-data-policy
+    file: migration-data.yml
+    purpose: Select candidate application roots and local backup space reserve.
   - name: boot-guide
     file: boot_guide.py
-    purpose: One resumable command for the current host that measures what it can, prepares custody and asks the operator to confirm only what it cannot prove.
+    purpose: One resumable command for the current host that measures what it can, prepares custody and optional application backups, then offers attended one-shot RAM startup.
   - name: in-place-encryption
     file: in_place.py
     purpose: Encrypt independent Btrfs root and data partitions in place with LUKS2, resume interruptions, enroll secondary keys on encrypted root, move container data onto its destination filesystem and retire containers after acceptance.

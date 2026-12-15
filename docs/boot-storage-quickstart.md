@@ -18,12 +18,87 @@ Configuration updates to encrypted hosts use the [deployment workflow](deploymen
 
 ## Fresh installation
 
-Prepare a clean, durable release and a YAML profile with `schema_version: 1`,
+At the live console, identify the machine and whole disks without writing them.
+Keep the results in the private hardware record.
+
+```sh
+test -d /sys/firmware/efi
+cat /sys/class/dmi/id/product_uuid
+lsblk --bytes --nodeps --output PATH,TYPE,MODEL,SERIAL,SIZE
+ls -l /dev/disk/by-id/
+swapon --show
+```
+
+Stop if UEFI is missing, swap is active, a serial is missing or ambiguous, or
+a selected disk is in use. Match each whole-disk link to its device. Exclude
+partition links, installer media and the independent recovery drive. Confirm
+the keyboard layout at the console and retain the passphrase off-machine.
+
+### Generate the hardware profile
+
+If the target has Devenv and a clean, reviewed checkout with the correct
+Disko by-id paths, run this from its repository root as the normal operator.
+Replace `<host>` with the registered hostname. Use `--new-disks` only for
+new media.
+
+```sh
+devenv shell luxnix profile <host> --new-disks --output "$HOME/host.yml"
+```
+
+This command evaluates the host and reads the local hardware UUID, disk
+serials and byte counts. It creates a new mode-0600 file outside the checkout.
+It never scans for substitute drives, builds the installer or authorizes a
+disk write. If UUID access is restricted, add `--hardware-uuid` with the
+value verified at the console. Use `--discard-approved` in place of
+`--new-disks` only after a separate decision to erase existing contents.
+
+Review each entry against the hardware record. If building on a different
+controller, transfer the profile privately and set `checkout` to the clean
+controller checkout of the same reviewed revision. Never run discovery on
+the controller for another machine. Continue with [profile validation](#validate-the-profile).
+
+### Prepare a profile manually
+
+For a bare installer without the checkout, prepare a YAML profile with `schema_version: 1`,
 `host`, absolute `checkout`, `hardware_uuid` and `disks`. Each disk has a by-id
 `path`, its exact `serial` and `size_bytes`. Choose one:
 
 - Empty media: `installation: fresh` with `source_retention: new-disks`.
 - Approved erasure: `installation: disposable` with `source_retention: discard-approved`.
+
+The following is the single-disk [VM test](testing-nixtests.md#fresh-encrypted-installation-in-a-small-vm)
+profile. Its disk and UUID belong only to that VM. For a real host, create
+a private file outside the release checkout using your verified values.
+For a second drive append another entry under `disks` with its own path,
+serial and integer size in bytes.
+
+```yaml
+schema_version: 1
+host: fresh-test
+checkout: /reviewed-release
+hardware_uuid: "12345678-1234-1234-1234-123456789012"
+installation: fresh
+source_retention: new-disks
+disks:
+  - path: /dev/disk/by-id/virtio-fresh-target
+    serial: "fresh-target"
+    size_bytes: 8589934592
+```
+
+### Validate the profile
+
+Use the actual profile path in place of `/absolute/host.yml` below.
+Check the profile before building, even from a machine without access to the
+server. Quote disk serials to preserve leading zeros. Use each YAML key once
+and enter the hardware UUID in the standard 8-4-4-4-12 format.
+
+```sh
+devenv shell luxnix install --check-profile /absolute/host.yml
+```
+
+Compare the reported host, installation mode and disk count with your inventory.
+This local check reads only the profile. Bundle preparation repeats it and
+checks the release and host configuration. The live installer verifies hardware.
 
 The supported layout is one GPT disk with an EFI partition and a LUKS2 Btrfs root,
 unlocked by passphrase at the console. The host configuration supplies the
@@ -31,14 +106,50 @@ subvolumes. The installer also supports independent LUKS2 Btrfs data disks
 with their keys on encrypted root. Arrays, remote initrd SSH and signed first
 installation need their own integration.
 
+Build from the controller with the same reviewed file.
+
+```sh
+devenv shell luxnix install --profile /absolute/host.yml
+```
+
 Preparation prints `/nix/store/.../bin/luxnix-install`. Copy its **complete store
 closure** to trusted installer media; it carries the system, the Disko script and
-its Python runtime, so the installer needs no checkout.
+its Python runtime, so the installer needs no checkout. Set `bundle` to the printed
+store directory and use that path wherever the examples show `/bundle`.
+For a signed offline Nix cache on separate media, use
+`nix copy --to "file://$cache" "$bundle"` on the controller and
+`nix copy --from "file://$cache" "$bundle"` on the live installer. Set
+`cache` to the absolute mount path of the approved cache on each system and
+`bundle` to the same store directory on both. Use the organization's trusted
+signing and import process for local builds. Stop on any trust error. Compare
+the recursive path list from `nix-store -qR "$bundle" | LC_ALL=C sort` on
+both machines and verify the media before use.
 
+### Stage the required credentials
+
+From the prepared bundle, print the sorted, deduplicated paths required by
+this host. This reads the public plan without opening credential files or
+probing target disks. Use a newly built bundle for this option.
+
+```sh
+"$bundle/bin/luxnix-install" --list-credentials
+```
+
+Compare the list with the [machine secrets checklist](machine-secrets-checklist.md).
 Place the evaluated account and application credentials on independent encrypted
 media, in a private directory that mirrors their target paths: root-owned files
 with mode 0400 or 0600. Provision application identities through their usual
-workflow; the installer keeps every key that retained data needs.
+workflow. Mirror absolute paths below the credential directory, without
+symlinks. When a persistent boot hash has a separate source, supply identical
+validated bytes at both paths. Include the client's hash when enabled.
+The installer reads every declared input, including application directories
+with their contents. An empty directory cannot satisfy a credential requirement.
+Never put credentials in the bundle, profile or Nix store.
+
+Use a separate private, persistent state directory on independent media.
+Keep its parent root-owned and mode 0700. Use a new state location for a new
+attempt and retain it across interruptions. Never replace a failed journal
+to force another erase.
 
 From a root terminal in the live installer, with the credential media unlocked:
 
@@ -47,15 +158,20 @@ From a root terminal in the live installer, with the credential media unlocked:
 /bundle/bin/luxnix-install --state /recovery/install-state --credentials /custody/credentials --apply
 ```
 
-The first command checks the target. The second verifies hardware and credentials,
+The first command checks the target hardware and live environment. The second verifies hardware and credentials,
 tests the administrator password, shows the host and disk serial, and asks once for
 typed erasure approval. Disko then asks for the disk passphrase; keep it
-off-machine, separate from account passwords and backups.
+off-machine, separate from account passwords and backups. Match the displayed
+hostname and every serial before confirming. For additional data disks, retain
+each original passphrase for secondary key enrollment. If any step fails,
+stop and follow the recovery section below.
 
-The installer creates the encrypted storage, copies missing credentials, installs
-the system and verifies the mounts. Reboot, unlock, log in, and test the
-application and recovery access: that cold boot is the acceptance. Running the
-command again verifies without erasing.
+After creating encrypted storage, the installer checks all credential destinations
+for conflicts before copying any files. It leaves matching private files untouched
+and copies only missing credentials. After system installation it verifies the
+mounts and checks every required file against the provisioning media before
+recording completion. Reboot, unlock, log in and test application and recovery
+access to complete cold-boot acceptance.
 
 ### Continue an interrupted fresh installation
 
@@ -66,10 +182,15 @@ With the original bundle, journal and credential media, from the same installer:
 /bundle/bin/luxnix-install --state /recovery/install-state --credentials /custody/credentials --resume --apply
 ```
 
-Recovery checks the original hardware, disk and filesystem identities and the
-exact bundle, keeps matching credentials, copies only missing ones, and retries
-installing the same system. Conflicting credentials stop it before anything is
-written. A completed journal is verified, not repeated.
+The first command previews recovery without writing credentials. It checks the
+bundle, hardware, disk and filesystem identities, and existing credentials.
+For an interrupted installation, use the second command to approve copying
+missing credentials and retrying the same installation without formatting.
+
+If the journal already records completion, both commands require every credential
+to match the original media. A missing or conflicting file stops verification
+even with `--apply`. Preserve the journal and investigate the discrepancy.
+Neither command repairs a completed installation.
 
 After a reboot, unlock the custody media and the existing root mapping, then mount
 the root subvolumes and EFI partition at `/mnt` exactly as the host profile
@@ -100,21 +221,26 @@ explains each item.
 1. **Keep credentials safe.** Keep the original credentials, historical keys and
    independent recovery access. Conversion encrypts from now on; older plaintext
    SSD data needs a separate data-remanence review.
-2. **Plan.** Connect the recovery drive and run
-   `devenv shell luxnix migrate` from the reviewed clean checkout as your normal
-   user. Confirm the host and serials. The guide prepares custody and verifies the
-   secret preflight, then records the recovery stage. Make and test any data
-   backup independently before converting. If the host requires firmware USB
-   boot checks, complete them and type `VERIFIED`. Press Enter to pause.
-   Saving the plan copies its exact source to
-   `/recovery/luxnix-state/sources/<revision>`.
-3. **Convert.** On the target run
-   `devenv shell migration-boot prepare --allow-unverified-boot` to build and
-   verify a fresh firmware-boot image, then repeat with `--apply` to arm it.
-   Reboot and approve at the target's screen
-   ([two-machine steps 4–6](migration-environment.md#two-machines-the-standard-setup)).
-   From the local console add `--controller-cidr 127.0.0.1/32` for console-only
-   access, or the controller's wired address for SSH. In RAM, run:
+2. **Prepare and launch.** Connect the recovery drive. From the clean checkout
+   on the target, pause application writes and run as the normal operator.
+
+   ```sh
+   devenv shell luxnix migrate --backup --launch-ram
+   ```
+
+   The guide checks hardware and credentials, records recovery evidence, then
+   offers a [PostgreSQL and file copy](boot-storage-migration.md#local-application-copies)
+   using free space under your home directory. Supply `--backup /absolute/directory`
+   to choose another filesystem. Keep an independently tested backup off the
+   target disk. Omit `--backup` to skip this extra copy on a retry.
+   If your host requires USB boot checks, type `VERIFIED` only after testing.
+   The guide copies its source to `/recovery/luxnix-state/sources/<revision>`.
+3. **Convert.** For console-approved boot, check the displayed machine, revision
+   and network settings. Type `ARM UNVERIFIED <host>` to schedule one boot,
+   then `REBOOT <host>` to restart now. Enter alone at the second prompt leaves
+   the boot scheduled. With Secure Boot use
+   [signed staging](migration-environment.md#3-build) instead of `--launch-ram`.
+   Approve the displayed phrase at the target's screen. In RAM, run
 
    ```sh
    luxnix-migration run --apply

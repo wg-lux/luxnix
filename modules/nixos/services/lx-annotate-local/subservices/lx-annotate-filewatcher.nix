@@ -16,6 +16,8 @@ with ctx;
       ];
       serviceConfig = {
         Type = "oneshot";
+        CPUWeight = cfg.runtime.workerPools.pipeline.cpuWeight;
+        IOWeight = cfg.runtime.workerPools.pipeline.ioWeight;
         ExecStart = "${effectiveRuntimePackage}/bin/lx-annotate-watch --once";
         Restart = "no";
       };

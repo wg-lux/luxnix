@@ -6,6 +6,20 @@
 }:
 let
   inherit (lib) mkOption types;
+  packageList = types.listOf (
+    types.submodule {
+      options = {
+        module = mkOption {
+          type = types.strMatching "[A-Za-z0-9][A-Za-z0-9_.-]*";
+          description = "Exact module name in the package channel.";
+        };
+        version = mkOption {
+          type = types.strMatching "[0-9][A-Za-z0-9.+!_-]*";
+          description = "Exact immutable package version in the channel.";
+        };
+      };
+    }
+  );
   backupPath = types.addCheck types.str (
     path:
     lib.hasPrefix "/" path
@@ -30,6 +44,17 @@ in
     hub = mkOption {
       type = types.submodule {
         options = {
+          state = mkOption {
+            type = types.nullOr (
+              types.enum [
+                "central_hub"
+                "site_node"
+                "standalone"
+              ]
+            );
+            default = null;
+            description = "Set hub.enable and runtime.deploymentRole together. Null keeps the existing independent settings. Transfer and backup remain opt-in.";
+          };
           enable = mkOption {
             type = types.bool;
             default = false;
@@ -48,25 +73,36 @@ in
                   default = null;
                   description = "HTTPS origin of the package channel. The site's outbound hub client certificate and trust are used.";
                 };
-                networks = mkOption {
+                features = mkOption {
                   type = types.attrsOf (
-                    types.listOf (
-                      types.submodule {
-                        options = {
-                          module = mkOption {
-                            type = types.strMatching "[A-Za-z0-9][A-Za-z0-9_.-]*";
-                            description = "Exact module name in the package channel.";
-                          };
-                          version = mkOption {
-                            type = types.strMatching "[0-9][A-Za-z0-9.+!_-]*";
-                            description = "Exact immutable package version in the channel.";
-                          };
+                    types.submodule {
+                      options = {
+                        enable = lib.mkEnableOption "this study feature";
+                        packages = mkOption {
+                          type = packageList;
+                          apply = pins: if pins == [ ] then throw "Enabled study features require package pins" else pins;
+                          description = "Ordered package pins for this feature, dependencies first.";
                         };
-                      }
-                    )
+                      };
+                    }
                   );
                   default = { };
+                  description = "Named optional package bundles installed after the network pins.";
+                };
+                networks = mkOption {
+                  type = types.attrsOf packageList;
+                  default = { };
                   description = "Study network names and ordered package pins assigned to this host. List dependencies first.";
+                };
+                clinicalReferences = mkOption {
+                  type = packageList;
+                  default = [ ];
+                  description = "Ordered exact terminology or report_templates package pins whose clinical graph is projected with `lx-annotate-manage import_clinical_reference_data` after every pin is installed and before importPresets; normally the study's `terminology_requirements` pins, for example lx_examinations 0.1.0. Shipped identities are registered by lx-dtypes-kb-bootstrap.service; custom terminology must also be pinned in this rollout. Conflicting legacy rows fail the unit with no rows changed; adoption stays a manual reviewed step.";
+                };
+                importPresets = mkOption {
+                  type = packageList;
+                  default = [ ];
+                  description = "Ordered `study` package pins whose presets are projected with `lx-annotate-manage import_study_preset` after every pin is installed. Each entry must also be a network pin or a pin of an enabled feature. Referenced findings and indications must already exist in the database.";
                 };
                 applyOnSwitch = lib.mkEnableOption "apply the study package plan at boot and on NixOS activation";
               };

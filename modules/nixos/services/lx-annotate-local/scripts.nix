@@ -196,6 +196,23 @@ let
         }
   '';
 
+  siteMonitor = pkgs.writeShellScriptBin "lx-annotate-site-monitor" ''
+    set -euo pipefail
+    [[ "$#" == 1 && ( "$1" == status || "$1" == offload ) ]] || exit 64
+    readonly operator="''${SUDO_USER:?Personal sudo login required}"
+    [[ "$(${pkgs.coreutils}/bin/id -un)" == "${endoreg-service-user-name}" ]] || exit 77
+    cd /
+    source "${lxAnnotateRuntimeLib}"
+    if [ "${if useWheelRuntime then "true" else "false"}" = "true" ]; then
+      source "${lxAnnotateEnvHelpers}"
+      lx_annotate_export_wheel_service_env "${envDataDir}"
+    else
+      lx_annotate_export_runtime_env
+    fi
+    export LX_RUNTIME_ROOT="${envDataDir}"
+    exec ${effectiveRuntimePackage}/bin/lx-annotate-manage site_monitor "$1" --operator "$operator"
+  '';
+
   lxAnnotateMigrateVideoStreamableStorageScript = pkgs.writeShellScriptBin "${migrateVideoStreamableStorageScriptName}" ''
     set -euo pipefail
     source "${lxAnnotateRuntimeLib}"
@@ -663,6 +680,7 @@ in
   packages = {
     inherit
       lxAnnotateMigrateVideoStreamableStorageScript
+      siteMonitor
       runLocalDataRecoveryScript
       runLocalHlsMaterializationScript
       runLocalMasterKeyCheckScript

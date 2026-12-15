@@ -2,6 +2,9 @@
 
 Choose the task below; you do not need to read every guide.
 
+New to LuxNix? The [glossary](glossary.md) explains project terms, host roles
+and how to find out what a machine does.
+
 | Your task | Start here |
 | --- | --- |
 | Understand client and server encryption | [Canonical encryption contract](boot-storage-migration.md#shared-encryption-contract): shared layout, login, server unlock and acceptance. |
@@ -87,6 +90,7 @@ for canonical invocations and risk labels.
 - [lx-annotate Encrypted Data](./lx-annotate-encrypted-data.md): OS-owned storage and stable application paths for root encryption and legacy mounts.
 - [lx-annotate Secure HLS](./lx-annotate-secure-hls.md): end-to-end encrypted video playback, deployment, hub boundary, readiness, and incident-response contract.
 - [lx-annotate Cluster Readiness](./lx-annotate-cluster-readiness.md): release flow, completed decisions, and remaining production gates.
+- [Infrastructure and Application State Boundary](./infrastructure-state-boundary.md): what LuxNix tooling, lx-cluster and EndoReg DB each persist, existing journals and durable record requirements.
 - [gs-02 Local Redis Broker Recovery](./operations/gs-02-local-redis-broker.md): preflight, activation, acceptance, rollback, and encrypted-persistence follow-up for the implemented but undeployed broker change.
 - [Configuration and Nixtest Suites](./testing-nixtests.md): evaluate every host and run focused safety or VM contracts.
 
@@ -102,9 +106,13 @@ For documentation-only changes, run `devenv tasks run docs:check`; if
 `mkdocs.yaml` navigation changed, also run
 `devenv tasks run docs:toc-generator` and review the generated diff. For
 configuration changes, use the preflight commands in Getting Started
-before activation. If a NixOS switch is unhealthy, select a prior generation
-from the boot menu or run `sudo nixos-rebuild rollback` on the affected host,
-then validate with `systemctl --failed` and the relevant service checks. Keep
+before activation, and activate remote hosts with
+`devenv shell safe-switch <host>`, which rolls back automatically when the new
+generation is not acknowledged; see
+[Safe remote activation](deployment-guide.md#safe-remote-activation). If a
+NixOS switch is unhealthy, select a prior generation from the boot menu or run
+`nh os rollback` at the affected host's console, then validate with
+`systemctl --failed` and the relevant service checks. Keep
 deployment and acceptance logs; recover feature-tracking projections by
 retaining the events tree and following the Migration and recovery section in
 System Feature Tracking.

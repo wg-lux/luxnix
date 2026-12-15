@@ -1,0 +1,332 @@
+schema_version: '1.0'
+id: lx_cluster_live_acceptance
+name: Live-host production coordination acceptance
+description: Require authorized multi-host fault tests with synthetic jobs before enabling production
+  coordination.
+owners:
+- LuxNix maintainers
+- LX-Annotate maintainers
+production_critical: true
+tracking:
+  state: active
+  history: []
+source_documents:
+- path: docs/lx-annotate-cluster-readiness.md
+  disposition: reference
+  note: Live test prerequisites, telemetry semantics and evidence requirements.
+definition_of_done:
+- id: coordinator_loss
+  category: operations
+  title: Terminate the coordinator during active training
+  acceptance:
+  - Observe an active synthetic training attempt before and during the outage. Training retains its database
+    fence, new stateless admissions cease by lease expiry and no duplicate model is published.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: registration
+  category: functionality
+  title: Restart the coordinator and verify node registration
+  acceptance:
+  - Restart with the same state directory. Each enrolled healthy agent returns once within the agreed
+    recovery budget. No offline member reports free capacity.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: partition
+  category: testing
+  title: Partition a worker from the coordinator
+  acceptance:
+  - Isolate only one agent heartbeat path for longer than its lease. It drains, a healthy peer takes new
+    work and the isolated node rejoins after connectivity returns.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: local_annotation
+  category: requirements
+  title: Verify local annotation remains operational
+  acceptance:
+  - During the outage sign in locally, play synthetic media, save and reload an annotation. Record latency
+    against the predeclared site budget.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: persistent_policy
+  category: operations
+  title: Verify drain and capacity policy persistence
+  acceptance:
+  - Drain one member and cap another below enrollment. Restart, confirm zero admissions on the drained
+    member and the cap on its peer, then restore both policies.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: worker_loss
+  category: operations
+  title: Terminate a worker during training
+  acceptance:
+  - Stop the owner mid-run. After lease expiry observe loss and bounded retry or exhausted budget. Confirm
+    at most one final publication.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: duplicate_delivery
+  category: testing
+  title: Deliver the same Celery task repeatedly
+  acceptance:
+  - Replay a single run concurrently and after completion. Verify a single claimant per attempt and one
+    immutable result.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: dispatch_gap
+  category: testing
+  title: Interrupt dispatch after database commit
+  acceptance:
+  - Pause the submitter after commit and before broker send. Verify the queued record survives, reconciliation
+    redelivers within budget and one attempt completes.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: lease_expiry
+  category: functionality
+  title: Expire a lease while the original worker remains active
+  acceptance:
+  - Suspend renewals while computation continues. Confirm a replacement receives a higher fence and the
+    old owner cannot renew or change the result.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: stale_publication
+  category: security
+  title: Attempt publication from a stale worker
+  acceptance:
+  - Resume the old publisher after reassignment. Verify rejection counter increases, current owner and
+    artifact digest remain intact and no stale model becomes selectable.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: broker_loss
+  category: operations
+  title: Interrupt the broker during job submission
+  acceptance:
+  - Isolate the test broker at submission. Observe durable queued or retry state, restore transport and
+    verify bounded delivery without duplicates.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: storage_loss
+  category: operations
+  title: Disconnect shared artifact storage during training
+  acceptance:
+  - Isolate the synthetic share mid-write. Verify no partial success, restore access and reconcile without
+    promoting incomplete output.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: publication_loss
+  category: testing
+  title: Terminate a worker during artifact publication
+  acceptance:
+  - Stop between staging and final publication. Check readers see only complete versions and recovery
+    reconciles abandoned staging without clobbering the previous model.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: checksum
+  category: documentation
+  title: Verify model checksums across both machines
+  acceptance:
+  - Record independent byte counts and SHA-256 values on both authorized artifact hosts for every manifest
+    entry. Require exact agreement with the pinned manifest.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: reconciliation
+  category: functionality
+  title: Verify database and filesystem reconciliation
+  acceptance:
+  - Remove one synthetic completed artifact and stage an unreferenced file. Run reconciliation twice and
+    verify missing output is marked lost, the orphan stays unpublished and valid runs remain intact.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: promotion
+  category: security
+  title: Confirm incomplete models cannot be promoted
+  acceptance:
+  - Try missing, truncated and digest-mismatched candidates through the real promotion interface. Reject
+    each and retain the prior active model.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: unenrolled
+  category: security
+  title: Reject an unenrolled node
+  acceptance:
+  - Present a trusted test certificate with an unlisted identity. Require denial, unchanged membership
+    and no work or scrape access.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: cross_site
+  category: security
+  title: Reject cross-site registration and job access
+  acceptance:
+  - Use a second test site to attempt registration, submission, result retrieval and artifact access.
+    Verify each layer denies access and returns no payload.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: certificates
+  category: security
+  title: Test certificate expiration and rotation
+  acceptance:
+  - Force fresh connections with expired credentials, then rotate via the approved trust procedure. Confirm
+    denial, recovery with the replacement and rejection of retired credentials.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: catalog
+  category: security
+  title: Test incompatible processor catalogs
+  acceptance:
+  - Offer a mismatched catalog. Confirm incompatible status, zero granted capacity and no consumption
+    until the approved catalog returns.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: rolling_upgrade
+  category: operations
+  title: Test rolling upgrades with mixed worker versions
+  acceptance:
+  - Drain and upgrade one member at a time under load. Record versions, verify compatible peers continue
+    processing, incompatible versions stay isolated and rollback preserves one result per input.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the live-host procedure in docs/lx-annotate-cluster-readiness.md. Record redacted
+      before, fault and recovery observations and verify restoration.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []

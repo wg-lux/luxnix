@@ -22,12 +22,15 @@ entrypoints:
   - name: connectivity-guard
     file: connectivity_guard.py
     purpose: Pre-switch check that refuses live switches restarting SSH, network, VPN or firewall units unless luxnix-safe-activate runs them or a console operator approved one switch.
+  - name: fleet-release
+    file: fleet_release.py
+    purpose: Resolve active inventory, plan system or public terminology releases and retain verified terminology receipts.
   - name: safe-remote-activation
     file: safe_switch.py
     purpose: Controller command (devenv shell safe-switch) that builds, copies and activates a remote host through luxnix-safe-activate and acknowledges only via a fresh SSH login.
   - name: secret-storage-boundary
     file: secret_storage.py
-    purpose: Verify every mounted Btrfs member, encrypted device ancestry and protected swap before plaintext secret access.
+    purpose: Verify filesystem members, protected swap and encrypted ancestry, allowing only the opted-in plaintext root mapping for selected services.
   - name: secure-boot-signing
     file: secure_boot.py
     purpose: Controller-held fleet Secure Boot PKI custody, per-generation signing and host-side signed artifact import.
@@ -36,7 +39,7 @@ entrypoints:
     purpose: Enforce encrypted persistence and atomic private file publication.
   - name: operator-command
     file: cli.py
-    purpose: The luxnix command defaults to fresh installation guidance and routes installation and read-only inspection to storage/fresh_install.py, preservation actions to storage/boot_setup.py, and RAM preparation/start to storage/ram_boot.py.
+    purpose: The luxnix command defaults to fresh installation guidance and routes installation and read-only inspection to storage/fresh_install.py, preservation actions to storage/boot_setup.py, local backup management to storage/migration_data.py, and RAM preparation/start to storage/ram_boot.py.
   - name: package
     file: __init__.py
     purpose: Inspect package ownership and interfaces.

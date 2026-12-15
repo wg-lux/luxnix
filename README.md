@@ -10,6 +10,12 @@ LuxNix is a NixOS configuration framework for reproducible multi-host deployment
 | Browse operator and contributor guides | [Documentation Home](docs/index.md) · [Documentation Map](TABLE_OF_CONTENTS.md) |
 | Inspect paths, workflows, commands, and risks as data | [Project Map](luxnix.yml) · [Developer Command Catalog](devenv/commands.yml) |
 
+## New machines
+
+Start with the [study client checklist](docs/getting-started.md#study-client)
+or the [laptop checklist](docs/getting-started.md#laptop). For machine roles
+and project terms, see the [Glossary](docs/glossary.md).
+
 ## Inspect the repository
 
 To read the guides, open [Documentation Home](docs/index.md) in your Git
@@ -31,9 +37,13 @@ activation applies it to a running machine.
 
 Validate before activation with the evaluation, build, and connectivity
 checks in that guide. Installation can repartition the target, so complete its
-checklist before deploying. If an activated generation is unhealthy, boot a
-previous NixOS generation or run `sudo nixos-rebuild rollback` on the host,
-then check `systemctl --failed` and the affected service. Keep deployment logs;
+checklist before deploying. Activate remote hosts only with
+`devenv shell safe-switch <host>`, which rolls back automatically when the new
+generation is not acknowledged; see
+[Safe remote activation](docs/deployment-guide.md#safe-remote-activation).
+If an activated generation is unhealthy, select the previous NixOS generation
+in the boot menu or run `nh os rollback` at the host's console, then check
+`systemctl --failed` and the affected service. Keep deployment logs;
 do not delete paths directly from `/nix/store`.
 
 Contributors should start with [Development](docs/development.md) and

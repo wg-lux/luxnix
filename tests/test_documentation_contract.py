@@ -362,14 +362,20 @@ def test_documentation_home_exposes_validation_and_recovery_contract() -> None:
         "## Validate, rollback, and recovery",
         "devenv tasks run docs:check",
         "devenv tasks run docs:toc-generator",
-        "sudo nixos-rebuild rollback",
+        "devenv shell safe-switch <host>",
+        "deployment-guide.md#safe-remote-activation",
+        "nh os rollback",
         "systemctl --failed",
         "Migration and recovery",
     ):
         assert required in home
 
     assert "Validate before activation" in readme
-    assert "sudo nixos-rebuild rollback" in readme
+    assert "devenv shell safe-switch <host>" in readme
+    assert "nh os rollback" in readme
+    # Not a nixos-rebuild subcommand.
+    assert "nixos-rebuild rollback" not in home
+    assert "nixos-rebuild rollback" not in readme
     assert "do not delete paths directly from `/nix/store`" in readme
 
 

@@ -34,27 +34,18 @@ __all__ = [
 ]
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "autoconf" / "config.yml"
-_OPTION_FIELDS = (
-    ("paths.ansible_root", "ansible_root"),
-    ("paths.output", "output"),
-    ("paths.nix_output", "nix_output"),
-    ("paths.nix_templates", "nix_templates"),
-    ("paths.report_output", "report_output"),
-    ("inventory.subnet", "inventory_subnet"),
-    ("inventory.system_group", "inventory_system_group"),
-    ("home.default_users", "home_default_users"),
-    ("home.state_version", "home_state_version"),
-)
-_OPTION_FIELD_BY_NAME = dict(_OPTION_FIELDS)
-AUTOCONF_OPTION_NAMES = tuple(name for name, _ in _OPTION_FIELDS)
+# Section and key order also define the CLI summary and --print-option choices.
 _SECTION_KEYS = {
-    section: frozenset(
-        name.removeprefix(f"{section}.")
-        for name in AUTOCONF_OPTION_NAMES
-        if name.startswith(f"{section}.")
-    )
-    for section in ("paths", "inventory", "home")
+    "paths": ("ansible_root", "output", "nix_output", "nix_templates", "report_output"),
+    "inventory": ("subnet", "system_group"),
+    "home": ("default_users", "state_version"),
 }
+_OPTION_FIELD_BY_NAME = {
+    f"{section}.{key}": key if section == "paths" else f"{section}_{key}"
+    for section, keys in _SECTION_KEYS.items()
+    for key in keys
+}
+AUTOCONF_OPTION_NAMES = tuple(_OPTION_FIELD_BY_NAME)
 
 
 def _mapping(value: object, option: str) -> Mapping[str, object]:
@@ -84,7 +75,7 @@ def _required_section(
     values = _mapping(root.get(section), section)
     required = _SECTION_KEYS[section]
     _only_keys(values, required, section)
-    missing = sorted(required - set(values))
+    missing = sorted(set(required) - values.keys())
     if missing:
         raise AutoconfConfigError(
             f"Missing option(s) in '{section}': {', '.join(missing)}"
@@ -92,13 +83,15 @@ def _required_section(
     return values
 
 
-def _relative_path(value: object, option: str, base_dir: Path) -> Path:
-    if not isinstance(value, str) or not value.strip():
-        raise AutoconfConfigError(f"'{option}' must be a non-empty path string")
-    path = Path(value).expanduser()
-    if not path.is_absolute():
-        path = base_dir / path
-    return path.resolve()
+def _resolve_paths(paths: Mapping[str, object], base_dir: Path) -> dict[str, Path]:
+    """Resolve the validated paths section relative to its YAML file."""
+    resolved = {}
+    for key in _SECTION_KEYS["paths"]:
+        value = paths[key]
+        if not isinstance(value, str) or not value.strip():
+            raise AutoconfConfigError(f"'paths.{key}' must be a non-empty path string")
+        resolved[key] = (base_dir / Path(value).expanduser()).resolve()
+    return resolved
 
 
 def _subnet(value: object) -> str:
@@ -225,23 +218,10 @@ class AutoconfConfig:
         inventory = _required_section(root, "inventory")
         home = _required_section(root, "home")
 
-        base_dir = source_path.parent
         return cls(
             source=source_path,
             boot_storage=BootStorageConfig.model_validate(root.get("boot_storage", {})),
-            ansible_root=_relative_path(
-                paths["ansible_root"], "paths.ansible_root", base_dir
-            ),
-            output=_relative_path(paths["output"], "paths.output", base_dir),
-            nix_output=_relative_path(
-                paths["nix_output"], "paths.nix_output", base_dir
-            ),
-            nix_templates=_relative_path(
-                paths["nix_templates"], "paths.nix_templates", base_dir
-            ),
-            report_output=_relative_path(
-                paths["report_output"], "paths.report_output", base_dir
-            ),
+            **_resolve_paths(paths, source_path.parent),
             inventory_subnet=_subnet(inventory["subnet"]),
             inventory_system_group=_non_empty_string(
                 inventory["system_group"], "inventory.system_group"

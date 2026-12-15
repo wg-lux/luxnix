@@ -9,9 +9,47 @@ Before restarting or shutting down an LX-Annotate host, follow the central
 Shutdown waits for workers to stop within their configured grace periods,
 including the longer FFmpeg allowance; plan maintenance around active tasks.
 
+## Release to reachable machines
+
+Use a clean, committed, durable checkout on the controller. Run as your
+ordinary login with SSH keys and pinned host keys. The Go publisher uses
+Ansible inventory and the locked Nix flake. No Terraform installation or
+state file is required.
+
+```bash
+devenv shell luxnix-release plan
+devenv shell luxnix-release apply <plan-sha256> --ask-sudo-password
+```
+
+1. Review the full revision, lockfile SHA-256, SSH destinations and active,
+   persistent and desired store paths. Plan builds locally and probes over
+   SSH without changing remote configurations. Only `active_clients` are
+   eligible. Other inventory entries are excluded. Connection timeouts,
+   refused connections and unreachable routes are reported as offline.
+   Authentication failures, unknown host keys, wrong hostnames, missing
+   configurations and an empty reachable set stop planning.
+2. Supplying the printed digest authorizes that exact plan. Apply rebuilds
+   the plan and refuses drift. Omit `--ask-sudo-password` only when remote
+   sudo already works noninteractively. The flag prompts privately per changed
+   host and passes passwords through pipes. Never run Devenv under sudo.
+3. Preparation runs `check-connectivity`, copies closures to trusted Nix
+   stores and checks live kernel compatibility and sudo authorization.
+   A failure here can leave copied paths but prevents all switches.
+4. Switches start concurrently, including infrastructure hosts. Schedule
+   downtime for simultaneous network and service restarts. Each host runs
+   the reviewed closure's `luxnix-safe-activate` under sudo in strict
+   compatibility mode. A fresh SSH login acknowledges it. Success requires
+   both `/run/current-system` and `/nix/var/nix/profiles/system` to resolve
+   to the desired closure. No reboot is scheduled.
+
+A failed switch returns a nonzero result and does not undo successful peers.
+Allow the 35-minute watchdog to recover unacknowledged hosts. Inspect failures
+and replan before retrying. Use the single-host procedure below for kernel
+changes or migrations requiring a compatibility receipt.
+
 ## Safe remote activation
 
-> **Remote hosts: activate only with `devenv shell safe-switch <host>` from the
+> **Remote hosts: use the guarded fleet release above or `devenv shell safe-switch <host>` from the
 > controller checkout.** A lost SSH connection to a remote host costs on-site
 > staff days. Do not run `nixos-rebuild switch`, `nh os switch` or `nho` over
 > SSH on a remote host.
@@ -216,8 +254,7 @@ a later restart start the same generation.
 
 `nh os switch` works differently: it activates with `test`, sets the system
 profile and then runs `boot`. The root-storage preflight used to apply its
-persistence requirements (verified disk-passphrase receipt, EFI capacity,
-fallback entry) only to `boot` and `switch`. A host missing one of them therefore
+persistence requirements (verified disk-passphrase receipt, EFI capacity) only to `boot` and `switch`. A host missing one of them therefore
 activated the new generation, was then refused its boot entry, and returned to
 the previous generation on every restart. The preflight now applies the same
 requirements to `test` and refuses before anything is activated, so `nh os
@@ -231,8 +268,8 @@ newest boot entry), repair it live:
    `recovery-credential`, is fixed by `sudo luxnix-setup-boot-password`, which
    is safe to repeat and needs no restart.
 2. Repeated failed attempts leave generations in the system profile that have
-   no boot entry. They occupy retention slots and can cause
-   `no-fallback-generation`. Compare `ls /nix/var/nix/profiles` with
+   no boot entry. They occupy retention slots and can cause the
+   `no-fallback-generation` warning. Compare `ls /nix/var/nix/profiles` with
    `ls /boot/loader/entries`; after confirming a number has no boot entry and is
    not the running generation, remove it with
    `sudo nix-env --profile /nix/var/nix/profiles/system --delete-generations <number>`.

@@ -19,6 +19,7 @@ let
     ;
 
   runtime = lxAnnotateRuntime;
+  inherit (cfg.runtime.assets) vocabularySourceNodeKey vocabularyTargets vocabularyPublishers;
   inherit (runtime.identities)
     endoreg-service-user-home
     ;
@@ -79,6 +80,29 @@ rec {
   celeryMaintenanceQueueName = "maintenance";
   celeryHubTransferQueueName = "hub_transfer";
   ffmpegTranscodeTimeoutSeconds = 86400;
+
+  # Resolve once from reviewed inventory. A database URL cannot expand this set.
+  vocabularyOrigins = builtins.listToAttrs (
+    map
+      (node: {
+        name = node.nodeKey;
+        value = lib.removeSuffix "/api" (
+          lib.removeSuffix "/endoreg-api" (lib.removeSuffix "/" node.baseUrl)
+        );
+      })
+      (
+        builtins.filter (
+          node:
+          node.nodeKey != vocabularySourceNodeKey
+          && builtins.elem node.role [
+            "central_hub"
+            "site_node"
+          ]
+          && node.baseUrl != ""
+          && (vocabularyTargets == "allProvisioned" || builtins.elem node.nodeKey vocabularyTargets)
+        ) cfg.hub.nodeProvisioning.nodes
+      )
+  );
 
   # This is the lx-annotate environment contract. Config modules, systemd
   # EnvironmentFiles, and shell wrappers render from this attrset.
@@ -187,8 +211,21 @@ rec {
     NIX_SSL_CERT_FILE = config.security.pki.caBundle;
     LX_ANNOTATE_PACKAGE_VERSION = runtime.runtime.packageVersion;
   }
+  // optionalAttrs (vocabularySourceNodeKey != null) {
+    LX_DTYPES_STUDY_PUBLICATION_SOURCE_NODE_KEY = vocabularySourceNodeKey;
+    LX_DTYPES_STUDY_PUBLICATION_TARGETS = builtins.toJSON vocabularyOrigins;
+  }
+  // optionalAttrs (vocabularyPublishers != { }) {
+    LX_STUDY_VOCABULARY_PUBLISHERS = builtins.toJSON (builtins.attrNames vocabularyPublishers);
+  }
+  // optionalAttrs (cfg.runtime.assets.studyVocabulary != null) {
+    LX_DTYPES_STUDY_VOCABULARY_PATH = "${cfg.runtime.terminology.importRoot}/lux-${cfg.runtime.assets.studyVocabulary.sha256}.yml";
+  }
   // optionalAttrs (cfg.runtime.masterKeyFile != null) {
     LX_ANNOTATE_MASTER_KEY_FILE = toString cfg.runtime.masterKeyFile;
+  }
+  // optionalAttrs cfg.runtime.monitoring.trainingMetrics {
+    ENDOREG_TRAINING_METRICS = "1";
   }
   // optionalAttrs cfg.runtime.monitoring.enable {
     LX_ANNOTATE_MONITORING_CONFIG_FILE = monitoringConfigFile;

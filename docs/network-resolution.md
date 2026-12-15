@@ -118,8 +118,11 @@ Expected result:
 - `getent hosts s-02` and `getent hosts s-02.intern` may still return `172.16.255.12`.
 
 If activation or resolution is wrong, stop dependent services, collect the
-`getent`, `dig`, and journal output, and roll back with the previous boot
-generation or `sudo nixos-rebuild switch --rollback`. Restore the prior
+`getent`, `dig`, and journal output, and roll back: select the previous
+generation in the boot menu or run `nh os rollback` at the host's console. A
+`devenv shell safe-switch <host>` activation rolls back automatically when the
+new generation is not acknowledged; see
+[Safe remote activation](deployment-guide.md#safe-remote-activation). Restore the prior
 inventory/template input if needed, regenerate, and repeat the checks. Do not
 fix a generated `/etc/hosts` file by hand; recovery is complete only when the
 expected NSS and DNS results are restored.

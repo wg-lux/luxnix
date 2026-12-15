@@ -3,7 +3,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import shlex
 import stat
 import subprocess
 import sys
@@ -230,7 +229,8 @@ def test_fleet_boot_contract():
         for line in cfg["crypttab"].splitlines():
             if line:
                 name = line.split()[0]
-                assert name in {"cryptswap", "luxnix-app-storage", "luxnix-secrets"} or name.startswith("luxnix-data-"), (host, name)
+                known = {"cryptswap", "luxnix-app-storage", "luxnix-secrets"}
+                assert name in known or name.startswith("luxnix-data-"), (host, name)
         assert "/etc/secrets" not in cfg["mounts"]
         assert not any(u.startswith("luxnix-storage-unlock-") for u in cfg["units"])
         assert "luxnix-storage-migrate" not in cfg["units"]
@@ -425,7 +425,7 @@ def test_usb_key_unlock_is_the_only_key_file_exception():
                             cwd=ROOT, capture_output=True, text=True, timeout=600)
     assert result.returncode == 0, result.stderr
     value = json.loads(result.stdout)
-    (line,) = [l for l in value["crypttab"].splitlines() if l.startswith("cryptroot ")]
+    (line,) = [row for row in value["crypttab"].splitlines() if row.startswith("cryptroot ")]
     _, _, key, options = line.split()
     assert key == "/luxnix/gc-09.luks-key:UUID=52D2-6858"
     # Without the stick the unlimited passphrase prompt still appears.
@@ -613,43 +613,36 @@ def test_gs02_retires_application_container_and_preserves_encrypted_secrets():
     assert state["requireMtls"]
 
 
-def test_runtime_environment_keeps_credential_guards_with_legacy_root_exception():
+def test_runtime_environment_leaves_root_policy_to_the_os():
     expression = r'''
       let f = builtins.getFlake ("git+file://" + builtins.toString ./.);
           lib = f.inputs.nixpkgs.lib;
-          host = f.nixosConfigurations.gs-02;
-          script = c: c.systemd.services.lx-annotate-runtime-env.serviceConfig.ExecStart.text;
-          variant = values: script (host.extendModules { modules = [{
-            luxnix.storage.operatorUnlocked = values;
-            fileSystems = lib.mkForce host.config.fileSystems;
-          }]; }).config;
-      in {
-        exception = script host.config;
-        client = script f.nixosConfigurations.gc-10.config;
-        disabled = variant { enable = lib.mkForce false; };
-        migrating = variant { migration.enable = lib.mkForce true; };
-        boot = variant { layout = lib.mkForce "boot-luks"; };
-        credentials = [
-          host.config.services.luxnix.lxAnnotateLocal.database.applicationPasswordFile
-          "/var/endoreg-service-user/lx-annotate-wheel/conf"
-        ];
-      }
+          state = enabled: let
+            host = f.nixosConfigurations.gc-09.extendModules { modules = [{
+              luxnix.storage.operatorUnlocked.plaintextRootBridge = lib.mkForce enabled;
+            }]; };
+            units = host.config.systemd.services;
+            optedIn = name: (units.${name}.environment.LUXNIX_PLAINTEXT_ROOT_BRIDGE or "") == "1";
+          in {
+            inherit (units.lx-annotate) requires;
+            runtime = units.lx-annotate-runtime-env.serviceConfig.ExecStart.text;
+            policy = map optedIn [
+              "managed-secrets-setup" "vault-auth-setup" "lx-annotate-identity-salts"
+              "luxnix-storage-check-lx-annotate"
+            ];
+            app = optedIn "lx-annotate";
+          };
+      in map state [false true]
     '''
     result = subprocess.run(["nix", "eval", "--impure", "--json", "--expr", expression],
                             cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stderr
-    state = json.loads(result.stdout)
-
-    def checked_paths(script):
-        command = script.split("--allow-runtime", 1)[1].split("umask", 1)[0]
-        return set(shlex.split(command.replace("\\\n", "")))
-
-    runtime = {"/var/lib/lx-annotate", "/var/lib/lx-annotate/data"}
-    assert checked_paths(state["exception"]) == set(state["credentials"])
-    for variant in ("disabled", "migrating", "boot"):
-        assert checked_paths(state[variant]) == runtime | set(state["credentials"])
-    assert runtime <= checked_paths(state["client"])
-    assert "/var/lib/postgresql/endoregDbLocal.password" in checked_paths(state["client"])
+    for enabled, state in zip((False, True), json.loads(result.stdout), strict=True):
+        assert state["policy"] == [enabled] * 4
+        assert not state["app"]
+        assert "secret_storage.py" not in state["runtime"]
+        assert "lx-annotate-master-key-check.service" in state["requires"]
+        assert "luxnix-storage-check-lx-annotate.service" not in state["requires"]
 
 
 def test_application_container_exception_keeps_empty_guard_rejection_and_gc10_protection():

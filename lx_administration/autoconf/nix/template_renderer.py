@@ -151,6 +151,21 @@ def _attr_entries(
     return tuple(entries)
 
 
+def _index_option_paths(
+    sections: list[tuple[str, dict[str, object]]],
+) -> dict[tuple[str, ...], object]:
+    """Collect all namespaces before assigning layers, independent of input order."""
+    paths: dict[tuple[str, ...], object] = {}
+    for prefix, options in sections:
+        for key, value in options.items():
+            path = prefix + key
+            segments = split_attr_path(path)
+            if segments in paths:
+                raise ValueError(f"Duplicate Nix option path {path!r}")
+            paths[segments] = value
+    return paths
+
+
 def nix_attr_layers(
     sections: list[tuple[str, dict[str, object]]],
     top_level_order: tuple[str, ...] = (),
@@ -163,22 +178,12 @@ def nix_attr_layers(
     ``lib.recursiveUpdate``. Exact duplicate paths are rejected, including
     the same option configured through two namespaces.
     """
-    paths: dict[tuple[str, ...], tuple[str, object]] = {}
-    for prefix, options in sections:
-        for key, value in options.items():
-            path = prefix + key
-            segments = split_attr_path(path)
-            if segments in paths:
-                raise ValueError(f"Duplicate Nix option path {path!r}")
-            paths[segments] = (path, value)
-
+    paths = _index_option_paths(sections)
     layers: list[dict[str, dict]] = []
-    for segments, (_path, value) in paths.items():
-        depth = sum(
-            1
-            for other in paths
-            if len(other) < len(segments) and segments[: len(other)] == other
-        )
+    for segments, value in paths.items():
+        # Only configured ancestors require overlays. Probe whole segments so
+        # quoted dots remain part of a name and siblings never affect depth.
+        depth = sum(segments[:end] in paths for end in range(1, len(segments)))
         while len(layers) <= depth:
             layers.append({})
         node = {"children": layers[depth]}

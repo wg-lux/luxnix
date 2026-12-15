@@ -185,7 +185,9 @@ def test_signature_gate_precedes_installer(hosts, tmp_path, signature):
     assert marker.exists() == (signature == "signed")
 
 
-@pytest.mark.parametrize("state,accepted", [(b"\x00", True), (b"\x01", False), (b"", False), (b"\x00\x01", False), (None, False)])
+@pytest.mark.parametrize("state,accepted", [
+    (b"\x00", True), (b"\x01", False), (b"", False), (b"\x00\x01", False), (None, False),
+])
 def test_unsigned_install_rejected_when_firmware_enforces_signatures(hosts, tmp_path, state, accepted):
     efi = tmp_path / "efi"
     variable = efi / "efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"

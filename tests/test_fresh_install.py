@@ -172,15 +172,23 @@ def test_mutable_plan_is_rejected(tmp_path):
         fresh.load_plan(plan)
 
 
-def test_credential_copy_never_overwrites_existing(tmp_path, monkeypatch):
-    # Redirect only the fixed installation root; exercise actual exclusive writes.
+@pytest.fixture
+def credential_root(tmp_path, monkeypatch):
     original = fresh.Path
     monkeypatch.setattr(
         fresh, "Path", lambda p: tmp_path if p == "/mnt" else original(p)
     )
-    monkeypatch.setattr(fresh, "encrypted_storage", lambda p: None)
+    monkeypatch.setattr(fresh, "encrypted_storage", lambda p: False)
+    monkeypatch.setattr(
+        migration, "target_private", lambda p, **kw: tmp_path / p.lstrip("/")
+    )
+    return tmp_path
+
+
+def test_credential_copy_never_overwrites_existing(credential_root):
+    tmp_path = credential_root
     fresh.publish_credentials({"/secret/key": b"existing"})
-    with pytest.raises(FileExistsError):
+    with pytest.raises(fresh.Error, match="differs"):
         fresh.publish_credentials({"/secret/key": b"replacement"})
     assert (tmp_path / "secret/key").read_bytes() == b"existing"
     assert (tmp_path / "secret/key").stat().st_mode & 0o777 == 0o600
@@ -324,7 +332,7 @@ def recovery(execution, monkeypatch):
     monkeypatch.setattr(migration, "verify_installer", lambda *a: None)
     monkeypatch.setattr(fresh, "independent", lambda *a: None)
     monkeypatch.setattr(fresh, "credential_files", lambda *a: {"/admin": b"hash"})
-    monkeypatch.setattr(fresh, "verify_credential_copies", lambda *a: None)
+    monkeypatch.setattr(fresh, "verify_credential_copies", lambda *a, **k: None)
     monkeypatch.setattr(fresh, "publish_credentials", lambda *a, **k: None)
     original_path = fresh.Path
     monkeypatch.setattr(
@@ -405,7 +413,9 @@ def test_resume_refuses_changed_or_uncertain_target(recovery, monkeypatch, chang
         monkeypatch.setattr(
             fresh,
             "verify_credential_copies",
-            lambda *a: (_ for _ in ()).throw(fresh.Error("conflicting credential")),
+            lambda *a, **k: (_ for _ in ()).throw(
+                fresh.Error("conflicting credential")
+            ),
         )
     (state / "fresh-install.json").write_text(json.dumps(record))
     before = (state / "fresh-install.json").read_bytes()
@@ -416,23 +426,16 @@ def test_resume_refuses_changed_or_uncertain_target(recovery, monkeypatch, chang
 
 
 def test_partial_credentials_preserved_and_conflicts_precede_missing_writes(
-    tmp_path, monkeypatch
+    credential_root,
 ):
-    original = fresh.Path
-    monkeypatch.setattr(
-        fresh, "Path", lambda p: tmp_path if p == "/mnt" else original(p)
-    )
-    monkeypatch.setattr(fresh, "encrypted_storage", lambda *a: None)
-    monkeypatch.setattr(migration, "target_private", lambda p: tmp_path / p.lstrip("/"))
+    tmp_path = credential_root
     fresh.publish_credentials({"/key": b"original"})
     before = (tmp_path / "key").stat()
-    fresh.publish_credentials({"/key": b"original", "/other": b"missing"}, resume=True)
+    fresh.publish_credentials({"/key": b"original", "/other": b"missing"})
     after = (tmp_path / "key").stat()
     assert before.st_ino == after.st_ino and before.st_mtime_ns == after.st_mtime_ns
     with pytest.raises(fresh.Error, match="differs"):
-        fresh.publish_credentials(
-            {"/new": b"must-not-write", "/key": b"replacement"}, resume=True
-        )
+        fresh.publish_credentials({"/new": b"must-not-write", "/key": b"replacement"})
     assert not (tmp_path / "new").exists()
 
 
@@ -489,3 +492,223 @@ def test_multidisk_preparation_requires_exact_selection(monkeypatch, tmp_path):
     monkeypatch.setattr(migration, "run", lambda *a, **k: pytest.fail("no build"))
     with pytest.raises(fresh.Error, match="every evaluated"):
         fresh.prepare(profile)
+
+
+def test_check_profile_offline(tmp_path, monkeypatch, capsys):
+    profile = tmp_path / "host.yml"
+    profile.write_text(json.dumps(spec()))
+    monkeypatch.setattr(
+        migration, "source_identity", lambda *_: pytest.fail("release access")
+    )
+    monkeypatch.setattr(
+        fresh.subprocess, "run", lambda *a, **k: pytest.fail("external command")
+    )
+    args = ["install", "--check-profile", str(profile)]
+    cli.main(args)
+    output = capsys.readouterr().out
+    assert "test-host (fresh)" in output and "Disk count: 1" in output
+    assert "hardware unchecked" in output
+    for extra in (["--apply"], ["--profile", str(profile)], ["--inspect", "test-host"]):
+        with pytest.raises(SystemExit) as stopped:
+            cli.main(args + extra)
+        assert stopped.value.code == 2
+
+
+@pytest.mark.parametrize("key", ["host", "serial"])
+@pytest.mark.parametrize("option", ["--profile", "--check-profile"])
+def test_profile_rejects_duplicate_keys_before_release(
+    tmp_path, monkeypatch, capsys, key, option
+):
+    profile = tmp_path / "host.yml"
+    profile.write_text(
+        json.dumps(spec()).replace(f'"{key}":', f'"{key}": "ignored", "{key}":')
+    )
+    monkeypatch.setattr(
+        migration, "source_identity", lambda *_: pytest.fail("release access")
+    )
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["install", option, str(profile)])
+    assert stopped.value.code == 1
+    error = capsys.readouterr().err
+    assert "duplicate keys" in error and "ignored" not in error
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"checkout": "relative"},
+        {"hardware_uuid": "-" * 36},
+        {"installation": []},
+        {"schema_version": True},
+        {"disks": [spec()["disks"][0] | {"path": "/dev/disk/by-id/.."}]},
+    ],
+)
+def test_invalid_profile_fields(change):
+    with pytest.raises(ValueError):
+        fresh.validate_profile(spec() | change)
+
+
+def test_interrupted_delivery_converges_without_rewrites(credential_root, monkeypatch):
+    values = {"/one": b"first", "/two": b"second"}
+    create = fresh.atomic_create_file
+
+    def interrupt(**kwargs):
+        create(**kwargs)
+        raise OSError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fresh, "atomic_create_file", interrupt)
+        with pytest.raises(OSError, match="interrupted"):
+            fresh.publish_credentials(values)
+    first = (credential_root / "one").stat()
+    fresh.publish_credentials(values)
+    monkeypatch.setattr(
+        fresh, "atomic_create_file", lambda **kw: pytest.fail("rewrite")
+    )
+    fresh.publish_credentials(values)
+    assert (credential_root / "one").stat().st_ino == first.st_ino
+    assert (credential_root / "two").read_bytes() == values["/two"]
+
+
+def test_plaintext_destination_blocks_entire_batch(credential_root, monkeypatch):
+    monkeypatch.setattr(fresh, "encrypted_storage", lambda path: path.name == "two")
+    with pytest.raises(fresh.Error, match="encrypted"):
+        fresh.publish_credentials({"/one": b"first", "/two": b"second"})
+    assert not list(credential_root.iterdir())
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_completed_resume_requires_all_credentials(recovery, monkeypatch, apply):
+    plan, state, calls = recovery
+    journal = state / "fresh-install.json"
+    journal.write_text(
+        json.dumps(
+            {
+                "plan_id": migration.digest(plan),
+                "status": "installed-awaiting-cold-boot",
+                "mounts": {"/": "uuid"},
+            }
+        )
+    )
+    before = journal.read_bytes()
+
+    def missing(values, *, allow_missing=False):
+        if not allow_missing:
+            raise fresh.Error("missing credential")
+
+    monkeypatch.setattr(fresh, "verify_credential_copies", missing)
+    with pytest.raises(fresh.Error, match="missing credential"):
+        fresh.install(plan, state, state, apply=apply, resume=True)
+    assert not calls and journal.read_bytes() == before
+
+
+def test_install_detects_credential_drift_before_completion(recovery, monkeypatch):
+    plan, state, calls = recovery
+
+    def check(values):
+        assert calls[-1][0][0][0] == "nixos-install"
+        raise fresh.Error("credential drift")
+
+    monkeypatch.setattr(fresh, "verify_credential_copies", check)
+    with pytest.raises(fresh.Error, match="credential drift"):
+        fresh.install(plan, state, state, apply=True)
+    assert (
+        json.loads((state / "fresh-install.json").read_text())["status"]
+        == "interrupted"
+    )
+
+
+def test_empty_nested_credential_directory_is_not_delivery(tmp_path, monkeypatch):
+    (tmp_path / "keys" / "empty").mkdir(parents=True)
+    monkeypatch.setattr(migration, "private_path", lambda *a, **k: None)
+    monkeypatch.setattr(fresh, "encrypted_storage", lambda path: False)
+    config = {
+        "admin": {"hash_file": "/password", "source": None},
+        "secret_contract": {"items": [{"path": "/keys"}]},
+    }
+    with pytest.raises(fresh.Error, match="Empty provisioning"):
+        fresh.credential_files({"config": config}, tmp_path)
+
+
+def test_missing_copy_fails_final_verification(credential_root, monkeypatch):
+    monkeypatch.setattr(fresh, "atomic_create_file", lambda **kw: None)
+    with pytest.raises(fresh.Error, match="Missing provisioned credential"):
+        fresh.publish_credentials({"/one": b"first"})
+
+
+@pytest.mark.parametrize("mode", ["fresh", "disposable"])
+def test_profile_from_declared_disks_is_private_and_exclusive(mode, tmp_path, monkeypatch):
+    from lx_administration.storage import boot_setup
+
+    expected = spec(mode)
+    expected.update(checkout=str(Path.cwd()), root_encryption="luks2")
+    expected["disks"].append({"path": "/dev/disk/by-id/data", "serial": "0012", "size_bytes": 8192})
+    selected = {disk["path"]: disk for disk in expected["disks"]}
+    monkeypatch.setattr(migration, "source_identity", lambda checkout: {})
+    monkeypatch.setattr(migration, "evaluate", lambda *a: {"disks": dict(enumerate(selected))})
+
+    def inspect_disk(path, *, children):
+        assert not children
+        disk = selected[path]
+        return boot_setup.BlockDevice(
+            path=path,
+            type="disk",
+            size=disk["size_bytes"],
+            serial=disk["serial"],
+            fstype=None,
+            uuid=None,
+            mountpoints=[],
+        )
+
+    monkeypatch.setattr(boot_setup, "inspect_disk", inspect_disk)
+    output = tmp_path / "host.yml"
+    args = [
+        "profile",
+        expected["host"],
+        "--" + expected["source_retention"],
+        "--output",
+        str(output),
+        "--hardware-uuid",
+        expected["hardware_uuid"],
+    ]
+    cli.main(args)
+    assert fresh.read_profile(output) == expected
+    assert output.stat().st_mode & 0o777 == 0o600
+    before = output.stat().st_ino
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(args)
+    assert stopped.value.code == 1
+    assert output.stat().st_ino == before
+
+
+@pytest.mark.parametrize("options", [[], ["--new-disks", "--discard-approved"], ["--new-disks", "--apply"]])
+def test_profile_requires_one_explicit_selection(options, tmp_path):
+    output = tmp_path / "host.yml"
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["profile", "test-host", "--output", str(output), *options])
+    assert stopped.value.code == 2 and not output.exists()
+
+
+def test_bundle_lists_only_required_paths(monkeypatch, capsys):
+    plan = {
+        "config": {
+            "admin": {"hash_file": "/boot-copy", "source": "/source"},
+            "secret_contract": {"items": [{"path": "/source"}, {"path": "/app/key"}]},
+        }
+    }
+    monkeypatch.setattr(fresh, "load_plan", lambda _: plan)
+    monkeypatch.setattr(fresh, "credential_files", lambda *a: pytest.fail("credential access"))
+    args = ["--plan", "/bundle", "--list-credentials"]
+    fresh.main(args)
+    assert capsys.readouterr().out.splitlines() == ["/app/key", "/boot-copy", "/source"]
+    with pytest.raises(SystemExit) as stopped:
+        fresh.main([*args, "--apply"])
+    assert stopped.value.code == 2
+
+
+def test_profile_refuses_checkout_output_before_probing(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(migration, "source_identity", lambda *_: pytest.fail("unexpected probe"))
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["profile", "test-host", "--new-disks", "--output", "host.yml"])
+    assert stopped.value.code == 2 and not (tmp_path / "host.yml").exists()

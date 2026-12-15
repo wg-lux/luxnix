@@ -197,7 +197,8 @@ def test_split_loader_boots_only_authenticated_ram_payload(tmp_path, case):
                             else b""
                         )
                         process.stdin.write(
-                            ssh_check + b"test $(id -u) = 0 "
+                            b"luxnix-migration next 2>&1; "
+                            + ssh_check + b"test $(id -u) = 0 "
                             b"&& test $(findmnt -n -o FSTYPE /) = tmpfs "
                             b'&& test -z "$(swapon --show --noheadings)" '
                             b"&& printf 'LUXNIX_%s\\n' CONSOLE_READY\n"
@@ -215,6 +216,9 @@ def test_split_loader_boots_only_authenticated_ram_payload(tmp_path, case):
                 time.sleep(0.5)
             else:
                 pytest.fail(f"Boot marker missing; see {serial}")
+            if local_console and case == "accept":
+                # This drive carries a payload but deliberately has no plan.
+                assert "STOPPED:" in output and "/recovery/luxnix-state" in output
             if tamper:
                 assert "Multi-User System" not in output
                 assert "nix-store.squashfs.partial: FAILED" in output

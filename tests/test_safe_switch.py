@@ -53,6 +53,9 @@ def host(monkeypatch, tmp_path):
 
     def subprocess_run(command, **kwargs):
         interactive.append(command)
+        if "input" in kwargs:
+            output = IDENTIFIER.encode() if "start" in command[-1] else b""
+            return SimpleNamespace(returncode=0, stdout=output)
         if "start" in command[-1]:
             current["system"] = TOPLEVEL
             return SimpleNamespace(returncode=0, stdout=IDENTIFIER + "\n")
@@ -188,3 +191,93 @@ def test_untrusted_host_daemon_is_refused_before_copying(host):
         s.safe_switch("node-a", Path("/srv/luxnix"))
     assert not any(call[:2] == ("nix", "copy") for call in host.calls)
     assert host.interactive == []
+
+
+def test_fleet_plan_distinguishes_offline_excluded_and_profile_drift(monkeypatch):
+    from lx_administration import fleet_release as f
+
+    active = ["a", "b", "c"]
+    inventory = {
+        "_meta": {"hostvars": {h: {} for h in [*active, "inactive"]}},
+        "active_clients": {"hosts": active},
+    }
+    monkeypatch.setattr(f, "source", lambda: {"Revision": "r", "Lock": "l"})
+    monkeypatch.setattr(
+        s, "run", lambda tool, *args: json.dumps(active if tool == "nix" else inventory)
+    )
+    monkeypatch.setattr(s, "build", lambda root, host: TOPLEVEL)
+    failure = "Connection refused"
+
+    def probe(ssh, *args):
+        if ssh[-1] == "c":
+            raise s.SafeSwitchError(failure)
+        if args[0] == "hostname":
+            return ssh[-1]
+        if ssh[-1] == "b" and args[-1] == f.PROFILE:
+            return TOPLEVEL + "-old"
+        return TOPLEVEL
+
+    monkeypatch.setattr(s, "remote", probe)
+    assert [row["Action"] for row in f.plan()["Hosts"]] == [
+        "current",
+        "switch",
+        "offline",
+        "excluded",
+    ]
+    failure = "Host key verification failed"
+    with pytest.raises(s.SafeSwitchError, match="Host key"):
+        f.plan()
+
+
+def test_fleet_preparation_and_fresh_sudo_ack(host, monkeypatch):
+    from lx_administration import fleet_release as f
+
+    row = dict(
+        Host="node-a",
+        Address="node-a",
+        Current=TOPLEVEL + "-old",
+        Profile=TOPLEVEL + "-old",
+        Desired=TOPLEVEL,
+        Source={},
+    )
+    monkeypatch.setattr(f, "source", lambda: {})
+    monkeypatch.setattr(f, "observe", lambda *args: [row["Current"], row["Profile"]])
+    original = s.run
+
+    def run(*args, **kwargs):
+        if args[0] == "ansible-inventory":
+            return "{}"
+        if "readlink" in args:
+            return TOPLEVEL
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(s, "run", run)
+    f.worker("prepare", row, b"")
+    assert ("check-connectivity", "node-a") in host.calls
+    assert "sudo -n -l -u root -- " in host.interactive[0][-1]
+    f.worker("switch", row, b"")
+    _, start, ack = host.interactive
+    assert (
+        "sudo -n -u root -- " + TOPLEVEL + "/sw/bin/luxnix-safe-activate start"
+        in start[-1]
+    )
+    assert "--accept-data-rollback" not in start[-1]
+    assert "ControlPath=none" in ack and ack[-1].endswith("ack --id " + IDENTIFIER)
+    row["Address"] = "other"
+    with pytest.raises(s.SafeSwitchError, match="drift"):
+        f.worker("switch", row, b"")
+    assert len(host.interactive) == 3
+
+
+def test_fleet_password_is_only_on_stdin_and_sudo_failure_is_fatal(monkeypatch):
+    from lx_administration import fleet_release as f
+
+    def refuse(argv, **kwargs):
+        assert kwargs["input"] == b"private\n"
+        assert "private" not in str(argv)
+        assert "sudo -k -S" in argv[-1]
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(s.subprocess, "run", refuse)
+    with pytest.raises(s.SafeSwitchError, match="sudo"):
+        f.privileged(["node-a"], b"private\n", ["helper"])

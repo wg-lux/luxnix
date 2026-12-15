@@ -69,11 +69,15 @@ def enrolled_certificate(database: bytes, certificate: bytes) -> bool:
     return found
 
 
-def firmware_check(certificate: Path, *, enabled_required: bool = True) -> None:
+def firmware_enabled() -> bool:
     state = (EFIVARS / 'SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c').read_bytes()
-    if len(state) != 5:
+    if len(state) != 5 or state[4] not in (0, 1):
         raise SecureBootError('Cannot identify firmware Secure Boot state')
-    if state[4] != 1:
+    return state[4] == 1
+
+
+def firmware_check(certificate: Path, *, enabled_required: bool = True) -> None:
+    if not firmware_enabled():
         if enabled_required:
             raise SecureBootError('Firmware Secure Boot is disabled; enrollment must finish before changing the boot default')
         return  # Preparation of signed artifacts before explicit firmware enrollment.

@@ -10,11 +10,14 @@ USAGE = """\
 Usage: luxnix [--profile <file.yml>] | <command> [options]
 
   setup              Show machine setup workflows and boot-LUKS helpers (default)
+  backup             Plan, list, verify or free local migration copies
   prepare            Save the migration plan (changes no disk; safe to repeat)
   status             Show migration stage and evidence (read-only; safe to repeat)
   inspect            Verify existing encrypted storage (HOST)
+  profile HOST       Draft installer YAML from the configured disks on this machine
   install            Prepare a fresh encrypted installer (--profile <file.yml>)
   migrate            Encrypt root in place, step by step (resumes; safe to rerun)
+  migrate --launch-ram  Guide recovery, then offer one-shot RAM boot and reboot
   ram push HOST      Prepare the RAM image on HOST without typing a store path
   ram [HOST]         Preview RAM startup; --apply retains typed confirmation
   verify             Check the real disk against the plan (read-only; safe to repeat)
@@ -82,6 +85,16 @@ def main(argv: list[str] | None = None) -> None:
         for entry in catalog["native_commands"]:
             if entry.get("installed_layout") == "boot-luks":
                 print(f"  {entry['usage']}\n    {entry['summary']}")
+        return
+    if command == "profile":
+        from lx_administration.storage import fresh_install
+
+        fresh_install.profile_main(rest)
+        return
+    if command == "backup":
+        from lx_administration.storage import migration_data
+
+        migration_data.main(rest)
         return
     if command == "ram":
         from lx_administration.storage import ram_boot

@@ -683,3 +683,37 @@ def test_expired_override_is_removed_even_for_a_test_activation(tmp_path, monkey
     soft = [guard.Finding("esp-capacity", "x", False)]
     assert guard.consume_override(SYSTEM, soft, "test", keep=True) is False
     assert not path.exists()
+
+
+@pytest.mark.parametrize("command", [guard.check, guard.verify])
+@pytest.mark.parametrize("action", ["boot", "switch", "test"])
+def test_missing_fallback_warns_without_refusing(monkeypatch, capsys, command, action):
+    observed = seen(guard.ENCRYPTED, generations=[])
+    monkeypatch.setattr(guard, "observe", lambda *a, **k: observed)
+    monkeypatch.setattr(guard, "withdraw", lambda *a: pytest.fail("withdrew"))
+    monkeypatch.setattr(
+        guard, "consume_override", lambda *a, **k: pytest.fail("consumed")
+    )
+    assert command(spec("boot-luks"), system=SYSTEM, action=action) == 0
+    assert "[warning] no-fallback-generation" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", [guard.check, guard.verify])
+@pytest.mark.parametrize(
+    "broken,code",
+    [
+        ({"signature": "btrfs"}, "root-not-luks"),
+        ({"mapping": None}, "mapping-missing"),
+        ({"receipt": None}, "recovery-credential"),
+        ({"esp": {"free": 0, "needed": 1}}, "esp-capacity"),
+    ],
+)
+def test_missing_fallback_never_excuses_another_finding(
+    monkeypatch, capsys, command, broken, code
+):
+    observed = seen(guard.ENCRYPTED, generations=[]) | broken
+    monkeypatch.setattr(guard, "observe", lambda *a, **k: observed)
+    monkeypatch.setattr(guard, "withdraw", lambda *a: "")
+    monkeypatch.setattr(guard, "consume_override", lambda *a, **k: False)
+    assert command(spec("boot-luks"), system=SYSTEM, action="boot") == 1
+    assert code in capsys.readouterr().err

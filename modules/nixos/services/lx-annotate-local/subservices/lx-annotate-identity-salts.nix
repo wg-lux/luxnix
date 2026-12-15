@@ -9,10 +9,8 @@ let
   provisioner = pkgs.runCommand "identity-salt-provisioner" { } ''
     mkdir -p "$out"
     cp ${../../../../../scripts/provision-identity-salts.py} "$out/provision-identity-salts.py"
-    cp ${../../../../../lx_administration/secret_storage.py} "$out/verify-secret-storage.py"
   '';
   provision = pkgs.writeShellScript "lx-annotate-provision-identity-salts" ''
-    export PATH=${lib.makeBinPath [ pkgs.util-linux ]}:"$PATH"
     exec ${python}/bin/python ${provisioner}/provision-identity-salts.py \
       --secret-dir /etc/secrets/vault \
       --recovery-dir /var/lib/lx-annotate-identity-salts \

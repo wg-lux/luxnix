@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import resource
+import shutil
 import shlex
 import socket
 import stat
@@ -265,7 +266,7 @@ def recover_existing(remote, command, target, recipients, identities, binding):
     return result
 
 
-def transfer(remote, command, target, recipient, identity, *, binding=None):
+def transfer(remote, command, target, recipient, identity, *, binding=None, reserve=0):
     original = target
     recipients = recipient if isinstance(recipient, list) else [recipient]
     if binding is not None:
@@ -303,6 +304,10 @@ def transfer(remote, command, target, recipient, identity, *, binding=None):
                 stderr=subprocess.DEVNULL,
             )
             while chunk := source.stdout.read(4 * 1024 * 1024):
+                if reserve and (
+                    shutil.disk_usage(target.parent).free < reserve + len(chunk)
+                ):
+                    raise ValueError(f"Space reserve reached; retained {partial}")
                 digest.update(chunk)
                 encryption.stdin.write(chunk)
                 count += len(chunk)

@@ -85,13 +85,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: DeterminateSystems/determinate-nix-action@v3
-      - name: Reject new Python quality debt
-        run: nix develop .#default --command uv run --locked python scripts/python-quality.py
       - name: Run repository and tracker contracts with locked dependencies
         run: >-
           nix develop .#default --command uv run --locked pytest -q
           tests feature-tracking/test_tracker.py
           --junitxml=luxnix-python-junit.xml
+      # Runs last so a style finding never hides the security contracts above.
+      - name: Reject new Python quality debt
+        if: always()
+        run: nix develop .#default --command uv run --locked python scripts/python-quality.py
       - name: Upload Python JUnit report
         if: always()
         uses: actions/upload-artifact@v7

@@ -1,10 +1,8 @@
 # Documentation Docker Compose example
 
-This is the preserved Compose example previously stored as
-`docs/docker-compose.yml`. It is reference material, not a runnable Compose
-file. The volume mapping and image are reproduced unchanged; validate the
-mount path, repository-root MkDocs configuration, and required plugins before
-using it for a local preview.
+Preserved from `docs/docker-compose.yml` for reference; this is not runnable as
+is. Before using it for a local preview, verify the mount path, root MkDocs
+configuration, and required plugins. The image and volume mapping are unchanged.
 
 ```yaml
 services:

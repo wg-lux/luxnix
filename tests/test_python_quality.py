@@ -40,7 +40,7 @@ def test_real_ruff_scan_uses_source_fingerprint_not_line_number(tmp_path):
     source = tmp_path / 'example.py'
     source.write_text('import unused_module\n')
     policy = {'scope': ['*.py'], 'rules': ['E', 'F', 'W'],
-              'line_length': 88, 'ruff_version': '0.14.14'}
+              'line_length': 120, 'ruff_version': '0.14.14'}
     first, _ = QUALITY['scan'](tmp_path, policy)
     source.write_text('\n\nimport unused_module\n')
     second, _ = QUALITY['scan'](tmp_path, policy)

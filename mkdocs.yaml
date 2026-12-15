@@ -61,6 +61,7 @@ nav:
   - Home: index.md
   - Operator Change Notes: changelog.md
   - Start Here:
+      - Glossary: glossary.md
       - Getting Started: getting-started.md
       - Development: development.md
       - Package Management: package-management.md
@@ -99,6 +100,7 @@ nav:
       - lx-annotate Encrypted Data: lx-annotate-encrypted-data.md
       - lx-annotate Secure HLS: lx-annotate-secure-hls.md
       - lx-annotate Cluster Readiness: lx-annotate-cluster-readiness.md
+      - Infrastructure State Boundary: infrastructure-state-boundary.md
       - gs-02 Local Redis Recovery: operations/gs-02-local-redis-broker.md
   - Vault:
       - Machine Setup Secrets Checklist: machine-secrets-checklist.md

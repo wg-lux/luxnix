@@ -31,6 +31,32 @@ def test_autoconf_config_resolves_paths_relative_to_config(tmp_path):
     assert config.validation_errors() == []
 
 
+def test_path_options_accept_mixed_roots(tmp_path, monkeypatch):
+    config_file = write_config(tmp_path)
+    data = yaml.safe_load(config_file.read_text())
+    monkeypatch.setenv("HOME", str(tmp_path / "operator"))
+    data["paths"].update(output="~/generated", nix_output=str(tmp_path / "absolute"))
+    config_file.write_text(yaml.safe_dump(data))
+    monkeypatch.chdir(tmp_path.parent)
+
+    config = AutoconfConfig.load(config_file)
+
+    assert config.output == tmp_path / "operator/generated"
+    assert config.nix_output == tmp_path / "absolute"
+    assert config.ansible_root == tmp_path / "ansible"
+
+
+@pytest.mark.parametrize("value", [None, "  ", 42])
+def test_invalid_path_names_the_option(tmp_path, value):
+    config_file = write_config(tmp_path)
+    data = yaml.safe_load(config_file.read_text())
+    data["paths"]["report_output"] = value
+    config_file.write_text(yaml.safe_dump(data))
+
+    with pytest.raises(AutoconfConfigError, match=r"'paths\.report_output'"):
+        AutoconfConfig.load(config_file)
+
+
 def test_autoconf_config_allows_missing_generated_nix_output(tmp_path) -> None:
     config = AutoconfConfig.load(write_config(tmp_path))
     shutil.rmtree(config.nix_output)

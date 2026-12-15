@@ -37,6 +37,17 @@ The centralized options are:
 - `home.state_version`: compatibility baseline written to generated Home
   Manager configurations
 
+Each of these nine options is required. Choose the smallest section that
+owns the change. For example, change `inventory.system_group` to select a
+different set of systems. Change `home.default_users` only to adjust the
+fallback for hosts without an explicit user list. Neither changes the
+location of generated files.
+
+Path values can mix absolute paths, home-relative paths such as
+`~/reports/index.html`, and paths relative to the YAML file. Autoconf
+expands `~` for the user running the command. Check the destination with
+`--print-option paths.report_output` before generating a private report.
+
 `paths.nix_output` is a generated destination and does not need to exist before
 the first run; Autoconf creates the required system and Home Manager parent
 directories when it publishes rendered files.
@@ -219,6 +230,23 @@ loader before referring to it. Misspelled or missing dependencies fail instead
 of becoming empty definitions. Underscores in option keys normalize to hyphens;
 distinct spellings that collapse to the same key are rejected, including across
 layers. Intentional overrides must retain the same input spelling.
+
+### How nested system options combine
+
+Autoconf expands each namespace before checking for duplicate paths.
+For example, `proxy.enable` in the services section and
+`services.proxy.enable` in the general NixOS section would bind the same
+option and fail rendering.
+
+A child can refine an attribute set supplied by an expression. Given
+`services.proxy.hosts."example.org"` and
+`services.proxy.hosts."example.org".settings.tls.enable`, the system template
+writes the parent first and merges the child with `lib.recursiveUpdate`.
+The quoted hostname is one segment. Only explicitly configured ancestors
+add a merge layer, so intermediate names like `settings` cost no extra
+layer. The order of the YAML entries does not affect the result.
+
+### Nix values
 
 Literal Nix strings escape interpolation syntax such as `${...}`. For values
 that would otherwise be interpreted through the legacy raw-string convention,

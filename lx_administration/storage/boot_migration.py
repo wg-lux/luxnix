@@ -304,6 +304,22 @@ def _locked_state(state: Path, *, create: bool = False):
         os.close(fd)
 
 
+def restore_plan_lock(state: Path) -> None:
+    """Repair only a missing operation lock under the stable parent lock."""
+    with state_lock(state):
+        private_path(state, directory=True)
+        lock = state / ".lock"
+        if not lock.exists():
+            plan = load_plan(state)
+            load_progress(state, plan)
+            owner = state.stat()
+            with os.fdopen(
+                os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+            ) as stream:
+                if os.geteuid() == 0:
+                    os.fchown(stream.fileno(), owner.st_uid, owner.st_gid)
+
+
 def source_identity(checkout: Path) -> dict:
     if (
         not checkout.is_absolute()
@@ -1706,10 +1722,12 @@ def prepared_review(state: Path, root: Path = Path("/mnt")) -> Path:
                     f"Retained container is missing: {volume['name']}; keep "
                     "containers until acceptance"
                 )
-        markers = root / "var/lib/luxnix-in-place"
+        from lx_administration.storage import in_place
+
+        markers = root / in_place.CONSOLIDATION_STATE.relative_to("/")
         for target in layout["binds"]:
-            marker = markers / target.strip("/").replace("/", "__")
-            if not (root / target.lstrip("/")).is_dir() or not marker.is_file():
+            marker = in_place.consolidation_marker(markers, target)
+            if not in_place.consolidation_complete(marker, root / target.lstrip("/")):
                 raise MigrationError(f"Consolidation evidence is missing: {target}")
         swaps = Path("/proc/swaps").read_text().splitlines()[1:]
         if any(line.split()[0].startswith("/dev/") and "zram" not in line for line in swaps):

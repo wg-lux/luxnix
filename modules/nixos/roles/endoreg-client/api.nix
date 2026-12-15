@@ -14,11 +14,6 @@ mkDjangoOptions {
     ];
     djangoDebug = false;
     djangoSecretKeyFile = "/etc/secrets/vault/django_secret_key";
-    corsAllowedOrigins = [
-      "lx-annotate.local"
-      "https://lx-annotate.local"
-      "http://localhost:3000"
-    ];
     logLevel = "INFO";
     maxRequestSize = "100M";
     timeZone = "UTC";
@@ -52,4 +47,11 @@ mkDjangoOptions {
     "http"
     "https"
   ];
+}
+// {
+  corsAllowedOrigins = lib.mkOption {
+    type = lib.types.nullOr (lib.types.listOf lib.types.str);
+    default = null;
+    description = "Override the origins derived by LX-Annotate from its HTTPS hostname.";
+  };
 }

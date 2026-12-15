@@ -302,22 +302,24 @@ in
     };
   };
 
-  # Mark subvolumes needed for boot
-  fileSystems."/persist".neededForBoot = true;
-  fileSystems."/var/log".neededForBoot = true;
+  fileSystems = {
+    # Mark subvolumes needed for boot
+    "/persist".neededForBoot = true;
+    "/var/log".neededForBoot = true;
 
-  # Keep the existing archive outside the encrypted installation and conversion
-  # disk set. An operator can mount it after reviewing the separate archive plan.
-  fileSystems."/archive" = lib.mkIf bootLuks {
-    device = "/dev/disk/by-partlabel/archive_hdd3";
-    fsType = "btrfs";
-    options = [
-      "subvol=archive"
-      "compress=zstd"
-      "noatime"
-      "noauto"
-      "nofail"
-    ];
+    # Keep the existing archive outside the encrypted installation and conversion
+    # disk set. An operator can mount it after reviewing the separate archive plan.
+    "/archive" = lib.mkIf bootLuks {
+      device = "/dev/disk/by-partlabel/archive_hdd3";
+      fsType = "btrfs";
+      options = [
+        "subvol=archive"
+        "compress=zstd"
+        "noatime"
+        "noauto"
+        "nofail"
+      ];
+    };
   };
 
   # Disk and ZRAM swap settings

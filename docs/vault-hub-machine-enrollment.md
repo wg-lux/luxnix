@@ -181,14 +181,17 @@ with `sudo luxnix-vault-enrollment-status` or
 
 Do this once per site, before enrollment. Never put secret values in YAML.
 
-1. Add the site to `ansible/inventory/hosts.ini` in `gpu_client`,
+1. Reserve a unique literal VPN address under `[all]` in
+   `ansible/inventory/hosts.ini`. Conflicting addresses for one host, a shared
+   site address or conflicting Ed25519 pins for any site alias block preflight.
+   Add the site to `gpu_client`,
    `endoreg_client` and, for active production sites, `active_clients`. Add it
    to `hub_enrollment_admin_access` when `gs-02` acts as controller.
 2. Declare the real center in `ansible/inventory/host_vars/<host>.yml`:
 
    ```yaml
    host_roles:
-     endoreg_client.defaultCenterKey: '"<center-key>"'
+     endoreg-client.defaultCenterKey: '"<center-key>"'
    ```
 
    `ansible/inventory/group_vars/gpu_client.yml` owns the transfer defaults
@@ -212,7 +215,8 @@ Do this once per site, before enrollment. Never put secret values in YAML.
 
    The center must already exist in both application databases; node
    provisioning fails closed for an unknown center.
-4. Optionally, to switch the site before its bundle arrives, set this
+4. Set `vault.client.auth.deferUntilProvisioned: "false"` explicitly under
+   `host_luxnix` for normal operation. To switch before the bundle arrives, set this
    temporary exception in its host file under `host_luxnix`, never in
    `group_vars/gpu_client.yml`:
 

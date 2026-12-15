@@ -6,6 +6,7 @@
 }:
 let
   inherit (lib) mkOption types;
+  hub = config.services.luxnix.lxAnnotateLocal.hub;
   access = (import ../../../../../lib/network-access { inherit lib; }).networkAccess;
 in
 {
@@ -41,7 +42,14 @@ in
                 };
               }
             );
-            default = [ ];
+            default = lib.optionals (hub.outboundTransfer.enable && hub.nodeProvisioning.enable) (
+              map (node: {
+                key = node.nodeKey;
+                inherit (node) displayName baseUrl;
+                deploymentRole = node.role;
+              }) (builtins.filter (node: node.role == "central_hub") hub.nodeProvisioning.nodes)
+            );
+            defaultText = lib.literalExpression "provisioned central hubs on outbound site nodes, otherwise []";
             description = ''
               LuxNix VPN machines offered in the lx-annotate remote-mode selector.
               Selecting one navigates the browser to that machine's own origin and

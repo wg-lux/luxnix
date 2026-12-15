@@ -53,6 +53,7 @@ build-backend = "hatchling.build"
 requires = ["hatchling"]
 
 [tool.ruff]
+line-length = 120
 lint.ignore = []
 lint.select = ["E", "F", "W"]
 

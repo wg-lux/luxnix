@@ -1,5 +1,12 @@
-{ lib, lxAnnotateRuntime, ... }:
+{
+  config,
+  lib,
+  lxAnnotateRuntime,
+  ...
+}:
 let
+  cfg = config.services.luxnix.lxAnnotateLocal;
+  origin = "https://${cfg.django.hostname}";
   inherit (lib) mkOption types;
   inherit (lxAnnotateRuntime.helpers) mkDjangoOptions;
 in
@@ -20,7 +27,7 @@ in
                 "127.0.0.1"
               ];
               corsAllowedOrigins = [
-                "https://lx-annotate.local"
+                origin
                 "http://127.0.0.1"
               ];
               djangoDebug = false;
@@ -39,7 +46,7 @@ in
               djangoModule = "lx_annotate";
               assetDir = "tests/assets";
               httpProtocol = "https";
-              baseUrl = "https://lx-annotate.local";
+              baseUrl = origin;
               staticUrl = "/static/";
               mediaUrl = "/media/";
               runVideoTests = false;

@@ -101,17 +101,17 @@ def test_stacked_mounts_require_identical_encrypted_sources(
     [
         ("gc-06", True, "LUXNIX-PLAINTEXT-ROOT", ["root"], True, True),
         ("gc-06", False, "LUXNIX-PLAINTEXT-ROOT", ["root"], True, False),
-        ("gc-09", True, "LUXNIX-PLAINTEXT-ROOT", ["root"], True, False),
+        ("gc-09", True, "LUXNIX-PLAINTEXT-ROOT", ["root"], True, True),
         ("gc-06", True, "CRYPT-LUKS2-root", ["root"], True, False),
         ("gc-06", True, "LUXNIX-PLAINTEXT-ROOT", ["other"], True, False),
         ("gc-06", True, "LUXNIX-PLAINTEXT-ROOT", ["root", "other"], True, False),
         ("gc-06", True, "LUXNIX-PLAINTEXT-ROOT", ["root"], False, False),
     ],
 )
-def test_plaintext_bridge_is_limited_to_gc06_active_root(
+def test_plaintext_bridge_follows_operator_policy_on_active_root(
     monkeypatch, tmp_path, capsys, host, opt_in, uuid, members, swap, allowed
 ):
-    monkeypatch.setenv("LUXNIX_GC06_PLAINTEXT_SECRETS", "1" if opt_in else "")
+    monkeypatch.setenv("LUXNIX_PLAINTEXT_ROOT_BRIDGE", "1" if opt_in else "")
     monkeypatch.setattr(os, "uname", lambda: SimpleNamespace(nodename=host))
     monkeypatch.setattr(
         storage, "_mounted_filesystem",
@@ -380,16 +380,19 @@ def test_secret_creation_guards_before_write_and_disallows_offline_fallback():
     assert generator.index('${verifySecretStorage} "$SECRET_FILE"') < generator.index(
         'mkdir -p "$SECRET_DIR"'
     )
-    assert "allowOffline" not in source
+    # Offline reuse is a startup policy. It must never mask generator failures.
+    assert "allowOffline" not in generator
     assert "continuing with the existing local secret" not in source
     assert "LimitCORE = 0;" in source
 
 
-def test_failed_refresh_preserves_file_but_fails_authentication(tmp_path):
+@pytest.mark.parametrize("existing", [True, False])
+def test_failed_secret_generation_preserves_prior_state(tmp_path, existing):
     import re
 
     destination = tmp_path / "synthetic-secret"
-    destination.write_text("synthetic-old-generation")
+    if existing:
+        destination.write_text("synthetic-old-generation")
     source = MODULE.read_text()
     script = source.split('pkgs.writeShellScript "generate-${name}"', 1)[1]
     script = script.split("''\n", 1)[1].split("\n    '';", 1)[0]
@@ -418,5 +421,8 @@ def test_failed_refresh_preserves_file_but_fails_authentication(tmp_path):
     )
     assert result.returncode != 0
     assert "Failed to generate or refresh" in result.stderr
-    assert destination.read_text() == "synthetic-old-generation"
+    if existing:
+        assert destination.read_text() == "synthetic-old-generation"
+    else:
+        assert not destination.exists()
     assert not list(tmp_path.glob(".synthetic.tmp.*"))

@@ -236,3 +236,30 @@ def test_controller_delivery_allows_distinct_durable_remote_source(
         repository, "gc-10", successful_runner(repository), controller=True
     )
     assert not report["ready"]
+
+
+def test_conflicting_site_addresses_block_registration(tmp_path: Path) -> None:
+    module = load_script()
+    repository = prepare_repository(tmp_path)
+    inventory = repository / "ansible/inventory/hosts.ini"
+    original = inventory.read_text()
+    inventory.write_text(original + "\n[other]\nbackup ansible_host=backup.intern\n")
+    report = module.inspect_repository(repository, "gc-10", successful_runner(repository))
+    assert report["ready"]
+    for conflict in (
+        "gc-10 ansible_host=172.16.255.111",
+        "gc-11 ansible_host=172.16.255.110",
+    ):
+        inventory.write_text(original.replace("[all]", "[all]\n" + conflict))
+        report = module.inspect_repository(repository, "gc-10", successful_runner(repository))
+        assert not report["ready"]
+
+
+def test_conflicting_site_pin_blocks_registration(tmp_path: Path) -> None:
+    module = load_script()
+    repository = prepare_repository(tmp_path)
+    registry = repository / "conf/ssh-host-keys/known_hosts"
+    with registry.open("a") as pins:
+        pins.write("gc-10.intern ssh-ed25519 conflicting-public-key\n")
+    report = module.inspect_repository(repository, "gc-10", successful_runner(repository))
+    assert checks_by_id(report)["ssh.identity"]["status"] == "fail"

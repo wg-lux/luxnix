@@ -108,6 +108,26 @@ assignments. Direct imports from `modules/` in generated host output are a
 smell: add a module option, expose it through the appropriate inventory
 namespace, and regenerate.
 
+## Native application services
+
+Use [native application services](deploying-services-lx-annotate-style.md#compose-native-application-services)
+when a host already has an application runtime. Under `services.luxnix`,
+`nativeApps` owns the systemd units for each account and `nginxProxies`
+owns TLS routing by hostname. Both collections start empty.
+
+| Configuration | Owner in `modules/nixos/services/native-apps/` |
+| --- | --- |
+| Identity, environment file, working directory and prerequisites | `default.nix` |
+| Worker pools, queue selection, limits and Beat scheduler | `celery.nix` |
+| Manual and activation-time installers | `install-jobs.nix` |
+| TLS certificate handles and loopback backend | `nginx-proxies.nix` |
+
+Keep common command rendering in `lib/module/application-services.nix`.
+LX-Annotate uses these same functions with its own storage gates, resource
+pools, media authorization and hub policy. Do not register its existing
+units or hostname a second time. Use `services.luxnix.protectedApps` for the
+separate container and encrypted mount contract.
+
 ## Roles And Profiles
 
 Use roles for reusable behavior and profiles for bundles of role defaults.

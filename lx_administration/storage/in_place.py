@@ -19,14 +19,19 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import tempfile
 
 from lx_administration.storage import boot_password
 from lx_administration.storage.cutover import atomic_json
+from lx_administration.utils.file_operations import (
+    atomic_create_file,
+    atomic_write_file,
+)
 
 # Twice the default LUKS2 header size, as cryptsetup recommends for encrypting.
-HEADER_RESERVE = "32M"
+HEADER_RESERVE = 32 * 1024**2
 MIN_PASSPHRASE_LENGTH = 12
 # Unaffected by the US/German layout difference; other characters can differ between
 # the boot prompt, which uses the kernel default layout, and a desktop terminal.
@@ -268,19 +273,33 @@ def check_filesystem(device: str) -> None:
     )
 
 
+def single_device_size(device: str) -> int:
+    metadata = run("btrfs", "inspect-internal", "dump-super", device)
+    fields = re.findall(
+        r"^(num_devices|dev_item\.total_bytes)\s+(\d+)$", metadata, re.M
+    )
+    values = dict(fields)
+    size = int(values.get("dev_item.total_bytes", "0"))
+    if len(fields) != 2 or values.get("num_devices") != "1" or not size:
+        raise InPlaceError("Cannot verify a single-device Btrfs filesystem")
+    return size
+
+
 def shrink_filesystem(device: str) -> None:
-    """Make room for the LUKS2 header. Btrfs only resizes while mounted."""
+    """Reserve header space once, even if interrupted before LUKS initialization."""
     check_filesystem(device)
+    capacity = int(run("blockdev", "--getsize64", device))
+    target = capacity - HEADER_RESERVE
+    current = single_device_size(device)
+    if target <= 0 or current > capacity:
+        raise InPlaceError("Inconsistent Btrfs and partition sizes")
+    if current <= target:
+        return
     with mounted(device, "subvolid=5") as top:
-        run(
-            "btrfs",
-            "filesystem",
-            "resize",
-            f"-{HEADER_RESERVE}",
-            str(top),
-            timeout=7200,
-        )
+        run("btrfs", "filesystem", "resize", str(target), str(top), timeout=7200)
         run("sync")
+    if single_device_size(device) > target:
+        raise InPlaceError("Btrfs did not reserve enough space for the LUKS header")
 
 
 def encrypt(device: str, passphrase: bytes, *, resume: bool) -> None:
@@ -293,7 +312,7 @@ def encrypt(device: str, passphrase: bytes, *, resume: bool) -> None:
             "--type",
             "luks2",
             "--reduce-device-size",
-            HEADER_RESERVE,
+            str(HEADER_RESERVE),
             "--batch-mode",
         ]
     )
@@ -349,34 +368,103 @@ def mount_target(mounts: dict, root: Path) -> None:
         run(*command, entry["device"], str(target))
 
 
+COPYING = b"copying\n"
+CONSOLIDATED = b"consolidated\n"
+
+
+def consolidation_marker(state: Path, target: str) -> Path:
+    return state / target.strip("/").replace("/", "__")
+
+
+def _record(path: Path) -> bytes | None:
+    if path.resolve() != path.absolute():
+        raise InPlaceError("Unsafe consolidation path")
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_size > len(CONSOLIDATED):
+        raise InPlaceError("Invalid consolidation record")
+    return path.read_bytes()
+
+
+def consolidation_complete(marker: Path, destination: Path) -> bool:
+    record = _record(marker)
+    if record is None:
+        return False
+    if (
+        record not in (CONSOLIDATED, CONSOLIDATED.rstrip())
+        or _record(marker.parent / ".publishing" / marker.name) is not None
+        or destination.resolve() != destination.absolute()
+        or not destination.is_dir()
+    ):
+        raise InPlaceError(f"Invalid consolidation evidence for {destination}")
+    return True
+
+
 def consolidate_target(
     source: Path, destination: Path, marker: Path, *, subvolume: bool = False
 ) -> None:
     """Copy, compare, then publish, so an interruption never leaves half a directory."""
     staging = destination.with_name(destination.name + ".consolidating")
     aside = destination.with_name(destination.name + ".pre-consolidation")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if staging.exists():
-        run("rm", "-rf", "--one-file-system", str(staging))
-    if destination.exists() and any(destination.iterdir()) and aside.exists():
+    if consolidation_complete(marker, destination):
+        return
+    ready = marker.parent / ".publishing" / marker.name
+    phase = _record(ready)
+    if (
+        destination.resolve() != destination.absolute()
+        or staging.is_symlink()
+        or aside.is_symlink()
+    ):
+        raise InPlaceError("Unsafe consolidation path")
+    if phase not in (None, COPYING, CONSOLIDATED):
+        raise InPlaceError("Missing or unsafe consolidation copy")
+    publishing = phase == CONSOLIDATED
+    if (
+        destination.exists()
+        and any(destination.iterdir())
+        and aside.exists()
+        and (not publishing or staging.exists())
+    ):
         raise InPlaceError(f"{aside} already exists; inspect it, do not overwrite")
-    if subvolume:
-        run("btrfs", "subvolume", "create", str(staging))
-        run(
-            "cp", "-a", "--preserve=all", str(source) + "/.", str(staging), timeout=None
-        )
+    if publishing:
+        # A rename may have completed before the final marker was committed.
+        # Compare again before trusting either side of that rename.
+        candidate = staging if staging.exists() else destination
+        if not candidate.is_dir():
+            raise InPlaceError("Missing or unsafe consolidation copy")
     else:
-        run("cp", "-a", "--preserve=all", str(source), str(staging), timeout=None)
-    run("diff", "-r", "--no-dereference", str(source), str(staging), timeout=None)
-    run("sync")
-    if destination.is_dir() and not any(destination.iterdir()):
-        destination.rmdir()
-    elif destination.exists():
-        # Whatever the old root held under this mount point; never silently lost.
-        os.rename(destination, aside)
-    os.rename(staging, destination)
-    marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    marker.write_text("consolidated\n")
+        if phase is None:
+            if staging.exists():
+                raise InPlaceError(
+                    f"Untracked staging path {staging}; keep it for inspection"
+                )
+            marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            ready.parent.mkdir(mode=0o700, exist_ok=True)
+            atomic_create_file(destination=ready, content=[COPYING], file_mode=0o600)
+            run("sync")
+        elif staging.exists():
+            run("rm", "-rf", "--one-file-system", str(staging))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if subvolume:
+            run("btrfs", "subvolume", "create", str(staging))
+        origin = str(source) + ("/." if subvolume else "")
+        run("cp", "-a", "--preserve=all", origin, str(staging), timeout=None)
+        candidate = staging
+    run("diff", "-r", "--no-dereference", str(source), str(candidate), timeout=None)
+    if not publishing:
+        atomic_write_file(destination=ready, content=[CONSOLIDATED], file_mode=0o600)
+        run("sync")
+    if candidate == staging:
+        if destination.is_dir() and not any(destination.iterdir()):
+            destination.rmdir()
+        elif destination.exists():
+            # Never silently lose what the old root held under this mount point.
+            os.rename(destination, aside)
+        os.rename(staging, destination)
+        run("sync")
+    os.rename(ready, marker)
     run("sync")
 
 
@@ -395,15 +483,14 @@ def consolidate_containers(
     for target in sorted(binds, key=lambda t: t.count("/")):
         bind = binds[target]
         container = by_name[bind["volume"]]
-        marker = state / target.strip("/").replace("/", "__")
+        marker = consolidation_marker(state, target)
+        destination = root / target.lstrip("/")
         done.append(target)
-        if marker.exists():
+        if consolidation_complete(marker, destination):
             continue
         path = root / container["container"].lstrip("/")
         with opened_container(path, container, passphrases[container["name"]]) as point:
-            consolidate_target(
-                point / bind["directory"], root / target.lstrip("/"), marker
-            )
+            consolidate_target(point / bind["directory"], destination, marker)
     return done
 
 
@@ -416,7 +503,7 @@ def retire_containers(
         if run("losetup", "--noheadings", "-j", str(path)):
             raise InPlaceError(f"{path} is still attached; close it first")
         for target in bind_sources(container, binds):
-            marker = CONSOLIDATION_STATE / target.strip("/").replace("/", "__")
+            marker = consolidation_marker(CONSOLIDATION_STATE, target)
             content = Path(target)
             if mounts and target in mounts:
                 from lx_administration.storage import boot
@@ -432,7 +519,7 @@ def retire_containers(
                 )
             elif os.path.ismount(content):
                 raise InPlaceError(f"{target} is still a legacy mount; keeping {path}")
-            if not marker.exists() or not content.is_dir():
+            if not consolidation_complete(marker, content):
                 raise InPlaceError(
                     f"{target} was not consolidated onto the encrypted root; "
                     f"keeping {path}"
@@ -481,11 +568,9 @@ def enroll_secondary_keys(
         boot.encrypted_storage(key)
         key.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if not key.exists():
-            fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "wb") as stream:
-                stream.write(os.urandom(64))
-                stream.flush()
-                os.fsync(stream.fileno())
+            atomic_create_file(
+                destination=key, content=[os.urandom(64)], file_mode=0o600
+            )
         boot.verify_key(str(key))
         value = key.read_bytes()
         if len(value) != 64:
@@ -620,15 +705,15 @@ def convert_multiple(
         for target in sorted(layout["binds"], key=lambda t: t.count("/")):
             bind = layout["binds"][target]
             container = by_name[bind["volume"]]
-            marker = state / target.strip("/").replace("/", "__")
-            if marker.exists():
-                continue
+            marker = consolidation_marker(state, target)
             source_top = tops[
                 mounts[filesystem_owner(mounts, container["container"])]["device"]
             ]
             destination_top = tops[mounts[filesystem_owner(mounts, target)]["device"]]
             path = source_top / subvolume_path(mounts, container["container"])
             destination = destination_top / subvolume_path(mounts, target)
+            if consolidation_complete(marker, destination):
+                continue
             if path.resolve() != path or destination.resolve() != destination:
                 raise InPlaceError(
                     "Consolidation paths must not contain symbolic links"

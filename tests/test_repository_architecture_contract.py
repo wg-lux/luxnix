@@ -314,6 +314,7 @@ def test_role_controls_have_one_owner_and_allow_overrides() -> None:
         base = (lib.evalModules {
           modules = [
             ./modules/nixos/roles/base-server/default.nix
+            ./modules/nixos/luxnix/network-access/default.nix
             { options = {
                 roles.common.enable = lib.mkEnableOption "common";
                 roles.custom-packages.baseDevelopment = lib.mkEnableOption "tools";
@@ -323,7 +324,9 @@ def test_role_controls_have_one_owner_and_allow_overrides() -> None:
               config.roles.base-server.enable = true;
             }
           ];
-          specialArgs.lib = lib.extend (_: _: { luxnix = {}; });
+          specialArgs.lib = lib.extend (_: _: {
+            luxnix = import ./lib/network-access { inherit lib; };
+          });
         }).config;
         proxy = settings: (f.nixosConfigurations.s-02.extendModules {
           modules = [
@@ -347,7 +350,7 @@ def test_role_controls_have_one_owner_and_allow_overrides() -> None:
           programs.programs.thunderbird.enable
           programs.programs.obs-studio.enable ];
         base = [ base.roles.common.enable base.roles.desktop.enable
-          base.roles.custom-packages.baseDevelopment ];
+          base.roles.custom-packages.baseDevelopment base.luxnix.networkAccess.tier ];
         headless = [ headless.services.desktopManager.plasma6.enable
           headless.hardware.audio.enable headless.hardware.bluetooth.enable ];
         callback = (proxy {}).oauth2.redirectURL;
@@ -372,7 +375,7 @@ def test_role_controls_have_one_owner_and_allow_overrides() -> None:
     assert data["disabled"] == [False, False, False]
     assert data["network"] == [False, True, False]
     assert data["programs"] == [False, True, True]
-    assert data["base"] == [True, False, True]
+    assert data["base"] == [True, False, True, "leader"]
     assert data["headless"] == [False, False, False]
     assert data["callback"] == "https://proxy.example.invalid/oauth2/callback"
     assert data["explicitCallback"] == "https://login.example.invalid/callback"

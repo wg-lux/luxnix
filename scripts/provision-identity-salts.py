@@ -2,8 +2,8 @@
 
 Center enrollment adds the authoritative center salt as a new active generation and
 keeps an established machine salt as a retiring reader; no salt file is rewritten.
-Unusable files are set aside, never deleted. Salts are still never written outside
-encrypted storage, which is the one thing that stops this.
+Unusable files are set aside, never deleted. Whether the salt directories sit on
+encrypted disks is the operator's OS storage decision, not checked here.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import os
 from pathlib import Path
 import pwd
 import re
-import runpy
 import secrets
 import stat
 import sys
@@ -370,11 +369,6 @@ def provision(
             replace_private(deployed, MANIFEST, content, uid, gid)
 
 
-encrypted_storage = runpy.run_path(
-    str(Path(__file__).with_name("verify-secret-storage.py"))
-)["encrypted_storage"]
-
-
 def replace_private(fd: int, name: str, content: bytes, uid: int, gid: int) -> None:
     temporary = f".pending-{secrets.token_hex(12)}"
     publish(fd, temporary, content, uid, gid, 0o600)
@@ -421,9 +415,6 @@ def main() -> int:
                 raise ValueError(
                     "Center salt source and center must be supplied together"
                 )
-            for path in (args.recovery_dir, args.replica_dir):
-                encrypted_storage(path)
-            encrypted_storage(args.secret_dir, allow_runtime=True)
             provision(
                 args.secret_dir,
                 args.recovery_dir,
@@ -457,7 +448,7 @@ def main() -> int:
         # Never render parser exceptions or file contents into service logs.
         print(
             "Identity salt provisioning failed; existing files preserved. "
-            "Check that the salt directories are on mounted encrypted storage.",
+            "Check that the salt directories are mounted and writable.",
             file=sys.stderr,
         )
         return 1

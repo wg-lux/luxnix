@@ -11,6 +11,8 @@ from lx_administration.autoconf.nix.home_template_renderer import (
     to_nix,
 )
 from lx_administration.autoconf.nix.template_renderer import (
+    NixAttrEntry,
+    nix_attr_layers,
     nix_literal,
     nix_string,
     render_nix_template,
@@ -371,6 +373,23 @@ def test_system_template_preserves_nested_lists_in_raw_service_expressions(
         check=True,
         stdout=subprocess.DEVNULL,
     )
+
+
+def test_overlay_depth_counts_only_configured_ancestors():
+    parent = 'services.proxy.hosts."example.org"'
+    child = f"{parent}.settings.tls"
+    sections = [
+        ("", {f"{child}.enable": True, f"{parent}.port": 443}),
+        ("services.", {'proxy.hosts."example.org"': "{}"}),
+        ("", {child: "{}"}),
+    ]
+    siblings = (NixAttrEntry("port", 443), NixAttrEntry("settings.tls", "{}"))
+    expected = [
+        (NixAttrEntry(parent, "{}"),),
+        (NixAttrEntry(parent, children=siblings),),
+        (NixAttrEntry(f"{child}.enable", True),),
+    ]
+    assert nix_attr_layers(sections) == nix_attr_layers(sections[::-1]) == expected
 
 
 def test_system_template_layers_paths_nested_below_an_expression(tmp_path):

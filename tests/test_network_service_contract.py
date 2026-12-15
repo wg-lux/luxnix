@@ -94,12 +94,15 @@ def test_keycloak_bind_address_uses_the_central_service_host_mapping() -> None:
     assert "vpnIp = config.luxnix.generic-settings.network.hosts." not in keycloak
 
 
-def test_wg_lux_mcp_is_enabled_for_every_active_machine() -> None:
+def test_shared_inventory_enables_wg_lux_mcp() -> None:
     shared = load_unique_yaml_file(
         REPO_ROOT / "ansible/inventory/group_vars/all/30-nix.yml"
     )
     assert shared["group_services"]["wg-lux-mcp.enable"] == "true"
 
+
+@pytest.mark.skipif(shutil.which("nix") is None, reason="Nix evaluation required")
+def test_active_hosts_resolve_wg_lux_mcp() -> None:
     inventory = AnsibleInventory.load_from_hosts_ini(
         REPO_ROOT / "ansible/inventory/hosts.ini",
         subnet="172.16.255.",
@@ -111,11 +114,21 @@ def test_wg_lux_mcp_is_enabled_for_every_active_machine() -> None:
     }
     assert active_hosts
 
-    for hostname in active_hosts:
-        generated = (
-            REPO_ROOT / f"systems/x86_64-linux/{hostname}/default.nix"
-        ).read_text(encoding="utf-8")
-        assert "services.wg-lux-mcp.enable = true;" in generated
+    enabled = subprocess.check_output(
+        [
+            "nix",
+            "eval",
+            "--json",
+            ".#nixosConfigurations",
+            "--apply",
+            "builtins.mapAttrs (_: host: host.config.services.wg-lux-mcp.enable)",
+        ],
+        cwd=REPO_ROOT,
+        text=True,
+        timeout=240,
+    )
+    resolved = json.loads(enabled)
+    assert {name for name in active_hosts if resolved.get(name) is not True} == set()
 
 
 def test_wg_lux_mcp_uses_a_machine_local_dns_override() -> None:
@@ -147,7 +160,8 @@ def test_lx_annotate_local_advertises_its_https_vhost() -> None:
     ).read_text(encoding="utf-8")
 
     assert 'hostname = "lx-annotate.local";' in options
-    assert 'baseUrl = "https://lx-annotate.local";' in options
+    assert 'origin = "https://${cfg.django.hostname}";' in options
+    assert "baseUrl = origin;" in options
     assert 'httpProtocol = "https";' in options
     assert "useHttps = true;" in options
 
@@ -327,4 +341,6 @@ def test_network_restart_triggers_and_boot_policy() -> None:
         assert case["vpnTriggers"] == (
             [] if name in ("manual", "noRestart") else case["nmTriggers"]
         )
-    assert cases["changedNetworkManager"]["nmTriggers"] != cases["default"]["nmTriggers"]
+    assert (
+        cases["changedNetworkManager"]["nmTriggers"] != cases["default"]["nmTriggers"]
+    )

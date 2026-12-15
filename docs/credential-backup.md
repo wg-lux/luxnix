@@ -1,19 +1,19 @@
 # Credential backup before root migration
 
-This command saves **credentials**, not PostgreSQL data, media, a full home
-directory or a complete Vault server. It never changes passwords, deletes files,
-formats a drive or approves erasure. Keep the original disk and recovery copies
+This command saves **credentials** only—not PostgreSQL data, media, a home
+directory, or a full Vault server. It does not change passwords, delete files,
+format drives, or approve erasure. Keep the original disk and recovery copies
 until the restored installation is accepted.
 
 ## What is preserved
 
 The immutable boot plan's secret contract supplies application master keys,
-identity salts/keyrings, VPN and SOPS identities and selected account hashes.
-The command additionally evaluates the declared account initialization sources,
-SSH host keys, Vault directory and secret root from that same release. It
-preserves the controller's `.lxv` and `.lxv.key` if present in the evaluated admin
-home, plus the optional paths in `credential-backup-policy.yml`. Missing required
-files, locked storage, symlinks and special files stop the backup for review.
+identity salts/keyrings, VPN and SOPS identities, and selected account hashes.
+The command also evaluates that release's account initialization sources, SSH
+host keys, Vault directory, and secret root. It preserves `.lxv` and `.lxv.key`
+when present in the evaluated admin home, plus paths in
+`credential-backup-policy.yml`. Missing required files, locked storage,
+symlinks, or special files stop the backup for review.
 All regular files under included directories are retained, including potential
 retirement candidates. There is no automatic deletion or credential generation.
 

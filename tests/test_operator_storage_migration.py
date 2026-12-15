@@ -879,8 +879,11 @@ def shadowed(tmp_path, monkeypatch):
         },
         "guarded": {"vault-auth-setup": [str(secrets), str(vault)], "postgresql": ["/var/lib/postgresql"]},
     }
-    entry = lambda target, root: {"target": target, "root": root, "source": device,
-                                  "options": ["rw", "nosuid", "nodev", "noexec"]}
+
+    def entry(target, root):
+        return {"target": target, "root": root, "source": device,
+                "options": ["rw", "nosuid", "nodev", "noexec"]}
+
     state = SimpleNamespace(
         table={10: entry(str(volume), "/"), 20: entry(str(secrets), "/host-secrets"),
                30: entry(str(vault), "/managed-secrets")},  # 30 is hidden below 20.

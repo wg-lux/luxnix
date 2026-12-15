@@ -118,7 +118,8 @@ def _extract_function(function_name: str, *, source_path: Path = SCRIPTS_NIX) ->
     body = textwrap.dedent("\n".join(body_lines))
     # Shell installer tests stub Python/pip; the real CA operation is covered above.
     body = body.replace(
-        '"$python_bin" ${./scripts/wheel-python-repair.py} ${lib.escapeShellArg runtimeWheelVenvPath} --ca-bundle "$ca_bundle"',
+        '"$python_bin" ${./scripts/wheel-python-repair.py} '
+        '${lib.escapeShellArg runtimeWheelVenvPath} --ca-bundle "$ca_bundle"',
         'true',
     )
     body = re.sub(r"\$\{pkgs\.[^}]+\}/bin/([A-Za-z0-9_.+-]+)", r"\1", body)
@@ -139,7 +140,10 @@ def _extract_function(function_name: str, *, source_path: Path = SCRIPTS_NIX) ->
         'local wheel_dependency_overrides_hash="${WHEEL_DEPENDENCY_OVERRIDES_HASH:-test-overrides-hash}"',
     )
     config_replacements = [
-        ('${lib.escapeShellArg config.security.pki.caBundle}', '"${SYSTEM_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}"'),
+        (
+            '${lib.escapeShellArg config.security.pki.caBundle}',
+            '"${SYSTEM_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}"',
+        ),
         ("${wheelDowngradeGuard}", "/test-wheel-downgrade-guard"),
         ("${lib.escapeShellArg (builtins.toJSON wheelDependencyOverrides)}", "'[]'"),
         (
