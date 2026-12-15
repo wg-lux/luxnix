@@ -279,7 +279,7 @@ in
             type = types.nullOr types.path;
             default = pkgs.fetchurl {
               url = "https://files.pythonhosted.org/packages/6e/33/83a58e0a5cb328d8ad35115b0f879337c353b8907bf31231dd31223cf9b7/lx_annotate-1.9.2-py3-none-any.whl";
-              hash = "sha256-2VOMXdRO1ML/2iQJIidr+4FZG/MqHkx7G84/HEC+U9w=";
+              hash = "sha256-S/DAxhxMk369r4mZIE8kXQoIY7p2B4ppxtUSkLFecDY=";
             };
             description = "Path to the lx-annotate wheel artifact used in wheel mode.";
           };
