@@ -316,9 +316,10 @@ in
       };
     };
 
-    networking.firewall.allowedTCPPorts = [ conf.port ];
-    # TODO (keycloak-host owner): restrict this port to the configured VPN
-    # interface after generic-settings exports the interface name.
+    # Local reverse proxies use loopback; only VPN peers need this port opened.
+    networking.firewall.interfaces.${config.services.ssh.network.vpnInterface}.allowedTCPPorts = [
+      conf.port
+    ];
 
   };
 

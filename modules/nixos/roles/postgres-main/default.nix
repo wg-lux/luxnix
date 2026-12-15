@@ -31,7 +31,10 @@ in
   };
 
   config = mkIf cfg.enable {
-    networking.firewall.allowedTCPPorts = [ postgresqlPort ];
+    # Never expose the shared database on LAN or public interfaces.
+    networking.firewall.interfaces.${config.services.ssh.network.vpnInterface}.allowedTCPPorts = [
+      postgresqlPort
+    ];
     services.luxnix.postgresql.listen_addresses = cfg.listen_addresses;
 
     # Allow SSH Access for postgres user

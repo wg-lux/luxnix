@@ -1,5 +1,12 @@
 # Operator change notes
 
+## 2026-12-15 — Keycloak and shared PostgreSQL ports are VPN-only
+
+The `keycloakHost` and `postgres.main` roles now open their ports only on the
+VPN interface. This affects `s-02`, where TCP 8443 and 5432 were open on every
+interface. Ports 80 and 443 are unchanged. Before activating `s-02`, confirm
+that no client connects to 8443 or 5432 over the LAN.
+
 ## 2026-11-13 — RAM conversion: earlier checks, fewer commands
 
 - `luxnix-migration run` mounts the plan's recovery drive itself and runs the
