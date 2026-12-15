@@ -54,6 +54,10 @@ workflows:
     ram_start_apply: Confirm unsigned staging and reboot separately, approve at the physical console, then run luxnix-migration run --apply. Secure Boot requires signed staging.
     local_copy: Optional PostgreSQL then application files with a separate custody key. Use luxnix backup list and preview luxnix backup free <id> before explicit deletion.
     excludes: MD arrays and multi-member Btrfs conversion.
+arrays:
+  guide: docs/storage-arrays.md
+  scope: Declared in inventory as storage.arrays; created only by fresh installation. One LUKS2 mapping covers each RAID1 or RAID10 array.
+  vm: nix build .#checks.x86_64-linux.boot-storage-fresh-array --no-link -L
 remote_unlock:
   laptop_guide: docs/remote-unlock-laptop.md
   scope: Opt-in per host; no deployed host has it enabled or physically accepted yet.

@@ -1,0 +1,4 @@
+# Optional, operator-reviewed routes keyed by inventory hostname.
+# Empty maps support the first standalone laptop without any remote authority.
+servers: {}
+inference: {}

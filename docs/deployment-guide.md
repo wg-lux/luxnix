@@ -9,6 +9,36 @@ Before restarting or shutting down an LX-Annotate host, follow the central
 Shutdown waits for workers to stop within their configured grace periods,
 including the longer FFmpeg allowance; plan maintenance around active tasks.
 
+## Upgrading existing s-01 and s-02 servers
+
+Schedule separate console windows. Keep the VPN on `s-01` available while
+upgrading `s-02` first. If `s-02` is unreachable, check the provider console,
+instance identity, public ingress target and authoritative Keycloak database
+before powering it on. Public DNS and a working login page cannot identify the
+backend. Keep a superseded instance offline.
+
+1. From the reviewed release checkout, evaluate and build each host locally.
+   Record the revision and lockfile digest. Compare the console Ed25519
+   fingerprint with the [SSH host key registry](ssh-host-identity.md#host-key-registry)
+   and register any missing verified public key for the hostname and VPN IP.
+2. Follow the [existing storage checks](boot-storage-quickstart.md). Match the
+   root device to its LUKS2 header, verify console passphrase access independently
+   of USB and locate any [legacy containers](legacy-storage-recovery.md).
+   Preserve their contents before changing mounts. Skip root conversion on LUKS2.
+3. Keep encrypted off-host backups of the LUKS headers, VPN keys and secrets.
+   Include PostgreSQL roles and the Keycloak database on `s-02`. Test restoration
+   in isolation. Verify the [terminology token and TLS prerequisites](guides/lx-terminology.md)
+   before starting that service.
+4. Confirm the target address and scope with the operator. Follow
+   [safe remote activation](#safe-remote-activation) for one host at a time,
+   using `--action boot`. Retain the previous generation and console access.
+   A live-switch watchdog cannot recover a failed disk unlock.
+5. After an attended reboot, check storage, failed units and a fresh SSH login.
+   Verify Keycloak login and database continuity on `s-02`, then test VPN
+   connectivity from a separate client after upgrading `s-01`. If boot fails,
+   select the previous compatible generation at the console. Rolling back a
+   generation leaves database changes in place.
+
 ## Release to reachable machines
 
 Use a clean, committed, durable checkout on the controller. Run as your

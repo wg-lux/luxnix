@@ -156,6 +156,7 @@ def test_wrong_admin_password_prevents_erasure(execution, monkeypatch):
 
 
 def test_preview_never_locks_or_creates_state(execution, monkeypatch, capsys):
+    monkeypatch.setattr(fresh, "verify_existing_arrays", lambda *a: None)
     plan, state, calls = execution
     monkeypatch.setattr(migration, "probe_disks", lambda *a: {1})
     monkeypatch.setattr(migration, "verify_installer", lambda *a: None)
@@ -712,3 +713,26 @@ def test_profile_refuses_checkout_output_before_probing(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as stopped:
         cli.main(["profile", "test-host", "--new-disks", "--output", "host.yml"])
     assert stopped.value.code == 2 and not (tmp_path / "host.yml").exists()
+
+
+def test_console_access_without_ssh_preserves_remote_and_migration_checks(monkeypatch, tmp_path):
+    admin = dict(normal=True, wheel=True, hash_file="/hash", keys=[])
+    config = dict(admin=admin, disks={}, remote_unlock={"enable": False}, secure_boot=False,
+                  in_place=dict(root_fs_type="btrfs", arrays=[], other_encrypted=[]),
+                  mounts={}, secret_contract=dict(vault_server=False, openbao=False))
+    fresh.validate_config(config)
+    monkeypatch.setattr(migration, "target_private", lambda path, root: tmp_path / "hash")
+    checked = []
+    monkeypatch.setattr(migration, "account_hash", checked.append)
+    plan = {"config": config, "spec": {"installation": "fresh"}}
+    migration.verify_accounts(plan)
+    assert checked == [tmp_path / "hash"]
+    for installation, remote in (("fresh", True), ("in-place", False)):
+        plan["spec"]["installation"] = installation
+        config["remote_unlock"]["enable"] = remote
+        with pytest.raises(fresh.Error, match="SSH"):
+            migration.verify_accounts(plan)
+    config["remote_unlock"]["enable"] = False
+    admin["hash_file"] = None
+    with pytest.raises(fresh.Error, match="password"):
+        fresh.validate_config(config)

@@ -4,6 +4,8 @@
   disko,
   repoRoot,
   multidisk ? false,
+  # Two mirrored data disks declared through luxnix.storage.arrays.
+  array ? false,
 }:
 let
   inherit (pkgs) lib;
@@ -17,12 +19,28 @@ let
   hash = pkgs.runCommand "fresh-test-hash" { nativeBuildInputs = [ pkgs.openssl ]; } ''
     printf 'vm-password' | openssl passwd -6 -stdin > "$out"
   '';
+  # Serials of every data disk; the array variant mirrors two of them.
+  dataSerials = lib.optional (multidisk || array) "fresh-data" ++ lib.optional array "fresh-data-2";
+  diskPath = serial: "/dev/disk/by-id/virtio-${serial}";
+  secondary = dataSerials != [ ];
+  eraseSuffix = lib.concatMapStrings (serial: " ${serial}") dataSerials;
+  secondaryDevice = if array then "/dev/md/data" else "/dev/disk/by-partlabel/disk-data-payload";
+  arrays = lib.optionalAttrs array {
+    data = {
+      level = 1;
+      members = map diskPath dataSerials;
+      subvolumes.application = "/var/lib/lx-annotate";
+    };
+  };
   layout =
     (import ../../systems/x86_64-linux/encrypted-layout.nix {
       inherit lib;
-      config.luxnix.storage.operatorUnlocked = {
-        enable = true;
-        layout = "boot-luks";
+      config.luxnix.storage = {
+        inherit arrays;
+        operatorUnlocked = {
+          enable = true;
+          layout = "boot-luks";
+        };
       };
     })
       {
@@ -76,7 +94,18 @@ let
     modules = [
       disko.nixosModules.disko
       layout
+      ../../modules/nixos/luxnix/storage-arrays
+      {
+        options.luxnix.storage.operatorUnlocked = lib.mkOption { type = lib.types.attrs; };
+      }
       ({ modulesPath, ... }: {
+        luxnix.storage = {
+          inherit arrays;
+          operatorUnlocked = {
+            enable = true;
+            layout = "boot-luks";
+          };
+        };
         imports = [
           (modulesPath + "/testing/test-instrumentation.nix")
           (modulesPath + "/profiles/qemu-guest.nix")
@@ -95,8 +124,8 @@ let
           initrd.systemd.enable = true;
           kernelParams = [ "console=ttyS0" ];
         };
-        environment.etc = lib.mkIf multidisk {
-          crypttab.text = "luxnix-app-storage /dev/disk/by-partlabel/disk-data-payload /etc/luks-keys/luxnix-app-storage.key luks\n";
+        environment.etc = lib.mkIf secondary {
+          crypttab.text = "luxnix-app-storage ${secondaryDevice} /etc/luks-keys/luxnix-app-storage.key luks\n";
         };
         users.mutableUsers = false;
         users.users.admin = {
@@ -131,25 +160,18 @@ let
           size_bytes = 8589934592;
         }
       ]
-      ++ lib.optionals multidisk [
-        {
-          path = "/dev/disk/by-id/virtio-fresh-data";
-          serial = "fresh-data";
-          size_bytes = 2147483648;
-        }
-      ];
+      ++ map (serial: {
+        path = diskPath serial;
+        inherit serial;
+        size_bytes = 2147483648;
+      }) dataSerials;
     };
     source = {
       revision = "disposable-vm-fixture";
       lock_sha256 = "vm-fixture";
     };
     config = {
-      disks = {
-        system = device;
-      }
-      // lib.optionalAttrs multidisk {
-        data = "/dev/disk/by-id/virtio-fresh-data";
-      };
+      disks = builtins.mapAttrs (_: d: d.device) c.disko.devices.disk;
       closure = toString c.system.build.toplevel;
       mounts = builtins.mapAttrs (_: m: { inherit (m) device fsType options; }) c.fileSystems;
       crypttab = c.environment.etc.crypttab.text or "";
@@ -157,12 +179,13 @@ let
       remote_unlock.enable = false;
       in_place = {
         root_fs_type = "btrfs";
-        arrays = [ ];
-        other_encrypted = lib.optional multidisk "luxnix-app-storage";
-        secondary = lib.optionals multidisk [
+        arrays = builtins.attrNames arrays;
+        array_members = builtins.mapAttrs (_: a: { inherit (a) level members; }) arrays;
+        other_encrypted = lib.optional secondary "luxnix-app-storage";
+        secondary = lib.optionals secondary [
           {
             name = "luxnix-app-storage";
-            device = "/dev/disk/by-partlabel/disk-data-payload";
+            device = secondaryDevice;
             fs_type = "btrfs";
           }
         ];
@@ -191,6 +214,7 @@ let
     inherit (c.system.build) diskoScript;
     closure = c.system.build.toplevel;
     disks = c.disko.devices.disk;
+    arrays = c.disko.devices.mdadm;
   };
   interact = pkgs.writeText "fresh-install-interact.py" ''
     import json, os, signal, time
@@ -214,8 +238,8 @@ let
     child.expect("Admin password for this host")
     child.sendline("vm-password")
     child.expect("to authorize this installation:")
-    child.sendline("ERASE fresh-test fresh-target${lib.optionalString multidisk " fresh-data"}")
-    for _ in range(${if multidisk then "2" else "1"}):
+    child.sendline("ERASE fresh-test fresh-target${eraseSuffix}")
+    for _ in range(${if secondary then "2" else "1"}):
         child.expect("Enter password for .*:")
         child.sendline("vm-disk-password")
         child.expect("again to be safe:")
@@ -230,8 +254,8 @@ let
     child.expect("Admin password for this host")
     child.sendline("vm-password")
     child.expect("to authorize this installation:")
-    child.sendline("RESUME fresh-test fresh-target${lib.optionalString multidisk " fresh-data"}")
-    ${lib.optionalString multidisk ''
+    child.sendline("RESUME fresh-test fresh-target${eraseSuffix}")
+    ${lib.optionalString secondary ''
       child.expect("Existing disk passphrase for luxnix-app-storage:")
       child.sendline("vm-disk-password")
     ''}
@@ -262,7 +286,7 @@ let
     child.expect("Admin password for this host")
     child.sendline("vm-password")
     child.expect("to authorize this installation:")
-    child.sendline("RESUME fresh-test fresh-target${lib.optionalString multidisk " fresh-data"}")
+    child.sendline("RESUME fresh-test fresh-target${eraseSuffix}")
     child.expect("cold-boot acceptance is still pending")
     child.expect(pexpect.EOF)
     child.close()
@@ -273,7 +297,7 @@ let
   '';
 in
 pkgs.testers.runNixOSTest {
-  name = "fresh-encrypted-install${lib.optionalString multidisk "-multidisk"}";
+  name = "fresh-encrypted-install${lib.optionalString multidisk "-multidisk"}${lib.optionalString array "-array"}";
   nodes.machine = {
     documentation.enable = false;
     virtualisation = {
@@ -290,12 +314,14 @@ pkgs.testers.runNixOSTest {
           driveConfig.deviceExtraOpts.serial = "fresh-custody";
         }
       ]
-      ++ lib.optionals multidisk [
-        {
-          size = 2048;
-          driveConfig.deviceExtraOpts.serial = "fresh-data";
-        }
-      ];
+      ++ map (serial: {
+        size = 2048;
+        driveConfig.deviceExtraOpts.serial = serial;
+      }) dataSerials;
+    };
+    boot.swraid = lib.mkIf array {
+      enable = true;
+      mdadmConf = "PROGRAM ${pkgs.coreutils}/bin/true";
     };
     environment.systemPackages = [
       bundle
@@ -322,32 +348,68 @@ pkgs.testers.runNixOSTest {
     machine.succeed("sync")
     machine.shutdown()
     original = machine
-    command = shlex.split("${pkgs.qemu_test}/bin/qemu-system-x86_64 -enable-kvm -nic none -m 1024") + [
+    base = shlex.split("${pkgs.qemu_test}/bin/qemu-system-x86_64 -enable-kvm -nic none -m 1024") + [
       "-drive", f"file={original.state_dir}/empty0.qcow2,if=none,id=root",
       "-device", "virtio-blk-pci,drive=root,serial=fresh-target",
       "-drive", "if=pflash,format=raw,unit=0,readonly=on,file=${pkgs.OVMF.firmware}",
       "-drive", "if=pflash,format=raw,unit=1,readonly=on,file=${pkgs.OVMF.variables}",
     ]
-    ${lib.optionalString multidisk ''
-      command += ["-drive", f"file={original.state_dir}/empty2.qcow2,if=none,id=data",
-                  "-device", "virtio-blk-pci,drive=data,serial=fresh-data"]
-    ''}
-    booted = create_machine(start_command=shlex.join(command), name="installed")
-    driver.machines_qemu.append(booted)
-    booted.start()
-    booted.wait_for_console_text("[Pp]assphrase")
-    booted.send_chars("vm-disk-password\n")
-    booted.wait_for_unit("multi-user.target")
+    def boot_installed(name, disks):
+        command = list(base)
+        for index, (image, serial) in enumerate(disks):
+            command += ["-drive", f"file={image},if=none,id=data{index}",
+                        "-device", f"virtio-blk-pci,drive=data{index},serial={serial}"]
+        vm = create_machine(start_command=shlex.join(command), name=name)
+        driver.machines_qemu.append(vm)
+        vm.start()
+        vm.wait_for_console_text("[Pp]assphrase")
+        vm.send_chars("vm-disk-password\n")
+        vm.wait_for_unit("multi-user.target")
+        return vm
+
+    serials = ${builtins.toJSON dataSerials}
+    data = [(f"{original.state_dir}/empty{index + 2}.qcow2", serial) for index, serial in enumerate(serials)]
+    booted = boot_installed("installed", data)
     booted.succeed("cryptsetup status cryptroot | grep LUKS2")
     booted.succeed("test $(hostname) = fresh-test")
     booted.succeed("grep -Eq '^[0-9a-f]{32}$' /etc/machine-id")
     booted.succeed("nix-store --check-validity $(readlink -f /run/current-system)")
     booted.wait_for_unit("sshd.service")
     booted.succeed("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub >/dev/null")
-    ${lib.optionalString multidisk ''
+    ${lib.optionalString secondary ''
       booted.succeed("cryptsetup status luxnix-app-storage | grep LUKS2")
       booted.succeed("findmnt -no SOURCE /var/lib/lx-annotate | grep luxnix-app-storage")
     ''}
     booted.succeed("printf 'vm-password\\n' | pamtester login admin authenticate")
+    ${lib.optionalString array ''
+      import subprocess
+      md = "/sys/block/$(basename $(readlink -e /dev/md/data))/md"
+      booted.succeed(f"grep -x raid1 {md}/level; grep -x 2 {md}/raid_disks")
+      booted.succeed("cryptsetup isLuks --type luks2 /dev/md/data")
+      booted.succeed("mdadm --wait /dev/md/data || true")
+      booted.succeed(f"grep -x 0 {md}/degraded")
+      booted.succeed("systemctl start luxnix-array-scrub-data.service")
+      booted.succeed("echo preserved > /var/lib/lx-annotate/marker; sync")
+      booted.shutdown()
+
+      # One disk disappears: the host still boots, serves the data and reports it.
+      degraded = boot_installed("degraded", data[:1])
+      degraded.wait_until_succeeds("grep -x preserved /var/lib/lx-annotate/marker", timeout=180)
+      degraded.succeed(f"grep -x 1 {md}/degraded")
+      degraded.wait_until_succeeds("journalctl -t luxnix-array -p crit | grep 'event=DegradedArray array=/dev/md'", timeout=120)
+      degraded.fail("systemctl start luxnix-array-scrub-data.service")
+      degraded.shutdown()
+
+      # Replace it with a blank disk, using the commands from docs/storage-arrays.md.
+      spare = f"{original.state_dir}/spare.qcow2"
+      subprocess.run(["${pkgs.qemu_test}/bin/qemu-img", "create", "-f", "qcow2", spare, "2048M"], check=True)
+      repaired = boot_installed("repaired", [data[0], (spare, "fresh-spare")])
+      repaired.wait_until_succeeds("grep -x preserved /var/lib/lx-annotate/marker", timeout=180)
+      repaired.succeed("sgdisk --new=1:0:0 --typecode=1:FD00 --change-name=1:array-data-2 /dev/disk/by-id/virtio-fresh-spare")
+      repaired.succeed("udevadm settle; mdadm --manage /dev/md/data --add /dev/disk/by-partlabel/array-data-2")
+      repaired.succeed("mdadm --wait /dev/md/data || true")
+      repaired.succeed(f"grep -x 0 {md}/degraded")
+      repaired.succeed("systemctl start luxnix-array-scrub-data.service")
+    ''}
   '';
 }

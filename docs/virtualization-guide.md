@@ -1,6 +1,93 @@
 # LuxNix Virtualization Configuration Guide
 
-## Overview
+## Using lx-annotate from Windows or macOS
+
+For a team working on the same center's data, start with **one managed
+Linux installation and a browser on each approved desktop**. Keep the
+database, storage keys, workers and GPU jobs on the server. Adding a reviewer
+normally means granting a personal application role. It should not require
+enrolling another LuxNix host.
+
+| Need | Recommended starting point |
+| --- | --- |
+| An existing operator needs access today | Use the [scoped SSH tunnel](lx-annotate-remote-tunnel.md). It requires authorized SSH access to the target. |
+| Regular Windows or Mac reviewers | Provide a private HTTPS endpoint with individual Keycloak logins, or an approved remote desktop on the center network while that endpoint is being prepared. |
+| A developer needs an isolated environment | Use a disposable VM or a container with synthetic data. Keep it separate from production identities and storage. |
+| A site must ingest locally or keep data on site | Provision a managed site node with its own storage and identity. Use the [hub transfer workflow](clinical-hub-transfer-guide.md) for approved exports. |
+| An installation needs more throughput | Measure video delivery, queue delay, GPU, database and storage load first. Scale the constrained service on managed infrastructure. |
+
+### Browser access for a team
+
+The standard GPU client serves a machine-local HTTPS name. Joining its VPN
+alone does not publish that site. A shared private endpoint is a **separate
+deployment decision**. The steps below describe a proposed rollout.
+
+1. Assign a stable private DNS name per application origin. Limit ingress to
+   approved users and networks. Terminate trusted TLS at a managed gateway
+   or the application host. Preserve authenticated media delivery through
+   nginx. Keep internal workers, databases and machine-to-machine mTLS
+   routes private.
+2. Align the public-facing hostname, Django allowed hosts, trusted CSRF
+   origins, any required cross-origin policy and Keycloak redirect URIs.
+   Keep the browser on one HTTPS origin where possible. Give each user
+   only their center's roles. No shared SSH credential is needed.
+3. Pilot from each desktop OS with a non-sensitive test case. Sign in,
+   confirm the center, seek through video, save and reopen an annotation,
+   then sign out. Verify that a different, unauthorized account cannot
+   retrieve the same media. Check simultaneous playback over the actual
+   WAN and confirm that removing access works before expanding enrollment.
+4. Treat the endpoint as a device displaying sensitive data. Review browser
+   caches, downloads, screenshots and clipboard policy. If local copies are
+   unacceptable, use a managed remote session with appropriate restrictions.
+   If the pilot fails, withdraw the new route and client registrations while
+   retaining the existing local service.
+
+### One installation, containers and clusters
+
+One web container can serve multiple browser sessions **if** its other
+services are available. The [LuxNix service](https://github.com/wg-lux/luxnix/blob/main/modules/nixos/services/lx-annotate-local/README.md)
+also relies on PostgreSQL, Redis, background workers, a TLS frontend,
+persistent media, managed keys and release migrations. A standalone web
+image does not supply that deployment. Prefer the existing single-host
+configuration for a first center. If packaging services as containers,
+test backup and restore of both data and key custody before accepting data.
+
+Independent site nodes exchange selected resources. Replicas of one
+installation share application state. For replicas, review the
+[cluster readiness assessment](lx-annotate-cluster-readiness.md) first.
+The current clustered mode requires external PostgreSQL and Redis,
+shared storage and a consistent managed master key. Run migrations once
+per release and keep singleton import and export jobs coordinated.
+Multi-worker operation still needs runtime acceptance. Avoid placing
+production replicas on desktops that sleep, roam or lose their VPN.
+
+### Virtual machines for a lab
+
+The current fleet definitions target `systems/x86_64-linux`. Check the
+host CPU before choosing a guest. Windows and macOS can also remain
+browser-only clients, regardless of processor architecture.
+
+| Host | Guest choice |
+| --- | --- |
+| Windows on x86-64 | Use an x86-64 Linux guest with UEFI. [Hyper-V](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/get-started/Install-Hyper-V) is available on eligible Pro and Enterprise systems with hardware virtualization enabled. Windows Home needs another hypervisor. |
+| Intel Mac | Use a compatible x86-64 Linux hypervisor and UEFI guest. Check the hypervisor's support for the installed macOS release. |
+| Apple silicon or Windows on Arm | Native Arm Linux would need a separate LuxNix target and package validation. [Apple's Intel translation](https://developer.apple.com/documentation/virtualization/running-intel-binaries-in-linux-vms) runs applications inside Arm Linux. It cannot boot an Intel Linux distribution. Use [QEMU system emulation](https://www.qemu.org/docs/master/system/introduction.html) for small x86-64 experiments or use a remote x86-64 host. |
+
+Start with one disposable guest, a private virtual network and a dedicated
+virtual disk. Follow [first installation](getting-started.md#start-on-bare-metal)
+inside the guest. Keep physical disks, production secrets and shared desktop
+folders outside it. Check guest disk identifiers before selecting storage.
+Multiple virtual disks on one physical drive cannot demonstrate disk
+failure independence. Test GPU visibility separately before scheduling inference.
+
+For a second guest, create a fresh machine identity, SSH host keys, VPN
+credentials and inventory reservation. Never duplicate an enrolled disk.
+Check [name resolution and routing](network-architecture.md) from inside
+each guest. Host VPN connectivity may not extend into a guest behind NAT.
+Test a guest reboot, a network interruption and recovery with synthetic
+media. Guests sharing one laptop also share its power and failure domain.
+
+## Virtualization on a LuxNix host
 
 The LuxNix virtualization system provides unified configuration for containerization and virtual machine technologies through the `luxnix.generic-settings.virtualization` module. This system supports:
 

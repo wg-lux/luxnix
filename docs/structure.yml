@@ -10,6 +10,12 @@ boundaries:
 - Do not create parallel readiness trackers
 - Do not include secrets or local host facts in guides
 entrypoints:
+- name: storage-arrays
+  file: storage-arrays.md
+  purpose: Declare, install, monitor and repair encrypted MD storage arrays.
+- name: install-wizard-handoff
+  file: install-wizard-handoff.md
+  purpose: Current state, array contract, remaining work and checks for the machine inventory wizard.
 - name: infrastructure-state-boundary
   file: infrastructure-state-boundary.md
   purpose: Ownership boundary between LuxNix infrastructure journals, lx-cluster admission and EndoReg DB job state; durable record requirements.

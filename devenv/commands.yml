@@ -301,9 +301,18 @@ commands:
     summary: Fresh encrypted installation by default; preservation requires an explicit command.
     risk: destructive-local
     operator_confirmation_required: true
-    usage: devenv shell luxnix [--profile <file.yml>] | [setup|profile|install|inspect|prepare|backup|migrate|status|verify|recover|retire-containers|storage|ram] [options]
+    usage: devenv shell luxnix [--profile <file.yml>] | [setup|wizard|transfer|profile|install|inspect|prepare|backup|migrate|status|verify|recover|retire-containers|storage|ram] [options]
     implementation: lx_administration/cli.py
     documentation: docs/boot-storage-quickstart.md
+    desktop_wizard: python LuxNix.pyw  # Installed wheel command is luxnix-gui
+    network_wizard: devenv shell luxnix wizard network
+    encryption_wizard: devenv shell luxnix wizard encrypt [--host <host>] [--step <status|check|start|resume|verify>] [--launch-ram]
+    draft_inventory: devenv shell luxnix wizard [--local] [--hardware <target.json>] [--output <new.patch> | --apply]
+    execute_stage: devenv shell luxnix wizard run <check|generate|bootstrap|profile|install|migrate|inspect|transfer> [options]
+    edit_inventory: devenv shell luxnix wizard --edit <host> [--output <new.patch> | --apply]
+    target_report: devenv shell luxnix wizard --probe <new.json>
+    repeat_guide: devenv shell luxnix wizard --guide <host>
+    transfer: devenv shell luxnix transfer <private-manifest.yml> [--verify | --apply]
     draft_profile: devenv shell luxnix profile <host> (--new-disks | --discard-approved) --output <file.yml> [--hardware-uuid UUID]
     check_profile: devenv shell luxnix install --check-profile <file.yml>
     migration_launch: devenv shell luxnix migrate [--backup [DIR]] [--include PATH] [--files-only] --launch-ram [--controller-cidr CIDR]
@@ -317,6 +326,7 @@ commands:
       - ram push sends the operator helper and settings and builds under normal target Nix trust; it never starts RAM or changes boot entries.
       - ram checks the prepared host, revision, helper and artifact hashes and invokes the existing kexec wrapper; only --apply with typed confirmation loads it.
       - RAM preparation requires pinned SSH, reviewed settings and a clean target checkout matching the controller's selected Git HEAD; copy the fresh SSH pin before confirmation.
+      - Wizard previews by default. Apply edits the checkout after review. Run delegates to the selected workflow. Transfer contacts a KV v2 server and requires typed confirmation to create missing records.
       - setup or no arguments list the machine workflows and installed boot-LUKS helpers without executing them; --profile builds a pinned installer without changing disks.
       - status reads an explicit preservation journal without replacing or creating a plan.
       - inspect <host> verifies actual encrypted mounts and credentials without creating workflow state.

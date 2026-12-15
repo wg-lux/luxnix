@@ -10,6 +10,9 @@ boundaries:
 - Shared defaults can affect the entire fleet
 - Shared contributor tools belong in roles/custom-packages
 entrypoints:
+- name: storage-arrays
+  file: luxnix/storage-arrays/default.nix
+  purpose: Validate declared MD arrays and provide event reporting, monthly scrubs and replacement tooling; encrypted-layout.nix renders the disks.
 - name: lx-cluster
   file: services/lx-cluster/default.nix
   purpose: Enroll site-local stateless compute identities and constrain Go admission, leases and coordinator credentials.

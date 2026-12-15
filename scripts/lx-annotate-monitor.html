@@ -22,13 +22,13 @@ meter{width:100%;margin-top:8px}footer{margin-top:14px;border-top:1px solid #dfe
 <header><div><b>LUXNIX</b><span>LX-Annotate &nbsp; / &nbsp; Operations</span></div></header>
 <main>
 <h1>Site monitor</h1>
-<p>Check storage and compute usage. Only approved, anonymized videos can be sent to the hub.</p>
+<p>Check controller reachability, site traffic, compute and storage. Only approved, anonymized videos can be sent to the hub.</p>
 <form id="login"><label for="code">Controller session code</label><input id="code" type="password" autocomplete="off" required><button>Connect</button></form>
 <p id="alert" role="alert"></p>
 <div id="sites"></div>
 <template id="card">
 <article>
-<section><h2></h2><small></small><button>Refresh</button></section>
+<section><h2></h2><small role="status"></small><button>Refresh</button></section>
 <div class="metrics"></div>
 <p class="jobs"></p>
 <p class="message" role="status"></p>
@@ -45,6 +45,9 @@ async function request(path, confirmation) {
   const headers = {Authorization: 'Bearer ' + token}
   if (confirmation) headers['X-Confirmation'] = confirmation
   const response = await fetch('/' + path, {method: 'POST', headers, redirect: 'error', credentials: 'omit'})
+  if (response.status === 502 && path.startsWith('status/')) {
+    return {failure: (await response.json()).reachability}
+  }
   if (!response.ok) throw new Error('Request failed')
   return response.json()
 }
@@ -75,21 +78,30 @@ function addSite(host) {
   let confirmation
   async function load() {
     refresh.disabled = send.disabled = true
-    find('small').textContent = 'Checking site…'
+    const state = find('small')
+    state.className = ''
+    state.textContent = 'Checking site…'
+    const start = performance.now()
     find('.metrics').replaceChildren()
     find('.jobs').textContent = message.textContent = ''
     try {
       const data = await request('status/' + host)
+      if (data.failure) {
+        state.className = 'error'
+        state.textContent = data.failure + ' · ' + new Date().toLocaleString()
+        return
+      }
       const j = data.jobs
-      find('small').textContent = 'Observed ' + new Date(data.checks[0].observed_at).toLocaleString()
+      state.textContent = 'Reachable via SSH · status in ' + ((performance.now() - start) / 1000).toFixed(1) + ' s · observed ' + new Date(data.checks[0].observed_at).toLocaleString()
       find('.metrics').replaceChildren(...data.checks.map(metric))
       find('.jobs').textContent = j.active + ' active · ' + j.failed + ' failed · ' + j.pending_cleanup + ' awaiting cleanup · ' + j.cleaned + ' cleaned'
       message.textContent = data.blocked || ''
       confirmation = data.confirmation
       send.disabled = !confirmation
     } catch {
-      find('small').textContent = 'Status unavailable'
-      message.textContent = 'Check connectivity, pinned SSH key, site monitor installation and operator access.'
+      state.className = 'unknown'
+      state.textContent = 'Status unavailable · reachability unknown'
+      message.textContent = 'Check the controller session and refresh.'
     } finally { refresh.disabled = false }
   }
   refresh.onclick = load

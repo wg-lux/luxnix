@@ -1,6 +1,12 @@
 # Remote annotation tunnel
 
-Use this to work in another host's lx-annotate from the controller desktop:
+This workflow is for **operators who already have authorized SSH access**.
+The current LuxNix SSH module allows the configured administrator account.
+Restricting forwarding destinations does not restrict that account's shell.
+Never distribute an administrator key to reviewers. For routine access,
+see [Windows and macOS deployment choices](virtualization-guide.md#using-lx-annotate-from-windows-or-macos).
+
+Use the Linux controller wrapper to work in another host's lx-annotate:
 review and edit videos, add annotations, and mark resources for hub export on
 `gc-05` or any other GPU client, without sitting at that machine.
 
@@ -13,6 +19,50 @@ A Firefox window opens on the target's lx-annotate. Sign in with your own
 Keycloak account, work as you would locally, and close the window to end the
 tunnel. Run the command again with another host for a second, independent
 window.
+
+## Windows and macOS operator access
+
+The automated Firefox launcher uses Linux and XWayland. The following
+manual procedure reproduces its proxy arrangement with an OpenSSH client
+and Firefox. It has not been validated on native Windows or macOS.
+It skips the wrapper's service and certificate checks.
+
+1. Confirm the target has [forwarding enabled](#one-time-enablement-per-host).
+    Obtain its SSH alias, pinned SSH host key, application hostname, TLS
+    certificate fingerprint and Keycloak hostname through a trusted channel.
+    Connect to the approved management network. Confirm the desktop can
+    reach Keycloak directly. A first-time SSH trust prompt or a changed
+    key requires independent verification.
+2. In [Windows PowerShell with OpenSSH Client](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-overview)
+    or macOS Terminal, replace `TARGET` with the verified SSH alias. Use
+    an unused loopback port and leave the terminal open.
+
+        ssh -N -T -D 127.0.0.1:1080 -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 TARGET
+
+    [OpenSSH dynamic forwarding](https://man.openbsd.org/ssh#D) provides a
+    local SOCKS proxy. A listening port only confirms the local bind.
+    Do not expose this proxy on the LAN.
+3. In Firefox, use `about:profiles` to create a dedicated profile for this
+    target. Under **Settings → Network Settings**, select manual proxy,
+    SOCKS host `127.0.0.1`, port `1080`, SOCKS v5 and proxy DNS through
+    SOCKS v5. Leave HTTP and HTTPS proxy fields empty. Put only the exact
+    Keycloak hostname in **No proxy for**. Disable DNS over HTTPS for this
+    profile. In `about:config`, set `network.proxy.failover_direct` and
+    `network.proxy.allow_bypass` to `false`. Keep system proxy settings unchanged.
+4. Open the target's original HTTPS URL, normally `https://lx-annotate.local/`.
+    A localhost URL would change the browser origin and can break sign-in.
+    Verify the certificate as described under [first use](#first-use-on-a-host).
+    Stop on a mismatch. Sign in with your own account, confirm the center
+    and test playback with approved test media.
+5. Before real work, stop SSH with Ctrl+C and confirm a fresh, uncached
+    application request fails. If another instance responds, stop and check
+    proxy bypass and DNS settings. Reconnect for work. Sign out, close the
+    dedicated profile and stop SSH when finished. Use distinct ports for
+    simultaneous targets and keep each profile paired with its own target.
+
+If desktop policy prevents this isolation, use the managed Linux controller.
+The wrapper's `--no-browser` listener is local to the computer running it.
+Running it inside a VM does not automatically connect a host browser.
 
 ## Why a tunnel is needed
 
@@ -32,7 +82,7 @@ login page is loaded directly from the controller.
 
 ## One-time enablement per host
 
-SSH forwarding is disabled fleet-wide. A host accepts the tunnel only after it
+SSH forwarding is disabled by default. A host accepts the tunnel only after it
 runs a configuration with
 
 ```nix
@@ -42,7 +92,8 @@ services.luxnix.lxAnnotateLocal.remoteAccess.sshTunnel.enable = true;
 The inventory sets this for the `gpu_client` group in
 `ansible/inventory/group_vars/gpu_client.yml`. With it, sshd on that host uses
 `AllowTcpForwarding local` and `PermitOpen <its lx-annotate name>:443`: the
-admin SSH account can forward to that one destination and to nothing else.
+module adds that destination to the [OpenSSH forwarding allowlist](https://man.openbsd.org/sshd_config#PermitOpen).
+Review the effective list if other services also request forwarding.
 Remote forwarding, agent forwarding and X11 forwarding stay off, and hosts
 without the option keep `AllowTcpForwarding no`.
 

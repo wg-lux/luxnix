@@ -913,13 +913,17 @@ def live_root_is_luks2() -> bool:
         return False
 
 
+class AlreadyEncrypted(migration.MigrationError):
+    """The local root is LUKS2 and there is no configured conversion to resume."""
+
+
 def refuse_encrypted_root(host: str) -> None:
     """Stop before planning a conversion for a host with nothing to convert."""
     if socket.gethostname().split(".", 1)[0] != host or not live_root_is_luks2():
         return
-    raise migration.MigrationError(
-        f"Root on {host} is already LUKS2-encrypted and it has no migration plan; "
-        "there is nothing to convert and nothing was planned",
+    raise AlreadyEncrypted(
+        f"Root on {host} is already LUKS2-encrypted and it has no migration plan. "
+        "No conversion needed.",
         fix=f"devenv shell luxnix inspect {host} verifies the encrypted mounts, "
         "secondary keys and administrator hash without changing anything. For "
         f"unlocking without a console see {REMOTE_UNLOCK_DOC}",

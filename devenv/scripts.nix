@@ -68,7 +68,9 @@ in
   '';
 
   luxnix.package = pkgs.zsh;
-  luxnix.exec = ''${migrationPath}${pkgs.uv}/bin/uv run python -m lx_administration.cli "$@"'';
+  luxnix.exec = ''${migrationPath}LUXNIX_EDITOR=${pkgs.nano}/bin/nano LUXNIX_WIZARD=${
+    pkgs.callPackage ../packages/lux-wizard { }
+  }/bin/lux-wizard ${pkgs.uv}/bin/uv run python -m lx_administration.cli "$@"'';
   boot-storage-setup.package = pkgs.zsh;
   boot-storage-migration.package = pkgs.zsh;
   boot-storage-setup.exec = ''${migrationPath}${pkgs.uv}/bin/uv run python -m lx_administration.storage.boot_setup "$@"'';

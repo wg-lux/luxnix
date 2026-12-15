@@ -14,6 +14,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 var systemctl string
@@ -180,6 +183,57 @@ func vocabularyPin(path string) (string, error) {
 	return "luxnix.lxAnnotateLocal.runtime.assets.studyVocabulary: " + string(data), nil
 }
 
+func weightFile(info fs.FileInfo) bool {
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return false
+	}
+	switch filepath.Ext(info.Name()) {
+	case ".safetensors", ".pt", ".pth":
+		return true
+	}
+	return false
+}
+
+// Only list one directory. Never read or deserialize a checkpoint while browsing.
+type weightListing struct {
+	Directory      string
+	Folders, Files []string
+}
+
+func browseWeights(dir string) (weightListing, error) {
+	var err error
+	if dir == "" {
+		dir, err = os.UserHomeDir()
+		if err != nil {
+			return weightListing{}, err
+		}
+	}
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return weightListing{}, errors.New("choose an absolute directory")
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || real != dir {
+		return weightListing{}, errors.New("choose an accessible, symlink-free directory")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return weightListing{}, err
+	}
+	result := weightListing{dir, []string{}, []string{}}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !utf8.ValidString(name) || strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+			continue
+		}
+		if entry.IsDir() {
+			result.Folders = append(result.Folders, name)
+		} else if info, err := entry.Info(); err == nil && weightFile(info) {
+			result.Files = append(result.Files, name)
+		}
+	}
+	return result, nil
+}
+
 // JSON flow mappings can be pasted directly into an inventory YAML list.
 func inventory(args []string) (string, error) {
 	if len(args) != 3 && len(args) != 6 {
@@ -193,9 +247,19 @@ func inventory(args []string) (string, error) {
 	entry := map[string]any{"name": name, "version": version, "source": info.Name()}
 	kind := "dtypes"
 	if !info.IsDir() {
-		ext := filepath.Ext(path)
-		if len(args) != 6 || (ext != ".safetensors" && ext != ".pt" && ext != ".pth") {
-			return "", errors.New("weights require a supported extension, model type, label set and label set version")
+		if len(args) != 6 || !weightFile(info) {
+			return "", errors.New("choose nonempty .safetensors, .pt or .pth weights and provide all model fields")
+		}
+		if !regexp.MustCompile("^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$").MatchString(info.Name()) ||
+			!regexp.MustCompile("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$").MatchString(name) ||
+			!regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.+-]*$").MatchString(version) {
+			return "", errors.New("invalid model filename, name or version for inventory")
+		}
+		for _, field := range args[1:5] {
+			if field == "" || strings.TrimSpace(field) != field || utf8.RuneCountInString(field) > 255 ||
+				strings.IndexFunc(field, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+				return "", errors.New("supply the exact model name, version, catalogue model type and ordered label set")
+			}
 		}
 		labelVersion, err := strconv.ParseUint(args[5], 10, 31)
 		if err != nil {
@@ -220,6 +284,16 @@ func inventory(args []string) (string, error) {
 func run(args []string) error {
 
 	switch {
+	case (len(args) == 1 || len(args) == 2) && args[0] == "browse-weights":
+		var dir string
+		if len(args) == 2 {
+			dir = args[1]
+		}
+		listing, err := browseWeights(dir)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(listing)
 	case len(args) > 0 && args[0] == "release":
 		return release(args[1:])
 	case len(args) == 2 && args[0] == "pin-vocabulary":
@@ -253,7 +327,7 @@ func run(args []string) error {
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		return cmd.Run()
 	default:
-		return errors.New("usage: lux-assets release plan | release apply SHA256 [--ask-sudo-password] | digest PATH | pin-vocabulary FILE.yml | pin PATH NAME VERSION [MODEL_TYPE LABELSET LABELSET_VERSION] | apply | status")
+		return errors.New("usage: lux-assets release plan | release apply SHA256 [--ask-sudo-password] | browse-weights [DIR] | digest PATH | pin-vocabulary FILE.yml | pin PATH NAME VERSION [MODEL_TYPE LABELSET LABELSET_VERSION] | apply | status")
 	}
 }
 func main() {

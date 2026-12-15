@@ -10,6 +10,10 @@ USAGE = """\
 Usage: luxnix [--profile <file.yml>] | <command> [options]
 
   setup              Show machine setup workflows and boot-LUKS helpers (default)
+  transfer MANIFEST  Preview local vault handoff (--apply to publish, --verify to check)
+  wizard             Review configuration, --apply it or run a setup stage
+  wizard network     Plan Ethernet, manage fleet addressing or connect this installer
+  wizard encrypt     Review disks and choose an in-place encryption step
   backup             Plan, list, verify or free local migration copies
   prepare            Save the migration plan (changes no disk; safe to repeat)
   status             Show migration stage and evidence (read-only; safe to repeat)
@@ -77,6 +81,7 @@ def main(argv: list[str] | None = None) -> None:
 
         catalog_path = Path(__file__).resolve().parents[1] / "devenv/commands.yml"
         catalog = cast(dict, load_unique_yaml_file(catalog_path))
+        print("New machine inventory draft: devenv shell luxnix wizard")
         print("Machine setup and inventory: docs/getting-started.md")
         print("Credential preparation: docs/machine-secrets-checklist.md")
         print("Installation and recovery: docs/boot-storage-quickstart.md\n")
@@ -85,6 +90,11 @@ def main(argv: list[str] | None = None) -> None:
         for entry in catalog["native_commands"]:
             if entry.get("installed_layout") == "boot-luks":
                 print(f"  {entry['usage']}\n    {entry['summary']}")
+        return
+    if command in {"wizard", "transfer"}:
+        from lx_administration import wizard
+
+        (wizard.main if command == "wizard" else wizard.transfer)(rest)
         return
     if command == "profile":
         from lx_administration.storage import fresh_install

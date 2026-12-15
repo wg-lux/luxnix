@@ -3,6 +3,7 @@
 Use this guide to prepare and install a LuxNix host. You can also inspect an
 existing configuration locally before deciding whether to deploy it.
 
+Start with the [inventory wizard](#inventory-wizard) for a new server or managed client.
 Choose [study client](#study-client) or [laptop](#laptop) first. A laptop
 used for a study needs both checklists. Then follow [installation](#install-a-host)
 and [first boot](#first-boot-and-registration) in order.
@@ -14,10 +15,203 @@ For a concise, machine-readable index of repository paths and commands, see
 [`luxnix.yml`](https://github.com/wg-lux/luxnix/blob/main/luxnix.yml). Its workflow risk labels distinguish read-only
 inspection from local-state and remote deployment operations.
 
+## Desktop wizard
+
+Use Python 3.12. On Linux and macOS, the launcher opens the desktop
+window when Tk is available. If Tk is missing or cannot open a window,
+the same command opens a local browser wizard. Windows uses Tk.
+Use `python3` in place of `python` if needed.
+
+Keep the launcher running during browser setup. If the browser does not
+open, paste the private link printed in the terminal into a browser on
+the same computer. The link expires after 15 minutes. **Cancel**,
+a successful terminal launch or displaying an in-window report ends the
+local server session. Closing the tab alone leaves it running until timeout
+or Ctrl+C. Credentials and disk approvals stay in the terminal.
+
+**From a GitHub checkout**, double-click `LuxNix.pyw` on Windows with Python
+file associations enabled, or run these commands from a terminal.
+
+```sh
+git clone https://github.com/wg-lux/luxnix.git
+cd luxnix
+python LuxNix.pyw
+```
+
+On NixOS, to explicitly use the Tk window, run
+`nix-shell -p 'python312.withPackages (p: [p.tkinter])' --run 'python LuxNix.pyw'`
+from the checkout.
+
+**From a wheel**, install the LuxNix administration package in an active
+Python 3.12 virtual environment. Substitute your wheel's filename.
+To produce the wheel from a reviewed checkout, run `uv build --wheel` first.
+
+```sh
+python -m pip install --force-reinstall ./dist/lx_administration-0.1.0-py3-none-any.whl
+luxnix-gui
+```
+
+The desktop entry point also works as `python -m lx_administration.gui`.
+Opening the window needs no Nix installation or network connection.
+
+For [administrator operations](#administrator-operations), use the other sections of the same window.
+
+1. Under **Setup**, choose machine setup, networking, profile validation, fresh installer
+   preparation, in-place encryption or inspection. For existing data, read
+   [Preserve an existing installation](boot-storage-quickstart.md#preserve-an-existing-installation).
+2. Select the trusted checkout on the Linux machine that will run the command.
+   It needs Nix and `devenv` on its path. On Linux, browse locally or choose SSH.
+   On Windows and macOS, use OpenSSH to reach Linux. Verify and save the host
+   key independently before launching. Use an SSH alias for custom ports or
+   identity files. Supply absolute paths on that machine. The launcher does
+   not upload profiles or copy a checkout.
+3. Review the destination, effects and Linux command. **Back** edits the
+   selection. **Open terminal** starts the selected workflow. On macOS,
+   allow Terminal automation when prompted. On Linux, install a terminal
+   such as xterm if none is detected. Enter credentials and approvals only
+   in that terminal. **Finish** closes the launcher and leaves the workflow
+   running.
+
+For **Encrypt in place**, select the step once in the window. **Status**
+is the default. **Show result here** displays saved progress or the result
+of **Verify**. Choose the terminal option if SSH or a hardware check needs
+an interactive prompt. **Start** and **Resume** can offer a RAM boot.
+Leave it off for signed staging. Review the target and disk serials in the
+terminal before giving any approval. Update the target checkout along
+with the launcher so both support `--step`.
+
+On Linux the launcher checks for an interactive terminal before reporting
+success. It tries other installed terminals if the first one fails. A
+delayed window cannot start a second copy of the reviewed command.
+The terminal stays open after completion so you can read the exit status.
+
+If **Encrypt in place** cannot open a terminal, open one yourself on the
+intended Linux machine. From the trusted checkout run
+`devenv shell`, then `luxnix wizard encrypt`. Check the displayed target before
+continuing. If the wizard reports an already encrypted root with no
+migration configured, use **Inspect encrypted storage** to check it.
+If a workflow started and the connection then dropped, check saved
+migration progress before retrying.
+
+Run hardware checks on the target. For a network change or reboot, keep
+independent console access in case SSH disconnects. Building an installer
+leaves disk erasure to the separately confirmed installer step.
+
+### Administrator operations
+
+Use your personal operator account. The launcher reviews a command before
+running it. The selected host and service enforce their existing permissions.
+Use absolute paths on the machine that runs the command. The launcher never
+uploads weights or credentials.
+
+**Host monitoring** — Choose **Check connectivity** for a single inventory
+host or group on a Linux controller. For **Monitor hosts**, use the local
+controller checkout on Linux with Devenv or macOS with `uv` and OpenSSH.
+Enter your personal SSH and LX-Annotate login and individual inventory
+hosts separated by commas or spaces. Open the loopback URL printed in the
+terminal and enter its session code. Keep the terminal open. Review CPU,
+GPU, disk space and transfers before separately confirming any video
+offload. Stop the dashboard with Ctrl+C. See the
+[monitoring guide](guides/lx-annotate-monitoring.md) for site permissions.
+The dashboard runs on the controller desktop because its port is private.
+
+**AI models** — On Linux locally or over SSH, use **Hash model weights**
+and **Prepare a model inventory entry** with a Nix-enabled checkout and
+the staged weights. Use **Browse** for the native file chooser on local
+Linux. The browser and remote picker run `lux-assets browse-weights` through
+Nix in the selected trusted checkout. Start in the operator's home folder
+and use **Parent folder** to navigate to a different location. Remote
+browsing requires a pinned SSH key and noninteractive SSH login. Only
+directory and file names return to the launcher. No upload takes place.
+
+Choose **Show result here** for the SHA-256 or inventory YAML. Compare
+the digest against the reviewed release. Supply the actual catalogue model
+type, version and ordered training label set. Review and deploy the YAML using
+the [asset guide](guides/lx-package-channel.md#install-local-models-and-lx-dtypes-packages).
+On a configured host, **Apply all deployed assets** restarts registration
+for every declared model, package and vocabulary. Earlier successes can
+persist after a later failure. Check asset status and validate inference
+before selecting a model. You can also list local Ollama models and
+inspect the server, loader and worker units. These host operations need
+the installed tools and no source checkout.
+
+**Virtualization shares** — Follow the [private browser access rollout](virtualization-guide.md#browser-access-for-a-team).
+After approving a private endpoint, choose **Create a reviewer share**,
+enter the center key and HTTPS origin, then check the preview. Save the
+`.url` shortcut and the `.txt` instructions for the reviewer. On desktops
+without a shortcut handler, open the URL in the instructions. Choose
+**Finish** after saving. This offline action checks syntax only. Verify
+routing, TLS, center roles and revocation separately. No DNS record,
+account, network route, VM or shared folder is created. For personal
+operator access, **Open an operator tunnel** runs the
+[scoped Firefox workflow](lx-annotate-remote-tunnel.md) from a local
+Linux checkout with XWayland. Never distribute operator credentials.
+
+## Start on bare metal
+
+1. On a working computer, back up anything on the destination disk and
+   USB stick. Download the [NixOS graphical ISO](https://nixos.org/download/)
+   for the target architecture. Verify the download against its published
+   checksum. Use an image writer to write the ISO to the USB stick, then
+   boot it from the target's UEFI boot menu. Connect Ethernet or Wi-Fi.
+2. Choose your starting environment.
+   - **Fresh LuxNix install** — Open a terminal in the live session. It
+     already has Nix. Skip the graphical installer. Keep inventory changes,
+     recovery information and encrypted credentials on separate persistent
+     storage or a controller. The live session disappears on reboot.
+   - **Plain NixOS first** — Follow the [NixOS installer](https://nixos.org/manual/nixos/stable/).
+     Choose language, keyboard, user and destination disk. Review encryption
+     and partition changes before installing. Reboot without the USB stick.
+     Use the existing-system workflow to keep this installation. A later
+     fresh installation would erase the selected disks.
+   - **Existing Linux controller** — Skip the USB steps. If Nix is missing
+     on a systemd machine with SELinux disabled and sudo available, download
+     and review the [official multi-user installer](https://nixos.org/download/).
+     Run these commands as your normal user and open a fresh terminal afterward.
+
+     ```bash
+     curl -fL --proto '=https' --tlsv1.2 https://nixos.org/nix/install -o install-nix
+     less install-nix
+     sh install-nix --daemon
+     ```
+
+3. Check Nix, then start a temporary shell with Git and
+   [Devenv](https://devenv.sh/getting-started/). The
+   [Nix features](https://nix.dev/manual/nix/stable/command-ref/conf-file.html)
+   below apply to this terminal. For a persistent installation, use
+   `nix profile install nixpkgs#devenv` and install Git if needed.
+
+   ```bash
+   nix --version
+   export NIX_CONFIG="${NIX_CONFIG:-}
+   extra-experimental-features = nix-command flakes"
+   nix shell nixpkgs#git nixpkgs#devenv
+   ```
+
+4. Use your existing deployment checkout if you have one. Otherwise clone
+   the project on persistent storage. From its root, prepare the
+   [local environment](development.md#prepare-the-local-environment-file)
+   and enter the project's shell.
+
+   ```bash
+   git clone https://github.com/wg-lux/luxnix.git
+   cd luxnix
+   if [ ! -e .env ]; then
+     (umask 077; printf 'HOME_DIR=%s\nWORKING_DIR=%s\n' "$HOME" "$PWD" >.env)
+   fi
+   devenv shell
+   ```
+
+5. Inside the shell, run `luxnix wizard`. Choose **First installation**
+   for explanations even when the checkout lists other machines. Empty
+   inventories start with explanations automatically. Type `:q` to cancel.
+   Follow the [inventory wizard](#inventory-wizard) below. Internet access
+   for downloads is separate from fleet VPN access.
+
 ## Who this is for
 
 - You are installing or reprovisioning a LuxNix host.
-- You have local console access for installation and a controller for later SSH access.
+- You have local console access for installation. A controller can be added later.
 - You want one reliable path from clone to first successful deploy.
 
 ## Components you need
@@ -26,7 +220,7 @@ inspection from local-state and remote deployment operations.
 - Nix with flakes enabled on the control machine
 - Devenv for cataloged tasks and shell wrappers
 - A local, git-ignored `.env` with `HOME_DIR` and `WORKING_DIR` ([Prepare the local environment file](./development.md#prepare-the-local-environment-file))
-- SSH keypair on the control machine (default: `~/.ssh/id_ed25519`)
+- For remote administration, an SSH keypair on the control machine
 
 Notes:
 - The Python admin package is part of this repository as `lx_administration/`.
@@ -169,7 +363,7 @@ continue with [Development](development.md).
      [Hardware Setup](./hardware-setup.md).
    - Ensure the host disk module applies `../encrypted-layout.nix`, the system
      has one EFI partition and one `cryptroot`, and the evaluated admin has
-     sudo, an explicit login key and a persistent hash file. Include new inputs
+     sudo and a persistent hash file. Verify SSH keys before remote use. Include new inputs
      and generated entries in the reviewed Git release. Use a clean checkout
      outside `/tmp` and retain its commit and lock-file digest.
 5. Run preflight checks:
@@ -202,6 +396,250 @@ continue with [Development](development.md).
      preserved only through the explicit migration workflow, never by fresh installation.
 8. Remove installer media after the installer reports success. Keep the
    journal, custody media and matching bundle available for recovery.
+
+## Inventory wizard
+
+LuxNix recommends safe defaults. Choose your own tools and services and
+run only the steps you need. A missing optional dependency should affect
+only the feature that uses it. For instance, optional hub secrets need not
+delay their consumers. When a value arrives, delivery restarts only the
+configured active units whose value changed.
+
+### Choose a workflow
+
+Run `devenv shell luxnix wizard`. If the inventory contains hosts, choose
+**Edit an existing machine**, **Define a new machine** or **First installation**.
+The hostname marker is a hint. Check the target yourself.
+
+At the opening prompt or purpose selection, type `network` for the
+[networking wizard](#networking-wizard) or `encrypt` for the
+[in-place encryption guide](boot-storage-quickstart.md) on this computer.
+You can also type `network` at the address prompt. Switching discards
+unsaved answers. Restart setup after finishing the other wizard.
+Direct entry points are `luxnix wizard network` and `luxnix wizard encrypt`.
+If the local root already uses LUKS2 and no migration is configured,
+the encryption wizard exits successfully and suggests a read-only inspection.
+
+The wizard checks local interface addresses against the configured
+inventory subnet. An absent match can mean an offline VPN, a new machine
+or a controller on another network. A match does not prove VPN connectivity.
+For a new host, Enter accepts the suggested inventory address when one is
+available. Check any reservations outside this checkout first. This
+reserves an address for Autoconf without configuring a tunnel.
+
+### Edit an existing machine
+
+Select the inventory host and choose settings, address or Autoconf.
+Settings opens a private copy of the host YAML in `VISUAL`, `EDITOR` or
+Nano. Use a waiting editor such as `code --wait`. Keep secrets out of YAML.
+Save and exit to review the diff. Changing an address updates inventory
+only. Check VPN routing and SSH identities separately.
+
+In a terminal, confirm the local edit, then decide separately whether to
+check and regenerate **all managed systems and homes**. Generation does
+not activate a system. You can also select generation without editing.
+For a patch to review later or a direct interactive edit, use one of these
+commands, replacing `<host>` with the inventory hostname.
+
+```bash
+devenv shell luxnix wizard --edit <host> --output "$HOME/host.patch"
+devenv shell luxnix wizard --edit <host> --apply
+```
+
+### First laptop, no server
+
+Use an encrypted working environment and a checkout for your network.
+The laptop can be its own controller. Reserve a hostname and an address
+in the configured inventory subnet. The address identifies the machine
+in Autoconf even before you set up the VPN. You do not need a reachable
+server, an SSH login, remote inference or a study center.
+
+```bash
+devenv shell luxnix wizard --local --apply
+```
+
+Choose `laptop`, confirm the permanent deployment checkout and review
+the summary. Use `r` to restart, `:q` to cancel or `y` to create the draft.
+With `--apply`, the wizard displays the diff, checks it, then asks before
+editing local inventory and any selected disk declaration. It does not
+commit, deploy, format disks or contact a secrets server. Keep your
+existing inventory if adding to a fleet. In a separate new network,
+`hosts.ini` can start with just an empty `[all]` section. Keep the shared
+role and group definitions. Review inherited users, keys, services and
+network settings independently.
+
+For a file review instead, omit `--apply`. Printing is the default.
+Output files must be new paths outside the checkout and use mode 0600.
+
+```bash
+devenv shell luxnix wizard --local --output "$HOME/new-machine.patch"
+git apply --stat "$HOME/new-machine.patch"
+git apply --check "$HOME/new-machine.patch"
+less "$HOME/new-machine.patch"
+```
+
+After review, apply the saved file once with `git apply "$HOME/new-machine.patch"`.
+This covers the inventory edits in [installation step 3](#install-a-host).
+The wizard prints a checklist. Repeat it with
+`devenv shell luxnix wizard --guide <host>`.
+
+1. Review the [laptop checklist](#laptop), including hardware and optional
+   Home Manager inputs. Run `devenv shell luxnix wizard run generate`.
+   It validates Autoconf before generation.
+2. Keep the initial [local Ansible Vault](vault-setup.md) on encrypted
+   storage. Review the generated inventory first. Bootstrap synchronizes
+   the inventory, so `--local-hostname` does **not** limit its scope.
+   Run `devenv shell luxnix wizard run bootstrap --local-hostname <host>`.
+   Confirm the local update, then follow [admin credentials](admin-passwords.md)
+   to import, validate and export the account credentials. Back up
+   `~/.lxv` independently and protect `~/.lxv.key` separately. Verify
+   recovery before erasing the only machine.
+3. Review and build the release, then follow the
+   [encrypted installation guide](boot-storage-quickstart.md). The wizard
+   forwards `run profile`, `run install`, `run inspect` and `run migrate`
+   to the corresponding existing commands. Use `run migrate` to preserve
+   existing data. The fresh installer checks the profile, password and
+   actual devices and asks for typed consent before erasure. Finish with
+   [cold boot checks](#first-boot-and-registration). Skip remote checks
+   until you want remote management.
+
+### Hardware and RAID
+
+On the target, run `devenv shell luxnix wizard --probe "$HOME/target.json"`.
+Transfer the report privately if using another controller. It includes
+serials. Pass `--hardware "$HOME/target.json"` to the wizard for CPU, RAM,
+graphics and storage recommendations. The wizard never substitutes the
+controller's disks. Review every by-id path and serial on the target.
+An apparently blank disk can still contain valuable data.
+
+Choose one fresh UEFI system disk or press Enter to defer selection. With
+enough separate disks, choose RAID1 with two members or RAID10 with four,
+then select the members explicitly. This adds an encrypted Btrfs archive
+at `/archive` and leaves root on a separate disk. Keep independent backups.
+See [storage arrays](storage-arrays.md) for additional layouts, monitoring
+and replacement procedures. Existing arrays require a separate migration
+plan. Only the fresh installer creates arrays and erases their members.
+
+### Networking wizard
+
+Run `devenv shell luxnix wizard network` and choose a workflow. Enter
+`:q` to cancel before activation. Only the live option needs NetworkManager
+and `nmcli`. The two Ethernet workflows use IPv4 and leave IPv6 automatic.
+
+1. **Plan Ethernet** on any controller. Enter the target interface name
+   from `ip link`, then accept DHCP or choose `static`. For static IPv4,
+   enter the reserved address with prefix and an on-link gateway, or leave
+   the gateway empty for a local subnet. Space-separated IPv4 DNS servers
+   replace DHCP DNS. Blank keeps DHCP DNS or leaves static DNS unset.
+   Review the summary and choose `y` to print YAML or `r` to restart.
+   Merge the keys into the single `host_nixos` mapping in
+   `ansible/inventory/host_vars/<host>.yml` via `luxnix wizard --edit <host>`.
+   Check competing profiles and address reservations before running
+   `luxnix wizard run generate`. The plan creates no files.
+2. **Fleet VPN and services** lists inventory reservations and approved
+   endpoints. Choose Edit and Address to change a reservation, or New to
+   select services for a new machine using the [site rules](#central-services-and-offload).
+   Existing edits offer a reviewed local diff in a terminal. New machines
+   print a patch. An inventory address does not connect a VPN.
+3. **Connect this installer** from its local console. Select a listed
+   Ethernet interface by name. Review the settings before typing
+   `connect <interface>`. This may interrupt SSH. NetworkManager activates
+   a memory-only profile with autoconnect off. Check the address and routes
+   in another console with `ip address` and `ip route` before confirming
+   the checkpoint. Without confirmation NetworkManager restores the prior
+   device configuration after 90 seconds. The temporary profile can remain
+   in memory until NetworkManager restarts. Use Plan Ethernet separately
+   for the installed system.
+
+### Central services and offload
+
+Omit `--local` to see the configured server choices. Local custody remains
+available for ordinary machines. The site default comes from the network
+and GPU client group settings. To add approved endpoints, edit
+`lx_administration/wizard-network.yml`. Both maps use inventory names
+as keys. Keep private credentials outside the repository.
+
+- Each `servers` entry supplies `url` (an HTTPS origin) and `backend`
+  (`vault` or `openbao`). Selecting one configures the client. Ordinary hosts get the client
+  authentication defaults without study-transfer certificates. Verify
+  routing, CA trust and host-specific enrollment separately. Never select
+  a different authority as an automatic fallback during outages.
+- A study workstation needs the configured site contract and matching
+  receiver. Enter an approved exact center key or select an existing one.
+  Check that both databases recognize the center. Only grant the enrollment
+  administrator group when you have reviewed its SSH restrictions.
+- Each `inference` entry supplies `url`, `provider` (`ollama` or `vllm`),
+  `model`, an approved `centers` list, and three runtime paths under
+  `/etc/secrets` or `/run/secrets` named `caFile`, `clientCertificateFile`
+  and `clientKeyFile`. Confirm mTLS, model availability and data-flow
+  authorization before use. Local inference remains selectable. Media
+  transfers still use the enrolled receiver. See [LLM settings](guides/llm-configuration.md).
+
+### Move selected local records to server custody
+
+Use a short-lived scoped token for a dedicated KV v2 mount on an initialized
+Vault or OpenBao server. Allow reads of selected data and metadata and
+creation of missing records under `custody/`. Deny overwrite and deletion.
+Keep this namespace separate from application tokens. Confirm the HTTPS
+origin and CA with the custodian and verify local backups first.
+
+Prepare an owner-private mode-0600 YAML manifest outside the checkout on
+protected storage. Use the actual encrypted record names from local vault
+metadata. The fields below are labels for your own values.
+
+```yaml
+version: 1
+target:
+  url: <approved HTTPS origin>
+  ca_file: <absolute path to the verified CA>
+  token_file: <absolute path to the protected short-lived token file>
+mount: <dedicated KV v2 mount name>
+records:
+  - <exact local password record name>
+  - <matching hash record name>
+```
+
+For mutual TLS also supply `client_cert_file` and `client_key_file` under
+`target`. Include both members of account pairs. Only explicitly named
+password and system-password records are supported. Master keys, host
+PSKs, private keys and server tokens stay outside this flow.
+
+```bash
+devenv shell luxnix transfer "$HOME/transfer.yml"
+devenv shell luxnix transfer "$HOME/transfer.yml" --apply
+devenv shell luxnix transfer "$HOME/transfer.yml" --verify
+```
+
+Preview contacts the server without writing. The Go workflow repeats
+preview before publication, asks for a typed confirmation and verifies
+every selected record afterward. It creates missing records at
+`custody/<record-name>` in the selected mount with field `value`.
+Matching values are unchanged. A conflict or deleted record stops the
+operation. After an interruption recheck the preview and rerun. Keep the
+local vault, backups and recovery key. Copying these records does not
+transfer machine identities or switch consumers. Test server recovery and
+enroll each client separately using [hub delivery](hub-secret-delivery.md)
+before moving any dependency to the server.
+
+### Add a server purpose
+
+Add a distinct ID in `lx_administration/machine-purposes.yml` with a
+`label` and a list of existing inventory `groups`. For example, after
+reviewing both groups for the intended web server, add this entry.
+
+```yaml
+web-server:
+  label: Base server with Nginx
+  groups: [base_server, nginx_host]
+```
+
+Keep reusable service settings in group variables. Optional `roles` lists
+existing role names with a boolean `.enable` option, as in the laptop entry.
+The wizard adds the Autoconf system group and `operator_unlocked_secrets`
+automatically. Pair `gpu_client` and `endoreg_client` to request study
+settings. Keep language and hub administration out of purpose groups.
+Preview the new choice, check its patch and evaluate the generated system
+before deployment.
 
 ## First boot and registration
 

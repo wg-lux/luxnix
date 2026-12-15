@@ -1,7 +1,63 @@
 # Apply one storage policy to host-owned hardware layouts. No runtime formatting.
 { config, lib }:
-layout:
+hostLayout:
 let
+  # Inventory arrays (luxnix.storage.arrays) join the host's own disks here, so
+  # they pass through the same encryption policy as every other partition.
+  arrays = config.luxnix.storage.arrays or { };
+  arrayDisks = lib.concatMapAttrs (
+    name: array:
+    builtins.listToAttrs (
+      lib.imap1 (
+        index: member:
+        lib.nameValuePair "array-${name}-${toString index}" {
+          type = "disk";
+          device = member;
+          content = {
+            type = "gpt";
+            partitions.member = {
+              label = "array-${name}-${toString index}";
+              size = "100%";
+              type = "FD00";
+              content = {
+                type = "mdraid";
+                inherit name;
+              };
+            };
+          };
+        }
+      ) array.members
+    )
+  ) arrays;
+  arrayDevices = lib.mapAttrs (name: array: {
+    type = "mdadm";
+    inherit (array) level;
+    metadata = "1.2";
+    content = {
+      type = "btrfs";
+      extraArgs = [
+        "-f"
+        "-L"
+        name
+      ];
+      subvolumes = lib.mapAttrs (subvolume: mountpoint: {
+        inherit mountpoint;
+        mountOptions = [
+          "subvol=${subvolume}"
+          "compress=zstd"
+          "noatime"
+        ];
+      }) array.subvolumes;
+    };
+  }) arrays;
+  layout = hostLayout // {
+    disko = hostLayout.disko // {
+      devices = hostLayout.disko.devices // {
+        disk = hostLayout.disko.devices.disk // arrayDisks;
+        mdadm = (hostLayout.disko.devices.mdadm or { }) // arrayDevices;
+      };
+    };
+  };
   enabled =
     config.luxnix.storage.operatorUnlocked.enable
     && config.luxnix.storage.operatorUnlocked.layout == "boot-luks";
@@ -132,7 +188,7 @@ let
   ) disks;
 in
 {
-  imports = layout.imports or [ ];
+  imports = hostLayout.imports or [ ];
   config = lib.mkMerge [
     (lib.mkIf (!enabled) (builtins.removeAttrs layout [ "imports" ]))
     (lib.mkIf enabled (

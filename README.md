@@ -6,6 +6,7 @@ LuxNix is a NixOS configuration framework for reproducible multi-host deployment
 
 | Goal | Entry point |
 | --- | --- |
+| Launch graphical setup on Windows, Linux or macOS | [Desktop wizard](docs/getting-started.md#desktop-wizard) |
 | Set up or deploy a host | [Getting Started](docs/getting-started.md) |
 | Browse operator and contributor guides | [Documentation Home](docs/index.md) · [Documentation Map](TABLE_OF_CONTENTS.md) |
 | Inspect paths, workflows, commands, and risks as data | [Project Map](luxnix.yml) · [Developer Command Catalog](devenv/commands.yml) |

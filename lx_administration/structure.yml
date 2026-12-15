@@ -10,6 +10,36 @@ boundaries:
   - Do not import upstream LX-Annotate business logic
   - Do not introduce secret or storage side effects at import time
 entrypoints:
+  - name: encryption-choices
+    file: encryption_choices.py
+    purpose: Share the in-place steps and RAM boot choices across the desktop, browser and Go interview.
+  - name: desktop-monitor
+    file: gui_monitor.py
+    purpose: Build personal monitoring and inventory connectivity commands.
+  - name: desktop-models
+    file: gui_models.py
+    purpose: Validate model metadata and build Lux assets and Ollama commands.
+  - name: desktop-shares
+    file: gui_shares.py
+    purpose: Produce reviewer instructions and a browser shortcut for an approved private HTTPS origin.
+  - name: desktop-admin
+    file: gui_admin.py
+    purpose: Define shared administration forms and route validated monitoring, model and sharing operations.
+  - name: browser-wizard
+    file: gui_browser.py
+    purpose: Provide a loopback-only setup window for Linux and macOS desktops without Tk.
+  - name: desktop-wizard
+    file: gui.py
+    purpose: Review setup steps on a desktop and launch the selected Linux checkout locally or over SSH.
+  - name: wizard-hardware
+    file: wizard_hardware.py
+    purpose: Observe fresh disk candidates and validate selections for the inventory wizard.
+  - name: wizard-transfer
+    file: wizard_transfer.py
+    purpose: Reconcile named local vault records with an approved KV v2 server via the Go transfer workflow.
+  - name: install-wizard
+    file: wizard.py
+    purpose: Create or edit inventory using machine-purposes.yml, offer Autoconf regeneration and route setup to the networking and local encryption wizards.
   - name: credential-generation
     file: password/generator.py
     purpose: Generate OS-random passwords and passphrases with pinned vocabulary and an enforced entropy floor.
@@ -51,6 +81,8 @@ dependencies:
     - ansible
     - autoconf
     - conf
+    - packages
+    - scripts
   external:
     - Pydantic
     - PyYAML

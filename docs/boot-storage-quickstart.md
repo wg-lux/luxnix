@@ -103,8 +103,11 @@ checks the release and host configuration. The live installer verifies hardware.
 The supported layout is one GPT disk with an EFI partition and a LUKS2 Btrfs root,
 unlocked by passphrase at the console. The host configuration supplies the
 subvolumes. The installer also supports independent LUKS2 Btrfs data disks
-with their keys on encrypted root. Arrays, remote initrd SSH and signed first
-installation need their own integration.
+with their keys on encrypted root and declared [data arrays](storage-arrays.md).
+Remote initrd SSH and signed first installation need separate integration.
+A fresh console install requires a working administrator password and sudo.
+Add an SSH key when you need remote administration. The installer verifies
+the password before erasure even if SSH is unavailable.
 
 Build from the controller with the same reviewed file.
 
@@ -205,6 +208,23 @@ dataset still needed elsewhere. Consent to erase comes from this operation's
 profile alone.
 
 ## Preserve an existing installation
+
+On the installed machine, run `devenv shell luxnix wizard encrypt` to review
+the configured host, disk serials and sizes. Use `--host <host>` if local detection
+fails. Choose one step by name or number. At either confirmation, use
+`b` to return to the menu or `:q` to cancel. Enter at the final prompt cancels.
+The [desktop wizard](getting-started.md#desktop-wizard) passes the selected
+step directly. For example, `luxnix wizard encrypt --step status` skips the
+menu. Only `--step start` and `--step resume` accept `--launch-ram`.
+The storage guide keeps its own hardware checks and typed approvals.
+
+- `status` shows saved progress. `check` sets up recovery media and checks
+  disks and credential custody against an existing plan.
+- `start` runs the guide with `--backup`. Pause writes first and keep a tested
+  independent backup. Use `resume` to continue without another local copy.
+  Both offer `--launch-ram` separately. Decline for signed staging.
+- `verify` checks the disk against the plan. For custom backup locations,
+  use the direct commands below.
 
 If the migration RAM terminal is already open, go straight to the
 [console checklist](migration-environment.md#already-at-the-ram-terminal).

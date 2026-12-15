@@ -168,20 +168,20 @@ def test_encrypted_registration(plan):
     LabelSet.objects.create(name="asset_labels", version=1)
     source = get_runtime_paths().weights_import / "sample.safetensors"
     source.write_bytes(b"synthetic weight bytes for storage verification")
-    pin = dict(
-        name=model.name,
-        version="1",
-        model_type="asset_type",
-        labelset="asset_labels",
-        labelset_version=1,
-        source=source.name,
-        sha256="0" * 64,
+    entry = subprocess.check_output(
+        [HELPER, "pin", source, model.name, "1", "asset_type", "asset_labels", "1"], text=True
     )
+    key, payload = entry.split("\n  - ", 1)
+    assert key == "luxnix.lxAnnotateLocal.runtime.assets.models:"
+    pin = json.loads(payload)
+    digest = pin["sha256"]
+    assert digest == hashlib.sha256(source.read_bytes()).hexdigest()
+    pin["sha256"] = "0" * 64
     plan["models"].append(pin)
     with pytest.raises(ValueError, match="SHA-256"):
         deploy(plan, HELPER)
     assert not ModelMeta.objects.filter(model=model).exists()
-    pin["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+    pin["sha256"] = digest
     deploy(plan, HELPER)
     source.unlink()
     deploy(plan, HELPER)

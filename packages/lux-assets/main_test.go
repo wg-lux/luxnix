@@ -112,3 +112,46 @@ func TestInventory(t *testing.T) {
 		t.Fatal("missing model metadata")
 	}
 }
+
+func TestWeightPicker(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	folder := filepath.Join(root, "staging area")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.pt", "b.pth", "net.safetensors", "note.txt", "bad\nname.pt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("synthetic"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "empty.pt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.pt", "staging area"} {
+		if err := os.Symlink(filepath.Join(root, name), filepath.Join(root, "link-"+name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := browseWeights("")
+	if err != nil || result.Directory != root || strings.Join(result.Folders, ",") != "staging area" ||
+		strings.Join(result.Files, ",") != "a.pt,b.pth,net.safetensors" {
+		t.Fatal(result, err)
+	}
+	for _, bad := range []string{".", root + "/../", filepath.Join(root, "link-staging area")} {
+		if _, err := browseWeights(bad); err == nil {
+			t.Fatal(bad)
+		}
+	}
+	pin := []string{filepath.Join(root, "net.safetensors"), "demo", "1", "classifier", "labels", "2"}
+	if _, err := inventory(pin); err != nil {
+		t.Fatal(err)
+	}
+	for i, bad := range []string{filepath.Join(root, "link-a.pt"), "-demo", "1 beta", " ", "labels\nother", "-1"} {
+		change := append([]string(nil), pin...)
+		change[i] = bad
+		if _, err := inventory(change); err == nil {
+			t.Fatal(change)
+		}
+	}
+}

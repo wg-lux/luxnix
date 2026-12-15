@@ -24,6 +24,8 @@ from lx_administration.yaml import load_unique_yaml_file
 
 
 Error = migration.MigrationError
+# Supported RAID levels, as offered by luxnix.storage.arrays.
+MINIMUM_MEMBERS = {1: 2, 10: 4}
 
 
 def validate_profile(spec: dict) -> None:
@@ -95,8 +97,26 @@ def profile_main(argv: list[str]) -> None:
         parser.exit(1, f"Profile creation stopped: {error}\n")
 
 
+def declared_arrays(config: dict) -> dict:
+    return config.get("in_place", {}).get("array_members", {})
+
+
 def validate_config(config: dict) -> None:
-    migration.validate_in_place(config)
+    migration.validate_in_place(config, allow_arrays=True)
+    layout = config["in_place"]
+    arrays = declared_arrays(config)
+    members = [m for array in arrays.values() for m in array["members"]]
+    if (
+        set(arrays) != set(layout["arrays"])
+        or len(set(members)) != len(members)
+        or not set(members) <= set(config["disks"].values())
+        or any(a["level"] not in MINIMUM_MEMBERS for a in arrays.values())
+        or any(len(a["members"]) < MINIMUM_MEMBERS[a["level"]] for a in arrays.values())
+    ):
+        raise Error(
+            "Declare arrays in luxnix.storage.arrays: level 1 with two or level 10 "
+            "with four distinct disks (docs/storage-arrays.md)"
+        )
     if config["secure_boot"] or config["remote_unlock"]["enable"]:
         raise Error(
             "Console unlock only; signed/remote installation needs a separate profile"
@@ -116,11 +136,10 @@ def validate_config(config: dict) -> None:
         or not admin["normal"]
         or not admin["wheel"]
         or not admin["hash_file"]
-        or not admin["keys"]
     ):
-        raise Error(
-            "Prepare a normal administrator with sudo, a password file and SSH keys"
-        )
+        raise Error("Prepare a normal administrator with sudo and a password file")
+    if not admin["keys"]:
+        print("Console access only. Add a verified public key before remote administration.", file=sys.stderr)
 
 
 def nix_string(value: str) -> str:
@@ -156,6 +175,7 @@ def prepare(profile: Path) -> str:
       pkgs = h.pkgs; source = f.outPath;
       inherit (h.config.system.build) diskoScript;
       disks = h.config.disko.devices.disk;
+      arrays = h.config.disko.devices.mdadm;
       closure = h.config.system.build.toplevel;
       plan = builtins.fromJSON {nix_string(json.dumps(plan))};
     }}"""
@@ -310,6 +330,11 @@ def confirm(plan: dict, resume: bool = False) -> None:
             f"{operation} {disk['path']} — serial {disk['serial']} "
             f"— {disk['size_bytes']} bytes"
         )
+    for name, array in declared_arrays(plan["config"]).items():
+        print(
+            f"Array {name}: RAID{array['level']} over {len(array['members'])} disks: "
+            + ", ".join(array["members"])
+        )
     if resume:
         print("Continue installation on the verified existing layout; no formatting.")
     else:
@@ -336,6 +361,39 @@ def verify_named_devices(plan: dict, disks: set[int]) -> None:
                 raise Error("A partition label or mapper name belongs to another disk")
 
 
+def verify_existing_arrays(plan: dict, disks: set[int]) -> None:
+    """Formatting stops old arrays; never stop one that also uses another disk."""
+    for disk in plan["spec"]["disks"]:
+        tree = json.loads(
+            migration.run(
+                "lsblk", "--json", "--paths", "--output", "NAME,TYPE", disk["path"]
+            )
+        )["blockdevices"]
+        for device in migration.walk(tree):
+            if device["type"].startswith(("raid", "md")) and not (
+                migration.device_disks(device["name"]) <= disks
+            ):
+                raise Error(
+                    "An existing array on a selected disk also uses an unselected disk; "
+                    "review the hardware"
+                )
+
+
+def verify_created_arrays(plan: dict, sysfs: Path = Path("/sys/block")) -> None:
+    """Require every declared member in the running array, not only a mounted filesystem."""
+    for name, array in declared_arrays(plan["config"]).items():
+        device = Path("/dev/md") / name
+        state = sysfs / device.resolve(strict=True).name / "md"
+        expected = {os.stat(member).st_rdev for member in array["members"]}
+        if (
+            migration.device_disks(str(device)) != expected
+            or (state / "level").read_text().strip() != f"raid{array['level']}"
+            or int((state / "raid_disks").read_text()) != len(expected)
+            or int((state / "degraded").read_text()) != 0
+        ):
+            raise Error(f"Array {name} differs from its declaration or is degraded")
+
+
 def preflight(
     plan: dict, state: Path, credentials: Path
 ) -> tuple[set[int], dict[str, bytes]]:
@@ -344,6 +402,7 @@ def preflight(
     independent(state, disks)
     independent(credentials, disks)
     migration.verify_unmounted_targets(plan)
+    verify_existing_arrays(plan, disks)
     verify_named_devices(plan, disks)
     if Path("/mnt").is_symlink() or os.path.ismount("/mnt"):
         raise Error("/mnt must be an unused installer mountpoint")
@@ -386,6 +445,7 @@ def recovery_check(
     verify_named_devices(plan, disks)
     if migration.verify_layout(plan, disks) != record["mounts"]:
         raise Error("Mounted filesystems differ from the recorded storage checkpoint")
+    verify_created_arrays(plan)
     values = credential_files(plan, credentials)
     verify_credential_copies(
         values, allow_missing=record["status"] != "installed-awaiting-cold-boot"
@@ -408,6 +468,7 @@ def install(
         disks = migration.probe_disks(plan)
         migration.verify_installer(disks)
         migration.verify_unmounted_targets(plan)
+        verify_existing_arrays(plan, disks)
         verify_named_devices(plan, disks)
         print("Target verified. No changes made; add --apply to install.")
         return
@@ -470,6 +531,7 @@ def install(
                     [plan["disko_script"]], check=True, env=env, pass_fds=lock_fds
                 )
                 identities = migration.verify_layout(plan, disks)
+                verify_created_arrays(plan)
                 # Durable identity precedes credentials and system installation.
                 record.update(status="storage-ready", mounts=identities)
                 atomic_json(journal, record)
