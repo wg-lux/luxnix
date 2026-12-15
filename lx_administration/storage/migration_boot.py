@@ -554,6 +554,10 @@ def build(args) -> None:
         raise ValueError("RAM image exceeds the reviewed ESP size budget")
     if sb.reviewed_source(root, root / "ansible/inventory/hosts.ini") != revision:
         raise ValueError("Source changed during the build")
+    if getattr(args, "before_stage", None) and not args.sign:
+        # The guide stages immediately. Reuse the verified Nix output directly.
+        args.output = output
+        return
     # Signing is only reachable for an image built above from the reviewed source.
     args.output.mkdir(parents=True, exist_ok=False)
     destination = args.output / images[0].name
@@ -617,10 +621,10 @@ def prepare(args) -> None:
             "Console-approved boot requires --allow-unverified-boot; "
             "for firmware-authenticated boot use build --boot-trust secure-boot --sign"
         )
-    directory = Path.home() / ".local/state/luxnix/migration-boot" / host
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # Never select an older ~/migration-<host> bundle, even on a repeated run.
-    args.output = Path(tempfile.mkdtemp(prefix="build-", dir=directory)) / "bundle"
+    if not args.before_stage:
+        directory = Path.home() / ".local/state/luxnix/migration-boot" / host
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        args.output = Path(tempfile.mkdtemp(prefix="build-", dir=directory)) / "bundle"
     args.boot_trust, args.console, args.sign = "local-console", "tty1", False
     build(args)
     args.bundle = args.output
@@ -632,6 +636,8 @@ def prepare(args) -> None:
         args.sha256 = digest(args.image)
         args.before_stage(image_spec(args.image), args.sha256)
     local_stage(args)
+    if args.before_stage:
+        return  # The guide verifies the entry before offering a restart.
     if args.apply:
         print(
             "One-shot migration boot armed. Reboot when ready, approve BOOT UNVERIFIED "
@@ -844,10 +850,8 @@ def local_stage(args) -> None:
             raise ValueError(f"--{name} must be a regular file: {path}")
         setattr(args, name, path)
     args.sha256 = args.sha256 or digest(args.image)
-    print(
-        f"Stage {args.host}: {args.image}; recovery {args.recovery}; ESP {args.esp}",
-        flush=True,
-    )
+    if not getattr(args, "before_stage", None):
+        print(f"Stage {args.host}: {args.image}; recovery {args.recovery}; ESP {args.esp}", flush=True)
     if os.geteuid() == 0:
         stage(args)
         return
@@ -860,19 +864,64 @@ def local_stage(args) -> None:
         "-B",
         "-m",
         "lx_administration.storage.migration_boot",
-        "stage",
-        args.host,
     ]
+    options = ["stage", args.host]
     for name in ("image", "payload", "sha256", "certificate", "recovery", "esp"):
-        command.extend(["--" + name, str(getattr(args, name))])
-    for name in ("apply", "allow_unverified_boot"):
-        if getattr(args, name):
-            command.append("--" + name.replace("_", "-"))
-    subprocess.run(command, check=True)
+        options.extend(["--" + name, str(getattr(args, name))])
+    if args.allow_unverified_boot:
+        options.append("--allow-unverified-boot")
+    command.extend(options)
+    if args.apply:
+        command.append("--apply")
+    try:
+        subprocess.run(command, check=True)
+    except subprocess.CalledProcessError:
+        if getattr(args, "before_stage", None):
+            preview = shlex.join(["devenv", "shell", "migration-boot", *options])
+            print(f"Verify this build without arming it:\n{preview}", flush=True)
+        raise
 
 
 def entry_name(host: str, sha256: str) -> str:
     return f"{MIGRATION_PREFIX}{host}-{sha256[:16]}.conf"
+
+
+def entry_contents(host: str, entry: str) -> bytes:
+    return (
+        f"title LuxNix migration ({host})\n"
+        f"efi /EFI/LuxNixMigration/{entry.removesuffix('.conf')}.efi\n"
+    ).encode()
+
+
+def review_replacement(esp: Path, previous: str, entry: str, spec: dict, apply: bool) -> None:
+    """Only an attended update of our own console entry may displace a pending boot."""
+    host = spec["host"]
+    conflict = ValueError(
+        f"The computer already has a boot entry scheduled: {previous}. "
+        "It does not match this migration. Leave it intact and check sudo bootctl status."
+    )
+    if spec.get("boot_trust") != "local-console" or not re.fullmatch(
+        rf"{re.escape(MIGRATION_PREFIX + host)}-[0-9a-f]{{16}}\.conf", previous
+    ):
+        raise conflict
+    config = esp / "loader/entries" / previous
+    image = esp / "EFI/LuxNixMigration" / (previous.removesuffix(".conf") + ".efi")
+    if (
+        any(p.resolve() != p or not p.is_file() for p in (config, image))
+        or config.read_bytes() != entry_contents(host, previous)
+        or entry_name(host, digest(image)) != previous
+    ):
+        raise conflict
+    old = image_spec(image)
+    if any(old.get(k) != spec[k] for k in (
+        "host", "hardware_uuid", "target_serials", "recovery", "boot_trust"
+    )):
+        raise conflict
+    print(f"Update next boot only: {previous} -> {entry}. Normal default unchanged.")
+    if apply:
+        phrase = f"UPDATE {host}"
+        if not sys.stdin.isatty() or input(f"Type {phrase} to replace the scheduled boot: ").strip() != phrase:
+            raise ValueError("Scheduled boot unchanged")
 
 
 def stage(args) -> None:
@@ -944,14 +993,10 @@ def stage(args) -> None:
             )
 
     require_default(esp, entry)
+    require_capacity()
     oneshot = loader_variable("LoaderEntryOneShot")
     if oneshot and oneshot != entry:
-        raise ValueError(
-            "The computer already has a boot entry scheduled for its next restart. "
-            "In the boot menu, check whether it is the intended LuxNix migration "
-            "entry. Use it if it matches, or let the scheduled boot finish and rerun."
-        )
-    require_capacity()
+        review_replacement(esp, oneshot, entry, spec, args.apply)
     if not args.apply:
         print(f"Verified {args.host}: stage {entry}; no boot state changed")
         return
@@ -961,7 +1006,7 @@ def stage(args) -> None:
     with os.fdopen(lock_fd, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         require_default(esp, entry)
-        if loader_variable("LoaderEntryOneShot") not in (None, "", entry):
+        if loader_variable("LoaderEntryOneShot") != oneshot:
             raise ValueError("Another one-shot boot was armed during staging")
         require_capacity()
         for directory in (esp / "EFI/LuxNixMigration", esp / "loader/entries"):
@@ -985,14 +1030,11 @@ def stage(args) -> None:
         publish(image, content)
         if not local_console:
             sb.run("sbverify", "--cert", args.certificate, image)
-        publish(
-            esp / "loader/entries" / entry,
-            (
-                f"title LuxNix migration ({args.host})\n"
-                f"efi /EFI/LuxNixMigration/{name}.efi\n"
-            ).encode(),
-        )
-        sb.run("bootctl", "--esp-path", esp, "set-oneshot", entry)
+        publish(esp / "loader/entries" / entry, entry_contents(args.host, entry))
+        if loader_variable("LoaderEntryOneShot") != oneshot:
+            raise ValueError("Scheduled boot changed during publication")
+        if oneshot != entry:
+            sb.run("bootctl", "--esp-path", esp, "set-oneshot", entry)
         if loader_variable("LoaderEntryOneShot") != entry:
             raise ValueError("Firmware did not retain the requested one-shot entry")
     print(
@@ -1444,6 +1486,11 @@ def main(argv=None, *, before_stage=None) -> None:
             next_step = (
                 "approve the exact phrase at the computer's screen or restart into "
                 "the installed system and run `devenv shell luxnix migrate`"
+            )
+        elif args.command in {"stage", "prepare"} and args.apply:
+            next_step = (
+                "check `sudo bootctl status` before retrying or restarting. "
+                "See docs/migration-environment.md#one-shot-boot-recovery"
             )
         else:
             command = shlex.join(["devenv", "shell", "migration-boot", *argv])

@@ -339,13 +339,10 @@ explains each item.
    devenv shell luxnix migrate --backup --launch-ram
    ```
 
-   Keep Devenv and Git under your own account. If firmware access is restricted,
-   the guide uses sudo to read the one-shot entry after staging.
-   It checks the entry again before reboot. Leave EFI permissions unchanged.
-   If a run printed `Armed` and then failed on `LoaderEntryOneShot`, keep the
-   recovery drive connected. Compare the one-shot entry in `sudo bootctl status`
-   with the exact ID printed after `Armed`. If they match and the plan is unchanged,
-   continue with the attended restart. If either check fails, stop and investigate.
+   **Resuming?** Run `devenv shell luxnix migrate --launch-ram` without `--backup`.
+   If you saw `already has a boot entry scheduled`, `Armed` or `LoaderEntryOneShot`, check
+   [one-shot boot recovery](migration-environment.md#one-shot-boot-recovery)
+   before retrying or restarting.
 
    The guide checks hardware and credentials, records recovery evidence, then
    offers a [PostgreSQL and file copy](boot-storage-migration.md#local-application-copies)
@@ -353,7 +350,7 @@ explains each item.
    to choose another filesystem. Keep an independently tested backup off the
    target disk. To skip the extra copy on the first run, use
    `devenv shell luxnix wizard encrypt --step start-no-backup --launch-ram`
-   instead. Choose `resume` for an existing migration.
+   instead.
    If your host requires USB boot checks, type `VERIFIED` only after testing.
    The guide copies its source to `/recovery/luxnix-state/sources/<revision>`.
 3. **Convert.** For console-approved boot, check the displayed machine, revision

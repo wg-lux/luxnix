@@ -835,12 +835,13 @@ def advance(
     return next_step(state)
 
 
-def save_plan(spec: dict, state: Path) -> None:
+def save_plan(spec: dict, state: Path, *, active: Path | None = None) -> None:
     plan = migration.plan_spec(spec, state)
     prepare(state)
     if not migration.installer_environment():
-        migration.publish_source(state, plan)
-    success(PLAN_SAVED)
+        migration.publish_source(active or state, plan)
+    if active is None:
+        success(PLAN_SAVED)
 
 
 SELECTING_DOC = "docs/boot-storage-migration.md#selecting-a-host-for-migration"
@@ -1027,7 +1028,7 @@ def refresh_plan(state: Path, spec: dict) -> None:
 
 
 def _refresh_plan(state: Path, spec: dict) -> None:
-    from lx_administration.storage import secret_preflight
+    from lx_administration.storage.migration_boot import SETTINGS_FILE
 
     plan = saved_plan(state)
     if plan is None:
@@ -1037,10 +1038,9 @@ def _refresh_plan(state: Path, spec: dict) -> None:
         key for key in saved_spec.keys() | spec.keys()
         if saved_spec.get(key) != spec.get(key)
     )
-    untouched = False
-    if plan_has_started(state):
-        untouched = stopped_before_any_change(state)
-    if plan_has_started(state) and not untouched:
+    started = plan_has_started(state)
+    untouched = started and stopped_before_any_change(state)
+    if started and not untouched:
         if changed:
             raise migration.MigrationError(
                 f"Autoconf changed {', '.join(changed)} after this plan started; "
@@ -1054,19 +1054,22 @@ def _refresh_plan(state: Path, spec: dict) -> None:
         migration.source_identity(Path(spec["checkout"])) == plan["source"]
     ):
         return
-    kept = state.with_name(f"{state.name}.superseded-{uuid4().hex[:8]}")
-    if secret_preflight.privileged("mv", "-n", str(state), str(kept)).returncode:
-        raise migration.MigrationError(f"Could not move {state} aside; nothing changed")
-    print(
-        "\nThe checkout or Autoconf changed "
-        + (
-            "and the earlier run stopped before any disk change"
-            if untouched
-            else "before this plan started"
+    # Build beside the active plan. The exchange publishes plan, progress and
+    # journal together and leaves the previous evidence in private history.
+    history = state.parent / ".plan-history"
+    history.mkdir(mode=0o700, exist_ok=True)
+    migration.private_path(history, directory=True)
+    candidate = history / f"{state.name}-{plan['plan_id'][:12]}-{uuid4().hex[:8]}"
+    save_plan(spec, candidate, active=state)
+    settings = state / SETTINGS_FILE
+    if not changed and settings.exists():
+        migration.private_path(settings)
+        atomic_create_file(
+            destination=candidate / SETTINGS_FILE, content=[settings.read_bytes()], file_mode=0o600
         )
-        + f", so the plan is replaced. Old plan kept at {kept}"
-    )
-    save_plan(spec, state)
+    migration.run("mv", "--exchange", "--no-copy", "-T", "--", str(candidate), str(state))
+    reason = "The earlier run stopped before any disk change. " if untouched else ""
+    success(f"{reason}Updated the plan at {state}. Recovery checks will run again.")
 
 
 def configured_target(config_path: Path, host: str) -> tuple[dict, Path]:

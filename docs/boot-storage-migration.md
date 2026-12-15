@@ -275,7 +275,8 @@ boot_storage:
 
 The block becomes part of the plan, so changing an active setting requires a new
 plan. The retired `backup` setting can be removed from older configurations.
-gc-06 requires a staged migration boot. Its inherited legacy container entries
+gc-06 requires a staged migration boot. For `LoaderEntryOneShot` or a failed restart,
+see [one-shot boot recovery](migration-environment.md#one-shot-boot-recovery). Its inherited legacy container entries
 are cleared because inspection confirmed those images are absent.
 
 #### Operator policy for services on a plaintext root
@@ -307,17 +308,23 @@ and pinned source are available on the target's independent recovery media.
 
 ### Replacing a saved plan
 
-Status, next-step inspection, verification and previews only read. Planning or the
-guide replaces an outdated plan that has **not started**, keeping the previous one
-as `<state>.superseded-<id>`. A plan has not started while its install is pending
-and its provisioning journal is absent or `planned`; check `progress.json` and
-`provision.json` if unsure. A conversion that stopped before encryption began,
-for example at the filesystem check, counts the same: when the journal is
-`running` or `interrupted` but the root and every planned data partition are
-still plaintext Btrfs by their own metadata, a changed checkout replaces the
-plan. Other started plans continue through
-[recovery review](#interrupted-setup). A replacement collects fresh preflight and
-recovery evidence; keep plan revisions, receipts and journals unedited.
+Run `devenv shell luxnix migrate --launch-ram` from the reviewed checkout.
+The guide uses one active plan at `/recovery/luxnix-state/<host>`. There is
+no need to select a `.superseded-*` directory. Check `devenv shell luxnix status`
+to see the active plan ID.
+
+- **Same inputs and revision** reuse the plan and its valid evidence.
+- **New revision or configuration** builds an updated plan before switching
+  directories atomically. A failed build leaves the current plan usable.
+  With unchanged host inputs, the guide carries over `migration-settings.yml`.
+  Recovery checks run again for the new plan ID. Previous evidence stays under
+  `/recovery/luxnix-state/.plan-history/`.
+- **Conversion started** keeps its plan. An interrupted attempt can update
+  only if installation is pending and every target still probes as plaintext
+  Btrfs. Otherwise follow [interrupted setup](#interrupted-setup).
+
+Inspection and previews never replace a plan. For an older scheduled RAM
+image, see [update a scheduled boot](migration-environment.md#update-a-scheduled-boot).
 
 ### In-place root encryption
 

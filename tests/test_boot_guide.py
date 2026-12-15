@@ -336,10 +336,10 @@ def test_rerun_publishes_saved_source_before_handoff(monkeypatch, tmp_path, mode
 
 
 @pytest.mark.parametrize(
-    "case", ["success", "secure", "changed", "decline", "later", "replaced", "denied"]
+    "case", ["success", "secure", "changed", "decline", "later", "replaced", "denied", "stage", "restart"]
 )
 def test_launch_requires_matching_plan_and_separate_approvals(
-    case, monkeypatch, tmp_path
+    case, monkeypatch, tmp_path, capsys
 ):
     from contextlib import nullcontext
     from lx_administration.storage import migration_boot as boot
@@ -387,9 +387,13 @@ def test_launch_requires_matching_plan_and_separate_approvals(
     monkeypatch.setattr(setup, "snapshot_disks", lambda _: None)
     monkeypatch.setattr(setup, "next_step", lambda _: ready)
     monkeypatch.setattr("builtins.input", lambda _: next(replies))
-    monkeypatch.setattr(
-        guide.recovery_media, "privileged", lambda *args: events.append(args)
-    )
+
+    def reboot(*args):
+        events.append(args)
+        if case == "restart":
+            raise boot.subprocess.CalledProcessError(1, args)
+
+    monkeypatch.setattr(guide.recovery_media, "privileged", reboot)
 
     def build(args, before_stage):
         assert args == [
@@ -409,6 +413,8 @@ def test_launch_requires_matching_plan_and_separate_approvals(
             },
             "c" * 64,
         )
+        if case == "stage":
+            raise boot.subprocess.CalledProcessError(1, args)
         events.append("armed")
 
     monkeypatch.setattr(boot, "main", build)
@@ -418,14 +424,21 @@ def test_launch_requires_matching_plan_and_separate_approvals(
         "decline": migration.Stopped,
         "replaced": migration.MigrationError,
         "denied": migration.MigrationError,
+        "stage": migration.MigrationError,
+        "restart": migration.MigrationError,
     }.get(case)
     with pytest.raises(error) if error else nullcontext() as caught:
         guide.launch(tmp_path, ready, "127.0.0.1/32")
-    if case == "denied":
-        assert expected in caught.value.fix
+    if case in {"denied", "replaced", "stage", "restart"}:
+        fix = caught.value.fix
+        assert expected in fix and ready.plan_id in fix
+        assert "sudo bootctl status" in fix and "devenv shell luxnix status" in fix
+        assert "--apply" not in fix and "--launch-ram" not in fix
+    if case == "later":
+        assert expected in capsys.readouterr().out
     assert events == (
         ["armed", ("systemctl", "reboot")]
-        if case == "success"
+        if case in {"success", "restart"}
         else ["armed"]
         if case in {"later", "replaced", "denied"}
         else []

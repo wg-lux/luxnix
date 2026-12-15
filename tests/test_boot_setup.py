@@ -521,17 +521,14 @@ def test_autoconf_target_reuses_plan_and_blocks_drift(state, tmp_path, monkeypat
     # An unstarted outdated plan is set aside, never deleted, and saved anew.
     progress["install"]["status"] = "pending"
     migration.atomic_json(selected / "progress.json", progress)
-    moved, saved = [], []
-    monkeypatch.setattr(
-        secret_preflight,
-        "privileged",
-        lambda *command: moved.append(command) or SimpleNamespace(returncode=0),
-    )
-    monkeypatch.setattr(setup, "save_plan", lambda spec, state: saved.append(spec))
+    (selected / "migration-settings.yml").write_text("old target")
+    fake_plan_build(monkeypatch, plan)
     changed, _ = setup.configured_target(config_path, "gc-09")
-    assert moved[0][:3] == ("mv", "-n", str(selected))
-    assert ".superseded-" in moved[0][3]
-    assert saved == [changed] and changed["disks"][0]["serial"] == "changed"
+    assert migration.load_plan(selected)["spec"] == changed
+    assert changed["disks"][0]["serial"] == "changed"
+    assert not (selected / "migration-settings.yml").exists()
+    previous, = (selected.parent / ".plan-history").iterdir()
+    assert migration.load_plan(previous) == plan
     with pytest.raises(migration.MigrationError, match="gc-02 has no boot storage"):
         setup.configured_target(config_path, "gc-02")
     raw["boot_storage"]["state_root"] = None
@@ -685,32 +682,65 @@ with m.installer_lock() as global_fd, m.locked_state(Path(sys.argv[2])) as state
             os.kill(child, 15)
 
 
-def test_replacement_keeps_stable_lock_across_rename(state, monkeypatch):
-    root, plan, _ = state
-    monkeypatch.setattr(migration, "source_identity", lambda p: {"revision": "new"})
+def fake_plan_build(monkeypatch, plan):
+    config = plan["config"] | {
+        "disks": {"root": plan["spec"]["disks"][0]["path"]},
+        "in_place": {"root_fs_type": "btrfs", "arrays": [], "other_encrypted": []},
+    }
+    run = migration.run
+    monkeypatch.setattr(migration, "source_identity", lambda _: {"revision": "new", "lock_sha256": "def"})
+    monkeypatch.setattr(migration, "evaluate", lambda *a: config)
+    monkeypatch.setattr(migration, "publish_source", lambda *a: None)
+    monkeypatch.setattr(migration, "installer_environment", lambda: False)
+    monkeypatch.setattr(migration, "run", lambda *a, **kw: config["closure"] if a[0] == "nix" else run(*a, **kw))
 
-    def move(*command):
-        root.rename(command[-1])
-        return SimpleNamespace(returncode=0)
 
-    def save(spec, path):
-        with migration.locked_state(path, create=True) as fd:
-            # The new directory has a different inode; the parent boundary stays.
-            assert os.fstat(fd).st_ino == root.parent.stat().st_ino
-            check = subprocess.run(
-                [sys.executable, "-c",
-                 "import fcntl,os,sys; "
-                 "fcntl.flock(os.open(sys.argv[1],os.O_RDONLY),"
-                 "fcntl.LOCK_EX|fcntl.LOCK_NB)",
-                 str(root.parent)], capture_output=True,
-            )
-            assert check.returncode != 0
+@pytest.mark.parametrize("failure", [None, "build", "exchange"])
+def test_plan_update_is_atomic_and_reuses_settings(state, monkeypatch, failure):
+    root, plan, progress = state
+    setup.prepare(root)
+    settings = root / "migration-settings.yml"
+    settings.write_text("reviewed settings")
+    progress["attestations"]["recovery"] = {"plan_id": plan["plan_id"]}
+    migration.atomic_json(root / "progress.json", progress)
+    before = {p.name: p.read_bytes() for p in root.iterdir()}
+    fake_plan_build(monkeypatch, plan)
+    run = migration.run
+    calls = []
 
-    monkeypatch.setattr(secret_preflight, "privileged", move)
-    monkeypatch.setattr(setup, "save_plan", save)
+    def checked(*args, **kwargs):
+        calls.append(args[0])
+        assert migration.load_plan(root) == plan
+        check = subprocess.run(
+            [sys.executable, "-c",
+             "import fcntl,os,sys; "
+             "fcntl.flock(os.open(sys.argv[1],os.O_RDONLY),"
+             "fcntl.LOCK_EX|fcntl.LOCK_NB)",
+             str(root.parent)], capture_output=True,
+        )
+        assert check.returncode != 0
+        if args[0] == {"build": "nix", "exchange": "mv"}.get(failure):
+            raise migration.MigrationError("failed")
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(migration, "run", checked)
+    if failure:
+        with pytest.raises(migration.MigrationError, match="failed"):
+            setup.refresh_plan(root, plan["spec"])
+        assert {p.name: p.read_bytes() for p in root.iterdir()} == before
+        return
     setup.refresh_plan(root, plan["spec"])
-    assert root.is_dir()
-    assert len(list(root.parent.glob("state.superseded-*"))) == 1
+    updated = migration.load_plan(root)
+    assert updated["source"]["revision"] == "new"
+    assert migration.load_progress(root, updated)["attestations"] == {}
+    assert setup.load_journal(root, updated).phase == setup.Phase.PLANNED
+    assert settings.read_text() == "reviewed settings"
+    assert settings.stat().st_mode & 0o777 == 0o600
+    previous, = (root.parent / ".plan-history").iterdir()
+    assert {p.name: p.read_bytes() for p in previous.iterdir()} == before
+    setup.refresh_plan(root, plan["spec"])
+    assert calls == ["nix", "mv"]
+    assert not list(root.parent.glob("*.superseded-*"))
 
 
 @pytest.mark.parametrize("argv", [
@@ -1580,23 +1610,21 @@ def test_run_stopped_before_any_disk_change_does_not_pin_the_old_source(
     setup.save_journal(
         root, setup.Journal(plan_id=plan["plan_id"], phase=phase, before=before)
     )
-    monkeypatch.setattr(migration, "source_identity", lambda p: {"revision": "new"})
-    commands, saved = [], []
+    commands = []
 
     def privileged(*command):
         commands.append(command)
         return SimpleNamespace(returncode=0, stdout=f"{kind}\n".encode())
 
     monkeypatch.setattr(secret_preflight, "privileged", privileged)
-    monkeypatch.setattr(setup, "save_plan", lambda spec, path: saved.append(spec))
+    fake_plan_build(monkeypatch, plan)
     setup.refresh_plan(root, plan["spec"])
-    moves = [c for c in commands if c[0] == "mv"]
-    assert bool(moves) == replaced and bool(saved) == replaced
+    assert (migration.load_plan(root)["plan_id"] != plan["plan_id"]) == replaced
     probed = [c for c in commands if c[:2] == ("blkid", "-p")]
     # An unstarted plan needs no probe; an attempted one is judged by the disk.
     assert bool(probed) == (phase != setup.Phase.PLANNED)
     if probed and replaced:
-        assert "stopped before any disk change" in capsys.readouterr().out
+        assert "stopped before any disk change" in capsys.readouterr().err
 
 
 def test_acceptance_lists_every_observable_failure(monkeypatch):
