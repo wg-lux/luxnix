@@ -1,10 +1,12 @@
 """Preview machine setup, use --apply to edit the checkout or run STAGE for one step.
 
-Use network for Ethernet and fleet settings or encrypt for in-place encryption.
+Use network for Ethernet and fleet settings, encrypt for in-place encryption or
+continue [HOST] to resume a fresh installation.
 """
 
 import argparse
 import difflib
+import fcntl
 import ipaddress
 import json
 import os
@@ -12,6 +14,7 @@ from pathlib import Path
 import re
 import shlex
 import tempfile
+import stat
 import subprocess
 import sys
 
@@ -23,11 +26,12 @@ from lx_administration import wizard_hardware as hw
 from lx_administration.autoconf.config import AutoconfConfig
 from lx_administration.utils.file_operations import atomic_create_file
 from lx_administration.yaml import load_unique_yaml, load_unique_yaml_file
-from scripts.vault.site_enrollment_preflight import HOST_PATTERN, parse_inventory
+from scripts.vault.site_enrollment_preflight import HOST_PATTERN, parse_inventory, ssh_identity_status
 
 PURPOSES = Path(__file__).with_name("machine-purposes.yml")
 INVENTORY = Path("ansible/inventory")
 HOSTS = INVENTORY / "hosts.ini"
+SSH_REGISTRY = Path("conf/ssh-host-keys/known_hosts")
 NETWORK = PURPOSES.with_name("wizard-network.yml")
 NODES = "luxnix.lxAnnotateLocal.hub.nodeProvisioning.nodes"
 SITE = {"gpu_client", "endoreg_client"}
@@ -300,34 +304,128 @@ def plan(a, reviewed=None, hardware=None, local=False):
     )
 
 
-def guide(host, study, server, raid, applied=False):
+def matching_keys(contents, aliases):
+    """Let OpenSSH match hashed names, wildcards and alias lists."""
+    for alias in aliases:
+        result = subprocess.run(
+            ["ssh-keygen", "-F", alias, "-f", "/dev/stdin"], input=contents, capture_output=True
+        )
+        if result.returncode not in (0, 1) or result.stderr:
+            raise ValueError(f"Cannot check SSH host keys for {alias}")
+        for line in result.stdout.splitlines():
+            fields = line.split()
+            if not fields or fields[0].startswith(b"#"):
+                continue
+            if fields[0].startswith(b"@"):
+                raise ValueError(f"Review SSH trust markers for {alias} before adding keys")
+            if fields[1:2] == [b"ssh-ed25519"]:
+                yield alias, b" ".join(fields[1:3])
+
+
+def trust_machine(addresses):
+    host = input("Trust which inventory hostname on this computer? ").strip()
+    if host in ("", "q", ":q"):
+        return
+    if host not in addresses or not HOST_PATTERN.fullmatch(host):
+        raise ValueError("Unknown inventory hostname")
+    address = str(ipaddress.ip_address(addresses[host]))
+    aliases = (host, f"{host}.intern", address)
+    registry = SSH_REGISTRY.read_bytes() if SSH_REGISTRY.exists() else b""
+    pins = list(matching_keys(registry, aliases))
+    print("On the installed machine's trusted console, run:\n"
+          "  sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub", file=sys.stderr)
+    if pins:
+        key = pins[0][1]
+        if set(pins) != {(alias, key) for alias in aliases}:
+            raise ValueError(f"Incomplete or conflicting entries in {SSH_REGISTRY}")
+        print(f"Using the public key from {SSH_REGISTRY}", file=sys.stderr)
+    else:
+        print("No registry pin. On that console also run:\n"
+              "  sudo cat /etc/ssh/ssh_host_ed25519_key.pub", file=sys.stderr)
+        public = input("Paste the ssh-ed25519 public key only (:q cancels) ").strip()
+        if public in ("", "q", ":q"):
+            return
+        key = b" ".join(public.encode().split()[:2])
+    if not re.fullmatch(rb"ssh-ed25519 [A-Za-z0-9+/]{68}", key):
+        raise ValueError("Expected an Ed25519 host public key")
+    fingerprint = subprocess.run(
+        ["ssh-keygen", "-E", "sha256", "-lf", "-"], input=key + b"\n", capture_output=True
+    )
+    if fingerprint.returncode or not fingerprint.stdout.strip().endswith(b"(ED25519)"):
+        raise ValueError("Invalid Ed25519 host public key")
+    target = Path.home() / ".ssh/known_hosts"
+    print(f"Trust {', '.join(aliases)} in {target} only. No remote changes.\n"
+          f"Compare with the console: {fingerprint.stdout.split()[1].decode()}", file=sys.stderr)
+    if input(f"If identical, type trust {host} to append the key: ").strip() != f"trust {host}":
+        return
+    append_host_key(target, aliases, key)
+
+
+def append_host_key(target, aliases, key):
+    target.parent.mkdir(mode=0o700, exist_ok=True)
+    directory = target.parent.lstat()
+    if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != os.getuid() or directory.st_mode & 0o022:
+        raise ValueError(f"Check ownership and permissions of {target.parent}")
+    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(target, flags, 0o600), "a+b") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"Expected a regular, unshared file at {target}")
+        if info.st_uid != os.getuid() or info.st_mode & 0o022:
+            raise ValueError(f"Check ownership and permissions of {target}")
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        stream.seek(0)
+        contents = stream.read()
+        missing = dict.fromkeys(aliases)
+        for alias, existing in matching_keys(contents, aliases):
+            if existing != key:
+                raise ValueError(f"Conflicting SSH host key for {alias} in {target}. Investigate before connecting.")
+            missing.pop(alias, None)
+        if not missing:
+            print(f"{aliases[0]} is already trusted in {target}")
+            return
+        separator = b"\n" if contents and not contents.endswith(b"\n") else b""
+        stream.write(separator + ",".join(missing).encode() + b" " + key + b"\n")
+    print(f"Added {', '.join(missing)} to {target}")
+
+
+def ssh_guidance(host, address):
+    aliases = f"{host},{host}.intern,{address}"
+    status = ssh_identity_status(SSH_REGISTRY, host, address) if SSH_REGISTRY.is_file() else "missing"
+    if status == "pinned":
+        return f"Ed25519 entry found for {aliases}. Verify it at the installed system's console before SSH."
+    if status != "missing":
+        return f"""{status.capitalize()} Ed25519 registration for {aliases} in {SSH_REGISTRY}.
+   Stop remote setup and investigate. Compare every alias with the trusted console fingerprint.
+   Do not replace existing keys to connect. See docs/ssh-host-identity.md."""
+    return f"""No Ed25519 host key registered for {aliases} in {SSH_REGISTRY}.
+   On a new machine, local setup can continue. The sshd identity guard is inactive until registration and rebuild.
+   After first boot, use the installed system's trusted console, never the installer key.
+   sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+   sudo cat /etc/ssh/ssh_host_ed25519_key.pub
+   If the file is missing, check systemctl status sshd. Never overwrite an existing identity.
+   Verify the fingerprint independently. Record the aliases above followed by ssh-ed25519 and the public key.
+   Review, commit and activate the rebuilt configuration to enable the guard.
+   See docs/ssh-host-identity.md for first registration and recovery."""
+
+
+def guide(host, address, study, server, raid, applied=False):
     if not HOST_PATTERN.fullmatch(host):
         raise ValueError("Invalid host")
     print(
         f"""
 1  Controller · {"inventory already applied" if applied else "review and apply the patch after git apply --check"}
    Check firmware, disks.nix, accounts, network, initrd drivers and independent backups.
-   devenv tasks run autoconf:check
-   devenv tasks run autoconf:generate
-2  Local custody · follow docs/admin-passwords.md and docs/vault-setup.md.
-   On encrypted storage, create or unlock the local vault. Review the inventory scope.
-   devenv shell vault-bootstrap --local-hostname {host}
-   Validate the unique admin pair and export the encrypted host credentials.
-   Preserve an independent tested backup and separate master key before any erase.
-3  Release · review tracked inputs and generated outputs. Use a clean pinned checkout.
-   nix eval '.#nixosConfigurations.{host}.config.system.build.toplevel.drvPath'
-   nix build '.#nixosConfigurations.{host}.config.system.build.toplevel' --no-link
-4  Target console · boot trusted UEFI media, verify every serial. New disks only.
-   devenv shell luxnix profile {host} --new-disks --output "$HOME/{host}.yml"
-5  Reviewed checkout · transfer the profile privately if building elsewhere.
-   devenv shell luxnix install --check-profile "$HOME/{host}.yml"
-   devenv shell luxnix install --profile "$HOME/{host}.yml"
-6  Installer · use the printed installer path with --list-credentials.
-   Stage the exact files and journal on independent protected media. Run the preflight
-   before typed erase approval following docs/boot-storage-quickstart.md.
-7  Cold boot · unlock, log in, verify mounts, swap, sudo and backup restore.
+2  Start or resume preparation for {host} from a reviewed checkout:
+   devenv shell luxnix install
+   Select {host}. Review generated changes and commit the release before building.
+   Use the target's measured profile. Keep backups and credentials on independent protected media.
+3  Live installer · run the printed preview on the target. Verify every disk serial.
+   Set or verify the admin password before typed erasure approval. See docs/admin-passwords.md.
+4  Cold boot · unlock, log in, verify mounts, swap, sudo and backup restore.
    devenv shell luxnix inspect {host}
-   For remote management only, pin SSH identity independently before running
+   {ssh_guidance(host, address)}
+   For remote management, pin the verified key on the controller before running
    devenv shell check-connectivity {host}""",
         file=sys.stderr,
     )
@@ -335,11 +433,11 @@ def guide(host, study, server, raid, applied=False):
         print(f"   RAID{raid} · check /archive, every MD member, synchronization, scrub and recovery.", file=sys.stderr)
     if server:
         print(
-            f"8  Verify {server} TLS, policy, enrollment and per-host credentials. See docs/hub-secret-delivery.md.",
+            f"5  Verify {server} TLS, policy, enrollment and per-host credentials. See docs/hub-secret-delivery.md.",
             file=sys.stderr,
         )
     else:
-        print("8  Stay local. Later use luxnix transfer MANIFEST for a reviewed copy to a server.", file=sys.stderr)
+        print("5  Stay local. Later use luxnix transfer MANIFEST for a reviewed copy to a server.", file=sys.stderr)
     if study:
         print(
             "   Verify centers and deploy the receiver first. See docs/getting-started.md for registration.",
@@ -406,16 +504,18 @@ def encryption(binary, argv):
     from lx_administration.encryption_choices import DEVICE_HINT, RAM_STEPS, STEPS, device_args
     from lx_administration.storage import boot_setup as setup
 
-    menu = [f"{key}  {label}" for key, (label, _) in STEPS.items()]
+    def menu(keys):
+        return [f"{key}  {STEPS[key][0]}" for key in keys]
+
     parser = argparse.ArgumentParser(
         prog="luxnix wizard encrypt",
-        description="Review this machine and choose one in-place encryption step.",
+        description="Detect how far in-place encryption is and continue, or run one named step.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="\n".join(menu),
+        epilog="\n".join(menu(STEPS)),
     )
     parser.add_argument("--host", help="Inventory name of this machine (default: detect locally)")
     parser.add_argument("--device", metavar="/dev/DEVICE", help=DEVICE_HINT)
-    parser.add_argument("--step", choices=STEPS, help="Run the chosen step without repeating the menu")
+    parser.add_argument("--step", choices=STEPS, help="Run one named step (default: continue)")
     parser.add_argument("--launch-ram", action="store_true", help="Offer RAM boot for either start option or resume")
     args = parser.parse_args(argv)
     if args.launch_ram and args.step not in RAM_STEPS:
@@ -423,23 +523,40 @@ def encryption(binary, argv):
     config = setup.DEFAULT_CONFIG_PATH
     try:
         host = args.host if args.host is not None else setup.current_host(config)
-        spec, _ = setup.target_spec(config, host)
+        spec, state = setup.target_spec(config, host)
         setup.show_target(spec, stream=sys.stderr)
     except setup.AlreadyEncrypted as done:
         print(done, done.fix, sep="\n", file=sys.stdout if args.step in {"status","verify"} else sys.stderr)
+        if args.step in (None, "continue") and sys.stdin.isatty() and confirm("Inspect the encrypted storage now?"):
+            cli.main(["inspect", args.host or setup.socket.gethostname().split(".", 1)[0]])
         return
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, setup.migration.explain_stop(error, retry="luxnix wizard encrypt"))
 
-    action, ram = args.step, args.launch_ram
-    if not action:
-        print(DEVICE_HINT, file=sys.stderr)
-        if args.device is None:
-            print("Use luxnix wizard encrypt --device /dev/DEVICE to preselect a device.", file=sys.stderr)
-        else:
-            print(f"Selected recovery device: {args.device!r}", file=sys.stderr)
+    action, ram, selected = args.step, args.launch_ram, args.device
+    if action in (None, "continue"):
+        from lx_administration.storage import encryption_guide
+
         try:
-            result = subprocess.run([binary, "encrypt", *menu], stdout=subprocess.PIPE, text=True, check=True)
+            device_args("continue", args.device)
+        except ValueError as error:
+            parser.error(str(error))
+        try:
+            chosen = encryption_guide.choose(spec, state, args.device)
+        except (setup.migration.Stopped, EOFError, KeyboardInterrupt):
+            chosen = None
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+            parser.exit(1, setup.migration.explain_stop(error, retry="devenv shell luxnix wizard encrypt"))
+        if chosen is None:
+            print("Stopped. Run luxnix wizard encrypt to continue.", file=sys.stderr)
+            return
+        if chosen.command:
+            cli.main(list(chosen.command))
+            return
+        try:
+            result = subprocess.run(
+                [binary, "encrypt", *menu(chosen.steps)], stdout=subprocess.PIPE, text=True, check=True
+            )
         except OSError:
             parser.error("Use devenv shell luxnix wizard encrypt")
         except subprocess.CalledProcessError:
@@ -449,11 +566,13 @@ def encryption(binary, argv):
             print("Cancelled. No storage step started.", file=sys.stderr)
             return
         action, _, mode = choice.partition(" ")
-        if action not in STEPS or (mode and (action not in RAM_STEPS or mode != "ram")):
+        if action not in chosen.steps or (mode and (action not in RAM_STEPS or mode != "ram")):
             parser.error("Invalid encryption selection")
         ram = mode == "ram"
+        # Only migration steps take the drive that was selected for reading progress.
+        selected = chosen.device if STEPS[action][1][0] == "migrate" else None
     try:
-        device = device_args(action, args.device)
+        device = device_args(action, selected)
     except ValueError as error:
         parser.error(str(error))
     cli.main([*STEPS[action][1], *(["--launch-ram"] if ram else []), *device, "--host", host])
@@ -494,7 +613,7 @@ def existing_edit(answers):
         )
         if n != 1:
             raise ValueError("Expected one literal ansible_host assignment")
-        print("Review VPN routing and verify SSH pins independently before remote use.", file=sys.stderr)
+        print("Review VPN routing.", ssh_guidance(host, new), file=sys.stderr)
     else:
         target = INVENTORY / f"host_vars/{host}.yml"
         if target.resolve() != target.absolute():
@@ -534,6 +653,10 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="luxnix wizard", description=__doc__)
     if argv and argv[0] == "encrypt":
         return encryption(binary, argv[1:])
+    if argv and argv[0] == "continue":
+        from lx_administration import setup_guide
+
+        return setup_guide.main(argv[1:])
     if argv and argv[0] == "run":
         try:
             return run_stage(argv[1:])
@@ -542,7 +665,7 @@ def main(argv):
     network = argv[:1] == ["network"]
     if network:
         parser.prog += " network"
-        parser.description = "Choose an Ethernet plan, fleet inventory preview or temporary local activation."
+        parser.description = "Choose Ethernet, inventory, SSH host trust or VPN enrollment and checks."
         parser.parse_args(argv[1:])
         argv = []
     modes = parser.add_mutually_exclusive_group()
@@ -561,13 +684,26 @@ def main(argv):
     try:
         if network:
             result = subprocess.run([binary, "network"], stdout=subprocess.PIPE, text=True, check=True)
-            if result.stdout.strip() != "fleet":
+            mode = result.stdout.strip()
+            if mode.startswith("vpn-"):
+                from lx_administration import wizard_vpn
+
+                try:
+                    return wizard_vpn.menu(mode, *parse_inventory(HOSTS))
+                except EOFError:
+                    return
+            if mode not in ("fleet", "ssh-host"):
                 print(result.stdout, end="")
                 return
             addresses, _ = parse_inventory(HOSTS)
             print("VPN reservations (inventory only)", file=sys.stderr)
             for host, address in sorted(addresses.items()):
                 print(f"  {host:<24} {address}", file=sys.stderr)
+            if mode == "ssh-host":
+                try:
+                    return trust_machine(addresses)
+                except EOFError:
+                    return
         if output and output.resolve().is_relative_to(Path.cwd()):
             raise ValueError("Choose an output path outside the checkout")
         if (args.output or args.apply) and (args.guide or args.probe):
@@ -578,12 +714,14 @@ def main(argv):
             print(*report.advice(), sep="\n")
             return
         if args.guide:
-            if args.guide not in parse_inventory(HOSTS)[0]:
+            addresses, _ = parse_inventory(HOSTS)
+            if args.guide not in addresses:
                 raise ValueError("Unknown host")
             values = load_unique_yaml_file(INVENTORY / f"host_vars/{args.guide}.yml")
             settings = values["host_luxnix"]
             return guide(
                 args.guide,
+                addresses[args.guide],
                 any(k.endswith(".defaultCenterKey") for k in values.get("host_roles", {})),
                 settings.get("generic_settings.network.serviceHosts.vault"),
                 settings.get("storage.arrays.archive.level"),
@@ -609,6 +747,10 @@ def main(argv):
             if output or network:
                 parser.error("Start the selected wizard separately from inventory preview")
             return main([action])
+        if action == "continue":
+            if output or network:
+                parser.error("Run luxnix wizard continue separately")
+            return main(["continue", answers["Host"]])
         if action == "generate":
             if output:
                 parser.error("Choose an edit to write a patch. Regeneration writes directly to the checkout.")
@@ -648,7 +790,12 @@ def main(argv):
         if action:
             print("After applying the patch, run devenv shell luxnix wizard run generate.", file=sys.stderr)
             return
-        guide(answers["Host"], answers["Center"], answers.get("Server"), answers.get("Level"), applied=apply)
+        guide(
+            answers["Host"], answers["Address"], answers["Center"], answers.get("Server"), answers.get("Level"),
+            applied=apply,
+        )
+        if apply and sys.stdin.isatty() and confirm("Continue with these steps now?"):
+            main(["continue", answers["Host"]])
     except ValidationError:
         parser.error("Invalid or ambiguous hardware report")
     except yaml.YAMLError:

@@ -8,6 +8,7 @@ DEVICE_HINT = (
 )
 
 STEPS = {
+    "continue": ("Detect the current state and offer the next action.", ("migrate",)),
     "status": ("Show saved progress and evidence.", ("status",)),
     "check": ("Set up recovery media and check saved disks and custody.", ("migrate", "--preflight-only")),
     "start": ("Prepare recovery and save a local database and file copy under home.", ("migrate", "--backup")),
@@ -32,7 +33,10 @@ def device_args(step: str | None, device: str | None) -> list[str]:
     if step == "format-usb":
         return ["--device", usb_path(device)]
     if step is not None and STEPS[step][1][0] != "migrate":
-        raise ValueError("--device applies to check, start, start-no-backup or resume. Leave it empty for status or verify.")
+        raise ValueError(
+            "--device applies to continue, check, start, start-no-backup or resume. "
+            "Leave it empty for status or verify."
+        )
     if not re.fullmatch(r"/dev/(?:[A-Za-z0-9_][A-Za-z0-9_.+-]*/)*[A-Za-z0-9_][A-Za-z0-9_.+-]*", device):
         raise ValueError("Use the recovery filesystem path from lsblk on the target, for example /dev/sdb1.")
     return ["--device", device]

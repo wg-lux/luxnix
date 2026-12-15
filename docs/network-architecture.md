@@ -151,6 +151,79 @@ The current service host is selected declaratively in the inventory. Do not
 copy a host address into documentation or a second topology file; inspect the
 inventory instead.
 
+### Enroll a VPN client
+
+Run `devenv shell luxnix wizard network` on the machine named in each step.
+The wizard uses the standard AGLNet subnet topology, service and file paths.
+It reads the checkout's inventory and `aglnet_conf`. Reconcile any overrides
+before using it. Each write shows its scope and requires a typed phrase.
+Use trusted local consoles and an authenticated, encrypted channel for file
+handoffs. The wizard never copies credentials between hosts.
+
+1. **Inventory**. Use option 2 to reserve a unique address. Confirm the
+   machine has `aglnet.client.enable` through its inventory groups or set
+   `aglnet.client.enable: "true"` under `host_roles`. Follow the usual
+   [generation and deployment workflow](deployment-guide.md). The installed
+   hostname must match inventory. Verify the destination subnet and address
+   are free of competing static assignments and dynamic pool leases.
+2. **Client, 5 → request**. Generate the private key in
+   `/etc/openvpn/key.key` or reuse the existing key. Transfer only
+   `/etc/openvpn/<host>.req` to the CA operator. Keep the key on the client.
+3. **CA, 6 → sign**. Use the existing EasyRSA 3.2 PKI as its owner, outside
+   the checkout, with a protected backup. The PKI and private directory
+   must be owner-only. Stage the request at `<pki>/reqs/<host>.req`.
+   Confirm the requested identity with the machine owner and compare the
+   CSR SHA256 with the client independently before signing. Deliver
+   `<pki>/issued/<host>.crt` to the server and client. If the fleet uses
+   another authority, have its operator sign the request for TLS client
+   authentication. Never create a replacement CA to join an existing VPN.
+4. **Server, 6 → reserve**. Stage the certificate as `<host>.crt` in
+   `/etc/openvpn/incoming`. On both server and client use a real root-owned
+   directory with mode `0700` and root-owned files with mode `0600`.
+   Verify the CA fingerprint and review the proposed `ifconfig-push` before
+   creating `/etc/openvpn/ccd/<host>`. Existing conflicting entries stop
+   registration. A reservation takes effect on connection. The server's
+   dynamic pool remains unchanged.
+5. **Client, 5 → install**. Stage the signed certificate as `crt.crt` in
+   the client's incoming directory. For missing trust files obtain `ca.pem`
+   and the shared `tls.pem` from the VPN operator over the protected channel.
+   Verify the CA SHA256 independently before installation. Keep transport
+   copies under the same protection as the installed files.
+6. **Client, 5 → connect**, then **7**. Starting or restarting
+   `openvpn-aglnet.service` may interrupt SSH. Use a local console. Allow time
+   for the tunnel to come up. Check the service log if option 7 reports an
+   error. A failed ping can also mean the server filters ICMP.
+
+### Renew or revoke VPN access
+
+Use option 8 as the CA owner. Back up the PKI first. EasyRSA can archive
+requests and certificates and remove inline and PKCS exports. Verify the CA,
+client name and serial before confirmation. If interrupted, inspect the CA
+index before retrying. Never restore an old index over recent revocations.
+
+- **renew** uses the retained request and the same key. Deliver the later
+  certificate as `incoming/crt.crt`. Repeat client steps 5 and 6. Once the
+  replacement works, **retire** revokes only the retained previous serial.
+- **revoke** invalidates the issued serial and any retained previous serial
+  in the CA database. Use it for a lost machine or compromised key. Renewal
+  reuses that key and is unsuitable for a compromise.
+- Both revocation actions generate `<pki>/crl.pem`. **generate-crl** also
+  creates the initial list, refreshes it before expiry, or retries generation
+  after a completed revocation. Transfer the signed list to the server as
+  `/etc/openvpn/incoming/crl.pem` and use **publish** there. Review any
+  missing serial or stale list with the CA operator.
+
+**Publication alone does not enforce revocation.** After publishing a valid
+list, opt in on the VPN server with
+`aglnet.host.checkRevocations: "true"` under `host_roles`. Regenerate, review
+and deploy with [safe remote activation](deployment-guide.md#safe-remote-activation)
+and independent console access. The server then requires a nonempty
+`/etc/openvpn/crl.pem` at startup. Keep it readable, current and signed by the
+VPN CA. Verify `crl-verify` in the active configuration, confirm that a revoked
+client cannot reconnect, and address existing sessions separately. The wizard
+does not disconnect peers or restart the server. See the
+[OpenVPN manual](https://openvpn.net/community-docs/community-articles/openvpn-2-6-manual/).
+
 ## Resolution boundaries
 
 The network module chooses a local address only when both hosts share an

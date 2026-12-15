@@ -13,6 +13,11 @@ func TestNetworkPlan(t *testing.T) {
 		{"1\neth0\nstatic\n192.0.2.0/24\n192.0.2.255/24\n192.0.2.8/24\n192.0.2.8\n192.0.3.1\n192.0.2.1\nbad\n192.0.2.2 192.0.2.2\n192.0.2.2 192.0.2.3\ny\n", "ipv4.dns: '\"192.0.2.2;192.0.2.3;\"'", "192.0.3.1"},
 		{"1\neth0\nstatic\n192.0.2.0/31\n\n\nr\neth1\ndhcp\n\ny\n", "eth1", "eth0"},
 		{"2\n", "fleet", "host_nixos"},
+		{"4\n", "ssh-host", "fleet"},
+		{"5\n", "vpn-join", "fleet"},
+		{"6\n", "vpn-register", "fleet"},
+		{"7\n", "vpn-check", "fleet"},
+		{"9\n12\n8\n", "vpn-manage", "fleet"},
 		{"1\neth0\nstatic\n:q\n", "", "host_nixos"},
 		{"1\neth0\n\n\n", "", "host_nixos"},
 	} {

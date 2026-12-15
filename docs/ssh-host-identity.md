@@ -83,6 +83,62 @@ an operator-controlled encrypted backup outside the target host root filesystem.
 Do not encrypt that backup only with the host's own SOPS identity, because Luxnix
 uses `/etc/ssh/ssh_host_ed25519_key` as the SOPS age identity.
 
+## Register a new machine
+
+The Nix warning `no registry-derived ed25519 key` means the checkout has
+no matching entry. It says nothing about files on the machine. Evaluation,
+local installation and local encryption can proceed. Until a generation
+with the verified pin is active, the LuxNix guard cannot check the host
+key when SSH starts. Keep strict client host-key checking enabled.
+
+1. Boot the **installed system** and use its trusted console. Confirm the
+   machine and its inventory address. Installer, RAM environment and
+   initrd keys belong to separate environments. Never register them as the
+   installed host's identity.
+
+   ```bash
+   hostnamectl --static
+   sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+   sudo cat /etc/ssh/ssh_host_ed25519_key.pub
+   ```
+
+2. **If the public file is missing**, stay local. On a fresh machine with
+   SSH enabled, allow first-boot key generation to finish. Check
+   `systemctl status sshd` and `sudo journalctl -b -u sshd --no-pager`
+   for startup errors. A local-only machine can defer SSH setup. On an
+   existing machine, investigate missing keys and check the
+   [encrypted backup](#backup-private-host-keys) before considering
+   [rotation](#rotate-a-host-key). Never overwrite an existing identity
+   to clear the warning.
+
+3. On the controller, run `devenv shell luxnix wizard --guide <host>` for
+   the inventory aliases. Check all three against the registry and client
+   trust. Stop if any points to another key. For first registration, add
+   one line to `conf/ssh-host-keys/known_hosts` in this format, replacing
+   the fields with the actual aliases and the first two fields of the
+   installed `.pub` file. Use spaces between fields.
+
+   ```text
+   <host>,<host>.intern,<vpn-ip> ssh-ed25519 <base64-public-key>
+   ```
+
+4. Compare the new entry's SHA256 fingerprint with the trusted console.
+   The wizard checks alias coverage and consistency only. A scan alone
+   cannot establish trust. Never paste the fingerprint or a private key
+   into the registry.
+
+   ```bash
+   ssh-keygen -F <host> -f conf/ssh-host-keys/known_hosts -l
+   ```
+
+5. Review and commit the verified entry. Copy that exact line into the
+   controller's `~/.ssh/known_hosts` if needed, preserving other entries.
+   Repeat the wizard guide, evaluate and rebuild the host, then follow the
+   [deployment guide](deployment-guide.md) to activate the guard. Keep
+   console access while testing a fresh admin login. Run
+   `devenv shell check-connectivity <host>` before any remote changes or
+   enrollment. [Back up the installed keys](#backup-private-host-keys).
+
 ## Verify A Host
 
 Prerequisites: use a trusted console or already authenticated VPN path,

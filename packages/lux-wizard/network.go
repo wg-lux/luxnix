@@ -103,11 +103,22 @@ func network(in io.Reader, out, result io.Writer, run nmCommand) error {
 		}
 		return strings.TrimSpace(scan.Text())
 	}
-	fmt.Fprintln(out, "\nLuxNix  /  Networking     ·     :q cancels before activation\n\n  1  Plan Ethernet for installation  ·  inventory YAML\n  2  Fleet VPN and approved services  ·  inventory preview\n  3  Connect this installer  ·  temporary Ethernet")
+	fmt.Fprintln(out, `
+LuxNix  /  Networking     ·     :q cancels before confirmation
+
+  1  Plan Ethernet for installation  ·  inventory YAML
+  2  Fleet VPN and approved services  ·  inventory preview
+  3  Connect this installer  ·  temporary Ethernet
+  4  Add an SSH host key  ·  trust a machine on this computer
+
+  5  Join this machine to the VPN
+  6  Register a VPN client  ·  sign request or reserve server address
+  7  Check VPN credentials and connectivity
+  8  Renew or revoke a VPN certificate  ·  publish revocations`)
 	// Leave subsequent input for the separate inventory interview.
 	var mode string
-	for mode != "1" && mode != "2" && mode != "3" {
-		fmt.Fprint(out, "\n  Choose 1, 2 or 3  › ")
+	for len(mode) != 1 || mode < "1" || mode > "8" {
+		fmt.Fprint(out, "\n  Choose 1–8  › ")
 		if _, err := fmt.Fscanln(in, &mode); err != nil {
 			if err == io.EOF {
 				return nil
@@ -115,12 +126,16 @@ func network(in io.Reader, out, result io.Writer, run nmCommand) error {
 			mode = ""
 			continue
 		}
-		if mode == ":q" {
+		if mode == ":q" || mode == "q" {
 			return nil
 		}
 	}
-	if mode == "2" {
-		_, err := fmt.Fprintln(result, "fleet")
+	actions := map[string]string{
+		"2": "fleet", "4": "ssh-host", "5": "vpn-join", "6": "vpn-register",
+		"7": "vpn-check", "8": "vpn-manage",
+	}
+	if action, ok := actions[mode]; ok {
+		_, err := fmt.Fprintln(result, action)
 		return err
 	}
 	live := mode == "3"

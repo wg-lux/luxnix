@@ -53,7 +53,7 @@ workflows:
     ram_start: devenv shell luxnix migrate --backup --launch-ram
     ram_start_apply: Confirm unsigned staging and reboot separately, approve at the physical console, then run luxnix-migration run --apply. Secure Boot requires signed staging.
     disposable_usb: devenv shell luxnix wizard encrypt --step format-usb
-    usb_scope: Explicit whole removable USB by-id path and typed host and serial confirmation. Replace partitions with one ext4 filesystem and stop after verification.
+    usb_scope: Explicitly selected whole removable USB, by listed number or by-id path, and typed host and serial confirmation. Replace partitions with one ext4 filesystem and stop after verification.
     local_copy: Optional PostgreSQL then application files with a separate custody key. Use luxnix backup list and preview luxnix backup free <id> before explicit deletion.
     excludes: MD arrays and multi-member Btrfs conversion.
 arrays:

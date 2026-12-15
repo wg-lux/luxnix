@@ -218,9 +218,7 @@ def test_fleet_boot_contract():
     hosts = json.loads(result.stdout)
     assert len(hosts) == 14
     for host, cfg in hosts.items():
-        # The unrelated existing s-04 identity/CRL gate remains a release blocker.
-        expected = ["Hub transfer requires authenticated HTTPS CRL endpoints and an independently provisioned crlTlsCaFile."] if host == "s-04" else []
-        assert cfg["failures"] == expected, (host, cfg["failures"])
+        assert not cfg["failures"], (host, cfg["failures"])
         assert cfg["root"] == "/dev/mapper/cryptroot"
         assert cfg["initrd"] == ["cryptroot"], host
         for device in cfg["swap"]:

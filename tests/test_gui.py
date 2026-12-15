@@ -203,7 +203,8 @@ def test_browser_review(browser):
     assert request(path="/")[0] == 404
     assert "Encrypt in place" in request()[1]
     index = next(i for i, t in enumerate(gui.TASKS) if t.args == ("wizard", "encrypt"))
-    assert "SSH destination" in request("destination", task=index)[1]
+    destination = request("destination", task=index)[1]
+    assert "SSH destination" in destination and "start locally on Linux" in destination
     assert request("review", origin="https://example.com", task=index)[0] == 403
     assert request("launch", review="missing")[0] == 409
     args = dict(task=index, remote="user@demo", checkout="/repo <example>")

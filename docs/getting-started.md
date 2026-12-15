@@ -3,7 +3,7 @@
 Use this guide to prepare and install a LuxNix host. You can also inspect an
 existing configuration locally before deciding whether to deploy it.
 
-Start with the [inventory wizard](#inventory-wizard) for a new server or managed client.
+For a fresh installation, [start the guided installer](#continue-a-fresh-installation).
 Choose [study client](#study-client) or [laptop](#laptop) first. A laptop
 used for a study needs both checklists. Then follow [installation](#install-a-host)
 and [first boot](#first-boot-and-registration) in order.
@@ -103,8 +103,8 @@ for terminal examples and supported steps.
 
 If **Encrypt in place** cannot open a terminal, open one yourself on the
 intended Linux machine. From the trusted checkout run
-`devenv shell`, then `luxnix wizard encrypt`. Check the displayed target before
-continuing. If the wizard reports an already encrypted root with no
+`devenv shell`, then `luxnix wizard encrypt`. Check the displayed target and
+progress before accepting the suggested next action. If the wizard reports an already encrypted root with no
 migration configured, use **Inspect encrypted storage** to check it.
 If a workflow started and the connection then dropped, check saved
 migration progress before retrying.
@@ -339,7 +339,9 @@ Use the [fresh encrypted installer](boot-storage-quickstart.md) for new or
 explicitly disposable machines. Existing contents that must survive use the
 separate `luxnix migrate` workflow.
 
-The steps below prepare a reviewed configuration and installer bundle. Preparation
+Start with [guided installation](#continue-a-fresh-installation). The checklist
+below describes the individual checks for operators preparing a release manually.
+Skip commands the guide has already completed for this revision. Preparation
 does not authorize erasure: the live installer verifies the selected hardware
 and requires separate typed consent. Retain independent recovery access and any
 application keys or data still needed elsewhere. For local development only,
@@ -395,21 +397,10 @@ continue with [Development](development.md).
    activate the configuration. The connectivity check contacts the target and
    must succeed before deployment.
 
-6. Prepare the admin credential using the canonical
-   [Admin Password Creation and Rotation](admin-passwords.md) guide:
-   - Create, import, validate and export the host's unique password/hash pair.
-     On first registration use inventory synchronization during
-     `vault-bootstrap` so the local Ansible Vault creates the host PSK. Check
-     the export scope with the custodian. Keep controller keys off the target.
-   - Stage the protected runtime hash for first activation as described under
-     [Install on a new machine](admin-passwords.md#6-install-on-a-new-machine).
-7. Prepare the fresh encrypted installer:
-   - `devenv shell luxnix` shows setup guidance without changing state.
-   - `devenv shell luxnix install --profile /absolute/host.yml` builds the pinned
-     bundle from the administrator-prepared hardware profile.
-   - Follow the [installation checklist](boot-storage-quickstart.md), using the
-     verified account/application credential staging tree. Existing data is
-     preserved only through the explicit migration workflow, never by fresh installation.
+6. Choose [how to set the first admin password](admin-passwords.md#6-install-on-a-new-machine).
+   You can enter it on the live system. Keep controller keys off the target.
+7. Follow the [live installation checklist](boot-storage-quickstart.md#stage-the-required-credentials)
+   with the prepared bundle, independent journal and encrypted credential media.
 8. Remove installer media after the installer reports success. Keep the
    journal, custody media and matching bundle available for recovery.
 
@@ -442,6 +433,45 @@ or a controller on another network. A match does not prove VPN connectivity.
 For a new host, Enter accepts the suggested inventory address when one is
 available. Check any reservations outside this checkout first. This
 reserves an address for Autoconf without configuring a tunnel.
+
+### Continue a fresh installation
+
+Start or resume from an interactive terminal in the trusted controller's checkout.
+
+```bash
+devenv shell luxnix install
+```
+
+Select a machine by name or number. For a new host, press `+`, choose
+**Define a new machine** if prompted, review the inventory changes and
+confirm **Continue with these steps now?** after applying them.
+
+Press Enter for the next step, `o` to review steps or `q` to stop.
+At **Prepare administrator credentials**, press `s` to choose the first
+password in the live installer. For managed preparation, Enter offers to
+[set up the controller vault](vault-setup.md#set-up-the-controller-vault).
+Keep the master key on the controller. Import any password chosen locally
+before synchronizing secrets.
+
+| Step | Counts as done when |
+| --- | --- |
+| Render the system | Autoconf has written the host's `default.nix` |
+| Declare the disks | `disks.nix` names disks by their by-id path |
+| Administrator credentials | The local vault holds the host's password and hash |
+| Review and commit | The checkout is clean |
+| Evaluate | This exact revision evaluated and fits the installer |
+| Measure the hardware | A valid profile names this host and checkout |
+| Build the installer | The bundle matches the revision and the profile |
+| Copy to media | The copied path list matches the bundle |
+
+Commit your own changes. The guide never commits. A new commit repeats the
+evaluation and build. After an inventory edit, regenerate with `o`: the guide
+checks that the files exist, not that they are current. Skip the media copy if the installer runs on the same computer. Measure the profile on the target, then choose
+**Use a profile measured on the target** on the controller.
+
+The guide ends by listing the required credentials and the installer commands.
+It cannot erase a disk. The installer does that after its own checks and typed
+approval. See the [installation checklist](boot-storage-quickstart.md#stage-the-required-credentials).
 
 ### Edit an existing machine
 
@@ -496,8 +526,16 @@ less "$HOME/new-machine.patch"
 
 After review, apply the saved file once with `git apply "$HOME/new-machine.patch"`.
 This covers the inventory edits in [installation step 3](#install-a-host).
-The wizard prints a checklist. Repeat it with
+The wizard prints a checklist, then offers to
+[continue with it](#continue-a-fresh-installation) after `--apply`. Print it again with
 `devenv shell luxnix wizard --guide <host>`.
+
+**No SSH host key yet?** Continue locally. A new machine can evaluate and
+install before it has a registry entry. The wizard checks the proposed
+hostname, `.intern` name and VPN address against the checkout without
+contacting the target. For a missing entry, Nix may warn that the SSH
+identity guard is inactive. [Register the installed host key](ssh-host-identity.md#register-a-new-machine)
+from a trusted console before remote management or enrollment.
 
 1. Review the [laptop checklist](#laptop), including hardware and optional
    Home Manager inputs. Run `devenv shell luxnix wizard run generate`.
@@ -539,7 +577,7 @@ plan. Only the fresh installer creates arrays and erases their members.
 ### Networking wizard
 
 Run `devenv shell luxnix wizard network` and choose a workflow. Enter
-`:q` to cancel before activation. Only the live option needs NetworkManager
+`:q` to cancel before confirming a change. Only temporary Ethernet needs NetworkManager
 and `nmcli`. The two Ethernet workflows use IPv4 and leave IPv6 automatic.
 
 1. **Plan Ethernet** on any controller. Enter the target interface name
@@ -566,6 +604,29 @@ and `nmcli`. The two Ethernet workflows use IPv4 and leave IPv6 automatic.
    device configuration after 90 seconds. The temporary profile can remain
    in memory until NetworkManager restarts. Use Plan Ethernet separately
    for the installed system.
+4. **Add an SSH host key** on the connecting computer. Enter the destination
+   inventory name, for example `s-01`. The wizard uses the checkout's Ed25519
+   pin if available. Otherwise paste the public key from
+   `sudo cat /etc/ssh/ssh_host_ed25519_key.pub` on the installed machine's
+   trusted console. Compare the displayed fingerprint with
+   `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there. Only if they
+   match, type `trust s-01` for this example. The wizard adds missing hostname,
+   `.intern` and VPN address entries to your local `~/.ssh/known_hosts`.
+   Investigate conflicts before connecting. This grants no login access,
+   changes no VPN settings and leaves the [shared registry](ssh-host-identity.md#register-a-new-machine)
+   unchanged.
+5. **Join this machine to the VPN** creates a signing request on the client.
+   Return here to install signed credentials and connect after registration.
+6. **Register a VPN client** signs the request on the existing EasyRSA
+   authority or reserves the inventory address locally on the VPN server.
+7. **Check VPN credentials and connectivity** validates the local client files,
+   checks the service and assigned tunnel address, and pings the server.
+8. **Renew or revoke a VPN certificate** manages issued certificates on the
+   authority and publishes the signed revocation list on the server.
+
+Follow the [AGLNet enrollment steps](network-architecture.md#enroll-a-vpn-client)
+for the order, file locations, approvals and server enforcement settings.
+SSH trust and VPN enrollment are independent.
 
 ### Central services and offload
 
@@ -678,13 +739,9 @@ checkout **on the installed machine**. Confirm administrator sudo and any
 enabled client login. Apply the selected Home Manager profile with
 `nh home switch` from its configured checkout when needed.
 
-Compare the installed public host key against the console fingerprint. Record
-the verified full public key for the hostname, `<host>.intern` and VPN address
-in `conf/ssh-host-keys/known_hosts` and establish controller trust following
-[SSH Host Identity](ssh-host-identity.md). The installer key expires with the
-installer. Review and commit the pins before enrollment. Test a new admin
-session and run `devenv shell check-connectivity <host>` on the controller.
-Retain the console until both succeed.
+For remote access, [register the installed machine](ssh-host-identity.md#register-a-new-machine)
+and verify a fresh login before closing the console. If the public key is
+absent, follow the console checks there. Local-only setup can continue.
 
 ### Complete study registration
 

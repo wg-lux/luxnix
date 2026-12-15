@@ -64,6 +64,7 @@ func TestExistingAndFirstMachine(t *testing.T) {
 		{"edit\n1\n1\n", "edit", "old", ""},
 		{"1\nold\naddress\n1\n5\n", "address", "old", "192.0.2.5"},
 		{"edit\nold\n3\n", "generate", "old", ""},
+		{"edit\nold\n4\n", "continue", "old", ""},
 		{"new\n1\nnewhost\n\n\n\ny\n", "", "newhost", "192.0.2.2"},
 		{"first\n1\nnewhost\n\n\n\ny\n", "", "newhost", "192.0.2.2"},
 		{"edit\n:q\n", "", "", ""},

@@ -158,8 +158,8 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 			if cancelled {
 				return answers{}, scanner.Err()
 			}
-			fmt.Fprintln(out, "  1  Edit host YAML in a private copy\n  2  Change the inventory address\n  3  Validate and regenerate with Autoconf")
-			ask("Settings, address or generate", func(s string) bool {
+			fmt.Fprintln(out, "  1  Edit host YAML in a private copy\n  2  Change the inventory address\n  3  Validate and regenerate with Autoconf\n  4  Continue its fresh installation")
+			ask("Settings, address, generate or continue", func(s string) bool {
 				switch s {
 				case "1", "settings":
 					return true
@@ -168,6 +168,9 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 					return true
 				case "3", "generate":
 					a.Action = "generate"
+					return true
+				case "4", "continue":
+					a.Action = "continue"
 					return true
 				}
 				return false

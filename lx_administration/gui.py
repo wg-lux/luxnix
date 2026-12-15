@@ -34,9 +34,19 @@ class Task(NamedTuple):
 
 PROFILE = "Installer profile (.yml)"
 HOST = "Inventory hostname"
+SSH_HINT = (
+    "Use absolute remote paths and a verified SSH host key. For a new machine without a key, "
+    "start locally on Linux. See docs/ssh-host-identity.md before connecting."
+)
 RECOVERY_DEVICE = "Recovery device (--device, optional)"
 TASKS = (
     Task("Set up a machine", "Create or edit inventory, review changes and choose services.", ("wizard",)),
+    Task(
+        "Continue a machine setup",
+        "Resume a fresh installation at its next open step.",
+        ("wizard", "continue"),
+        HOST,
+    ),
     Task("Configure networking", "Plan addresses or configure the installer connection.", ("wizard", "network")),
     Task(
         "Check an installer profile",
@@ -80,6 +90,7 @@ class Review(NamedTuple):
 
 
 STEP_LABELS = {
+    "continue": "Continue",
     "check": "Check recovery",
     "start": "Start with backup",
     "start-no-backup": "Start without backup",
@@ -528,7 +539,7 @@ def main() -> None:
                 ).pack(anchor="w", pady=6)
             if remote:
                 field("SSH destination (user@host)", destination)
-                ttk.Label(body, text="Use a known host key and absolute paths on the remote machine.").pack(anchor="w")
+                ttk.Label(body, text=SSH_HINT, wraplength=630).pack(anchor="w")
             if task.checkout:
                 field(
                     "Trusted LuxNix checkout",

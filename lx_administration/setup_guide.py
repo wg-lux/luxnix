@@ -1,0 +1,463 @@
+"""Resume fresh machine setup from evidence and offer its one next step.
+
+Steps are done when their result exists and still matches the release, never
+because someone ticked them off. The guide stops at the installer: only the
+prepared bundle can erase a disk, after its own checks and typed approval.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Callable
+from dataclasses import dataclass, field
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+
+from lx_administration.storage import boot_migration as migration
+from lx_administration.storage import fresh_install
+from lx_administration.utils.file_operations import atomic_write_file
+
+SYSTEMS = Path("systems/x86_64-linux")
+VAULT = Path("~/.lxv")
+CACHE = "luxnix-cache"
+QUIT = {"q", ":q"}
+
+
+class Back(Exception):
+    """The operator left a question; nothing was started."""
+
+
+@dataclass
+class Context:
+    host: str
+    checkout: Path
+    profile: Path
+    skipped: set[str] = field(default_factory=set)
+
+    @property
+    def receipt(self) -> Path:
+        base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
+        return Path(base).expanduser() / "luxnix/setup" / f"{self.host}.json"
+
+    def load(self) -> dict:
+        """Receipts only save time; a damaged one means the step runs again."""
+        try:
+            saved = json.loads(self.receipt.read_text())
+        except (OSError, ValueError):
+            return {}
+        return saved if isinstance(saved, dict) else {}
+
+    def record(self, **values) -> None:
+        self.receipt.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        content = json.dumps(self.load() | values, indent=2).encode()
+        atomic_write_file(destination=self.receipt, content=[content], file_mode=0o600)
+
+    def release(self) -> dict:
+        return migration.source_identity(self.checkout)
+
+    def build_input(self) -> dict:
+        digest = hashlib.sha256(self.profile.read_bytes()).hexdigest()
+        return {"source": self.release(), "profile_sha256": digest}
+
+
+@dataclass(frozen=True)
+class Status:
+    done: bool
+    note: str
+
+
+@dataclass(frozen=True)
+class Step:
+    key: str
+    label: str
+    check: Callable[[Context], Status]
+    run: Callable[[Context], None] | None = None
+    optional: bool = False
+
+
+def ask(prompt: str) -> str:
+    answer = input(prompt).strip()
+    if answer.lower() in {"b", *QUIT}:
+        raise Back
+    return answer
+
+
+def is_target(host: str) -> bool:
+    return socket.gethostname().split(".", 1)[0] == host
+
+
+def check_generated(context: Context) -> Status:
+    path = SYSTEMS / context.host / "default.nix"
+    if path.is_file():
+        return Status(True, f"{path}. Regenerate after every inventory edit.")
+    return Status(False, "Autoconf has not rendered this host yet.")
+
+
+def run_generated(context: Context) -> None:
+    from lx_administration import wizard
+
+    wizard.autoconf_offer()
+
+
+def check_disks(context: Context) -> Status:
+    path = SYSTEMS / context.host / "disks.nix"
+    if path.is_file() and "/dev/disk/by-id/" in path.read_text():
+        return Status(True, str(path))
+    return Status(
+        False,
+        f"Declare the target's whole disks by /dev/disk/by-id path in {path}. Read them on the target with "
+        '`luxnix wizard --probe "$HOME/target.json"`. Follow docs/getting-started.md#hardware-and-raid.',
+    )
+
+
+def check_credentials(context: Context) -> Status:
+    """Presence only: validating the pair needs the vault key and its own command."""
+    name = f"admin@{context.host}"
+    directory = VAULT.expanduser() / "secrets/password/local" / name
+    if all((directory / f"{name}_{kind}").is_file() for kind in ("password", "password_hash")):
+        return Status(True, "Administrator pair found. `validate-admin-passwords` checks that it matches.")
+    return Status(
+        False,
+        "Set up the local Ansible Vault on the trusted controller for managed installation. "
+        "Press Enter there to run vault-bootstrap (~/.lxv, master key ~/.lxv.key). "
+        "Press s to set the first admin password in the live installer or use another controller. "
+        "See docs/vault-setup.md.",
+    )
+
+
+def run_credentials(context: Context) -> None:
+    from lx_administration import wizard
+
+    addresses, _ = wizard.parse_inventory(wizard.HOSTS)
+    # An unregistered controller is the first machine setting up itself.
+    known = socket.gethostname().split(".", 1)[0] in addresses
+    print("This synchronizes the whole inventory into the local vault, not just this host.")
+    wizard.run_stage(["bootstrap", *([] if known else ["--local-hostname", context.host])])
+
+
+def check_release(context: Context) -> Status:
+    try:
+        source = context.release()
+    except migration.MigrationError as error:
+        fix = f" {error.fix}" if error.fix else ""
+        return Status(False, f"{error}.{fix}")
+    return Status(True, f"clean at {source['revision'][:12]}")
+
+
+def check_evaluated(context: Context) -> Status:
+    if context.load().get("evaluated") == context.release():
+        return Status(True, "This release evaluates and fits the fresh installer.")
+    return Status(False, "Evaluate this release before touching the target. No build, no changes.")
+
+
+def run_evaluated(context: Context) -> None:
+    source = context.release()
+    attribute = f".#nixosConfigurations.{context.host}.config.system.build.toplevel.drvPath"
+    # Show Nix diagnostics here; the shared evaluator keeps them private.
+    subprocess.run(["nix", "eval", "--no-update-lock-file", attribute], check=True)
+    fresh_install.validate_config(migration.evaluate(context.checkout, context.host))
+    if context.release() != source:
+        raise migration.MigrationError("Release changed during evaluation")
+    context.record(evaluated=source)
+
+
+def read_profile(context: Context, path: Path) -> dict:
+    spec = fresh_install.read_profile(path)
+    if spec["host"] != context.host:
+        raise migration.MigrationError(f"{path} belongs to {spec['host']}, not {context.host}")
+    if Path(spec["checkout"]) != context.checkout:
+        raise migration.MigrationError(
+            f"{path} names checkout {spec['checkout']}",
+            fix=f"set checkout to {context.checkout} once both hold the same reviewed revision",
+        )
+    return spec
+
+
+def check_profile(context: Context) -> Status:
+    if not context.profile.exists():
+        return Status(False, f"No hardware profile at {context.profile}.")
+    try:
+        spec = read_profile(context, context.profile)
+    except (ValueError, KeyError, OSError) as error:
+        fix = getattr(error, "fix", None)
+        return Status(False, f"{error}." + (f" Fix: {fix}." if fix else ""))
+    disks = ", ".join(f"{d['serial']} ({d['size_bytes'] / 1024**3:.0f} GiB)" for d in spec["disks"])
+    return Status(True, f"{context.profile}, {spec['installation']}: {disks}. Compare with the hardware record.")
+
+
+def hardware_uuid() -> str:
+    try:
+        return migration.DMI_UUID.read_text().strip()
+    except PermissionError:
+        print("Reading the hardware UUID needs administrator access.")
+        result = subprocess.run(
+            ["sudo", "--", "cat", str(migration.DMI_UUID)], check=True, text=True, stdout=subprocess.PIPE
+        )
+        return result.stdout.strip()
+
+
+def run_profile(context: Context) -> None:
+    print(f"\nThe profile must be measured on {context.host} itself. This computer is {socket.gethostname()}.")
+    print("  1  This is the target, its disks are new and empty")
+    print("  2  This is the target, erasing its existing contents was already approved")
+    print("  3  Use a profile measured on the target")
+    while (choice := ask("Choose 1, 2 or 3 [b = back]: ")) not in {"1", "2", "3"}:
+        print("No profile created.")
+    if choice == "3":
+        path = Path(ask("Absolute profile path [b = back]: ")).expanduser()
+        if not path.is_absolute():
+            raise ValueError("Use an absolute profile path")
+        read_profile(context, path)
+        context.profile = path
+        context.record(profile=str(path))
+        return
+    if context.profile.exists():
+        raise migration.MigrationError(
+            f"{context.profile} already exists and is never overwritten",
+            fix="move it aside, or choose 3 with another path",
+        )
+    mode = "--new-disks" if choice == "1" else "--discard-approved"
+    fresh_install.profile_main(
+        [context.host, mode, "--hardware-uuid", hardware_uuid(), "--output", str(context.profile)]
+    )
+
+
+def current_bundle(context: Context) -> Path | None:
+    """The bundle for exactly this release and profile, while the store keeps it."""
+    saved = context.load()
+    bundle = saved.get("bundle")
+    if not isinstance(bundle, str) or not bundle.startswith("/nix/store/"):
+        return None
+    if saved.get("build_input") != context.build_input() or not (Path(bundle) / "bin/luxnix-install").is_file():
+        return None
+    return Path(bundle)
+
+
+def require_bundle(context: Context) -> Path:
+    bundle = current_bundle(context)
+    if bundle is None:
+        raise migration.MigrationError("Build the installer for this release and profile first")
+    return bundle
+
+
+def check_bundle(context: Context) -> Status:
+    bundle = current_bundle(context)
+    if bundle is not None:
+        return Status(True, str(bundle))
+    return Status(False, "Build the installer for this release and profile. This can take long and erases nothing.")
+
+
+def run_bundle(context: Context) -> None:
+    build_input = context.build_input()
+    bundle = fresh_install.prepare(context.profile)
+    if context.build_input() != build_input:
+        raise migration.MigrationError("Release or profile changed during the build; build again")
+    context.record(bundle=bundle, build_input=build_input)
+
+
+def check_export(context: Context) -> Status:
+    saved = context.load().get("export") or {}
+    if saved.get("bundle") == str(current_bundle(context)):
+        return Status(True, f"Copied to {saved.get('cache')}. Compare the path list on the installer.")
+    return Status(False, "Copy the installer to separate media, or skip if it runs on this computer.")
+
+
+def closure(*store: str, bundle: Path) -> set[str]:
+    return set(migration.run("nix", "path-info", *store, "--recursive", str(bundle), timeout=600).splitlines())
+
+
+def run_export(context: Context) -> None:
+    bundle = require_bundle(context)
+    mount = Path(ask("Mounted installer media, absolute path [b = back]: "))
+    if not mount.is_absolute() or mount.resolve() != mount or not mount.is_mount() or mount == Path("/"):
+        raise ValueError("Choose the mount point of separate media, as shown by findmnt")
+    if not re.fullmatch(r"(/[A-Za-z0-9._-]+)+", str(mount)):
+        raise ValueError("Mount the media at a path without spaces or special characters")
+    if mount.stat().st_dev in {Path("/").stat().st_dev, Path("/nix/store").stat().st_dev}:
+        raise ValueError("Choose media separate from this system")
+    cache = f"file://{mount / CACHE}"
+    subprocess.run(["nix", "copy", "--to", cache, str(bundle)], check=True)
+    if closure("--store", cache, bundle=bundle) != closure(bundle=bundle):
+        raise migration.MigrationError("The copied path list differs from this installer. Do not use this media")
+    subprocess.run(["sync", "-f", str(mount)], check=True)
+    context.record(export={"bundle": str(bundle), "cache": str(mount / CACHE)})
+    print(f"On the installer, with the media mounted: nix copy --from file://<mount>/{CACHE} {bundle}")
+    print("Stop on any trust error and use the approved signing process. Never disable signature checks.")
+
+
+STEPS = (
+    Step("generate", "Render the system with Autoconf", check_generated, run_generated),
+    Step("disks", "Declare the target disks", check_disks),
+    Step("credentials", "Prepare administrator credentials", check_credentials, run_credentials, optional=True),
+    Step("release", "Review and commit the release", check_release),
+    Step("evaluate", "Evaluate the host", check_evaluated, run_evaluated),
+    Step("profile", "Measure the target hardware", check_profile, run_profile),
+    Step("build", "Build the installer", check_bundle, run_bundle),
+    Step("export", "Copy the installer to media", check_export, run_export, optional=True),
+)
+
+
+def survey(context: Context) -> tuple[Step | None, Status]:
+    """Show progress up to the first open step; later steps depend on it."""
+    print(f"\n{context.host} · fresh installation")
+    current, found = None, Status(True, "")
+    for step in STEPS:
+        if current is not None:
+            print(f"  ·  {step.label}")
+            continue
+        status = step.check(context)
+        if status.done:
+            print(f"  ✓  {step.label}")
+        elif step.optional and step.key in context.skipped:
+            print(f"  -  {step.label} (skipped for now)")
+        else:
+            current, found = step, status
+            print(f"  →  {step.label}")
+    return current, found
+
+
+def handoff(context: Context) -> None:
+    """Everything left happens in the installer, which alone may erase disks."""
+    bundle = require_bundle(context)
+    installer = f"{bundle}/bin/luxnix-install"
+    print("\nInstaller ready. Stage these files on independent encrypted media, under /custody/credentials:")
+    subprocess.run([installer, "--list-credentials"], check=True)
+    command = f"{installer} --state /recovery/install-state --credentials /custody/credentials"
+    print(f"""
+For a new admin password, leave all identified admin hash paths absent. Stage every other required file.
+Import the password you choose into the controller vault before syncing secrets. See docs/admin-passwords.md.
+
+On {context.host}, from a root terminal in the live installer:
+  {command}
+Check both media paths before running this preview. It changes no disks.
+Repeat with --apply to set or verify the admin password. Typed approval then ERASES the listed disks.
+If it is interrupted, keep the state directory and add --resume instead of starting over.
+Details: docs/boot-storage-quickstart.md#stage-the-required-credentials
+
+After the first cold boot, on {context.host}: devenv shell luxnix inspect {context.host}
+Then register its SSH host key: devenv shell luxnix wizard --guide {context.host}""")
+
+
+def perform(context: Context, step: Step) -> None:
+    """Report a stopped step and return to the overview, which checks it again."""
+    if step.run is None:
+        return
+    try:
+        step.run(context)
+    except Back:
+        print("Nothing started.")
+    except SystemExit as stop:
+        if stop.code:
+            print("The step stopped. Review the message above.")
+    except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+        reason = "A command failed. Review its output above." if isinstance(
+            error, subprocess.CalledProcessError
+        ) else str(error)
+        print(f"\nSTOPPED: {reason}")
+        if fix := getattr(error, "fix", None):
+            print(f"Next: {fix}")
+
+
+def show_all(context: Context, current: Step | None) -> None:
+    """Repeat a finished step, for example after editing inventory."""
+    reached = STEPS if current is None else STEPS[: STEPS.index(current) + 1]
+    for number, step in enumerate(reached, 1):
+        status = step.check(context)
+        print(f"  {number}  {step.label}\n     {status.note}")
+    try:
+        answer = ask("Repeat a step by number, or Enter to go back: ")
+    except Back:
+        return
+    if answer.isascii() and answer.isdigit() and 1 <= int(answer) <= len(reached):
+        step = reached[int(answer) - 1]
+        if step.run is None:
+            print("This step is done by hand. Follow the note above.")
+        perform(context, step)
+    elif answer:
+        print("Choose a listed number.")
+
+
+def drive(context: Context) -> None:
+    while True:
+        step, status = survey(context)
+        if step is None:
+            handoff(context)
+            return
+        print(f"\n{status.note}")
+        enter = "[Enter] check again" if step.run is None else f"[Enter] {step.label.lower()}"
+        skip = "   [s] skip for now" if step.optional else ""
+        answer = input(f"{enter}{skip}   [o] all steps   [q] quit: ").strip().lower()
+        if answer in QUIT:
+            return
+        if answer == "o":
+            show_all(context, step)
+        elif answer == "s" and step.optional:
+            context.skipped.add(step.key)
+        elif answer:
+            print("Use one of the listed keys. Nothing started.")
+        else:
+            perform(context, step)
+
+
+def choose_host(hosts: list[str]) -> str | None:
+    for number, host in enumerate(hosts, 1):
+        print(f"  {number:>2}  {host}")
+    print("   +  Register a new machine")
+    while True:
+        answer = ask("Fresh installation · name, number or + [q = quit]: ")
+        if answer == "+":
+            return None
+        if answer in hosts:
+            return answer
+        if answer.isascii() and answer.isdigit() and 1 <= int(answer) <= len(hosts):
+            return hosts[int(answer) - 1]
+        print("Choose a listed machine or + to register one.")
+
+
+def main(argv: list[str]) -> None:
+    from lx_administration import cli, wizard
+    from lx_administration.storage import boot_setup
+
+    parser = argparse.ArgumentParser(
+        prog="luxnix wizard continue",
+        description="Resume a fresh installation at its next open step. Stops before any disk erasure.",
+    )
+    parser.add_argument("host", nargs="?", help="Inventory hostname (default: choose from a list)")
+    parser.add_argument("--profile", type=Path, help="Hardware profile (default: last used, then $HOME/HOST.yml)")
+    args = parser.parse_args(argv)
+    if not sys.stdin.isatty():
+        parser.error("Use an interactive terminal. For a printed checklist use luxnix wizard --guide HOST")
+    try:
+        addresses, _ = wizard.parse_inventory(wizard.HOSTS)
+        hosts = sorted(h for h in addresses if wizard.HOST_PATTERN.fullmatch(h))
+        host = args.host or choose_host(hosts)
+        if host is None:
+            if args.profile:
+                parser.error("Register the machine before specifying a profile")
+            if hosts:
+                print("Choose Define a new machine. Review the inventory diff before applying it.")
+            wizard.main(["--apply"])
+            return
+        if host not in hosts:
+            parser.error(f"{host} is not in the inventory. Define it first with luxnix wizard --apply")
+        context = Context(host, Path.cwd(), Path.home() / f"{host}.yml")
+        profile = args.profile or context.load().get("profile")
+        if profile:
+            context.profile = Path(profile).expanduser().absolute()
+        if is_target(host) and boot_setup.live_root_is_luks2():
+            print(f"{host} is this computer and its root is already encrypted. A fresh installation would erase it.")
+            if wizard.confirm("Inspect the encrypted storage instead?"):
+                cli.main(["inspect", host])
+            return
+        drive(context)
+    except (Back, EOFError, KeyboardInterrupt):
+        pass
+    except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"\nSTOPPED: {error}\nNext: {getattr(error, 'fix', None) or 'fix this and run it again'}\n")
+    print("Resume preparation with devenv shell luxnix install.", file=sys.stderr)

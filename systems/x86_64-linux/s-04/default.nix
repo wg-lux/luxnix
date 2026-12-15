@@ -85,6 +85,10 @@
 
           transferApi = {
             clientCaFile = "/etc/secrets/vault/lx_annotate_hub_transfer_client_ca.pem";
+            crlTlsCaFile = "${config.luxnix.vault.client.hubSite.credentialDirectory}/vault-server-ca.pem";
+            crlUrls = [
+              "${config.luxnix.vault.client.hubSite.address}/v1/${config.luxnix.vault.client.hubPki.mountPath}/crl/pem"
+            ];
             enable = true;
             requireMtls = true;
             requireSecureTransport = true;

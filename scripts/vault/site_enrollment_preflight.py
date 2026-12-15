@@ -103,7 +103,7 @@ def normalize_boolean(value: object) -> bool | None:
     return None
 
 
-def ssh_identity_is_pinned(registry: Path, host: str, address: str) -> bool:
+def ssh_identity_status(registry: Path, host: str, address: str) -> str:
     expected_aliases = {host, f"{host}.intern", address}
     pinned = False
     keys = set()
@@ -118,7 +118,15 @@ def ssh_identity_is_pinned(registry: Path, host: str, address: str) -> bool:
         if expected_aliases & aliases:
             keys.add(fields[2])
             pinned |= expected_aliases <= aliases
-    return pinned and len(keys) == 1
+    if not keys:
+        return "missing"
+    if len(keys) > 1:
+        return "conflicting"
+    return "pinned" if pinned else "incomplete"
+
+
+def ssh_identity_is_pinned(registry: Path, host: str, address: str) -> bool:
+    return ssh_identity_status(registry, host, address) == "pinned"
 
 
 def _target_eval_expression() -> str:

@@ -59,6 +59,7 @@ def test_vpn_routes_dns_and_client_filters_follow_shared_inputs() -> None:
       in {
         host = select (evaluate "host" {});
         client = select (evaluate "client" {});
+        withCRL = select (evaluate "host" { roles.aglnet.host.checkRevocations = true; });
         changedHost = select (evaluate "host" changed);
         changedClient = select (evaluate "client" changed);
         explicitClient = select (evaluate "client" {
@@ -79,6 +80,8 @@ def test_vpn_routes_dns_and_client_filters_follow_shared_inputs() -> None:
         check=True,
     )
     cases = json.loads(result.stdout)
+    assert "crl-verify" not in cases["host"]["vpn"]
+    assert "crl-verify /etc/openvpn/crl.pem" in cases["withCRL"]["vpn"]
     for prefix, subnet, mask, address, proxy, domain in (
         (
             "",

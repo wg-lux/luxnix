@@ -122,7 +122,7 @@ def test_refuse_ambiguous_receiver(machine):
         wizard.plan(machine | {"Purpose": "study-client", "Server": "gs-02", "Center": "center_a"})
 
 
-def test_output(machine, monkeypatch, tmp_path):
+def test_output(machine, monkeypatch, tmp_path, capsys):
     def interview(*args, **kwargs):
         return subprocess.CompletedProcess(args, 0, stdout=json.dumps(machine))
 
@@ -130,6 +130,9 @@ def test_output(machine, monkeypatch, tmp_path):
     output = tmp_path / "draft.patch"
     argv = ["wizard", "--output", str(output)]
     cli.main(argv)
+    streams = capsys.readouterr()
+    assert f"wizard-test,wizard-test.intern,{machine['Address']}" in streams.err
+    assert not streams.out and b"ssh_host_ed25519" not in output.read_bytes()
     assert stat.S_IMODE(output.stat().st_mode) == 0o600
     before = output.read_bytes()
     with pytest.raises(SystemExit):
@@ -139,13 +142,48 @@ def test_output(machine, monkeypatch, tmp_path):
         cli.main(["wizard", "--output", "draft.patch"])
 
 
-def test_first_laptop_without_servers(machine):
+def test_first_laptop_without_servers(machine, capsys):
     wizard.HOSTS.write_text("[all]\n")
     draft = wizard.plan(machine | {"Purpose": "laptop"})
     assert "vault.client" not in draft and "hub-pki" not in draft
     subprocess.run(["git", "apply", "-"], input=draft, text=True, check=True)
     assert wizard.catalog()["Servers"] == []
     cli.main(["wizard", "--guide", machine["Host"]])
+    guide = capsys.readouterr().err
+    assert "local setup can continue" in guide and "identity guard is inactive" in guide
+    assert "sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" in guide
+    assert "never the installer key" in guide and "docs/ssh-host-identity.md" in guide
+    assert not wizard.SSH_REGISTRY.exists()
+
+
+def public_key():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    return Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.OpenSSH, PublicFormat.OpenSSH).decode()
+
+
+def test_ssh_guidance_requires_one_consistent_key(machine):
+    from scripts.vault.site_enrollment_preflight import ssh_identity_is_pinned
+
+    registry = wizard.SSH_REGISTRY
+    registry.parent.mkdir(parents=True)
+
+    host, address = machine["Host"], machine["Address"]
+    entry = f"{host},{host}.intern,{address} {public_key()}\n"
+    registry.write_text(entry)
+    assert "entry found" in wizard.ssh_guidance(host, address)
+    assert ssh_identity_is_pinned(registry, host, address)
+    for data, message in [
+        ("", "No Ed25519 host key registered"),
+        (entry.replace(f",{address}", ""), "Incomplete"),
+        (entry + f"{address} {public_key()}\n", "Conflicting"),
+    ]:
+        registry.write_text(data)
+        advice = wizard.ssh_guidance(host, address)
+        assert advice.startswith(message) and entry.split()[2] not in advice
+        assert not ssh_identity_is_pinned(registry, host, address)
+        assert registry.read_text() == data
 
 
 def test_server_and_center_policy(machine, tmp_path, monkeypatch):
@@ -272,6 +310,16 @@ def test_setup_delegation(monkeypatch):
     assert calls[-1] == ["guide", "--backup"]
 
 
+def other_actions(monkeypatch):
+    """Open the list of named steps, as the operator does with o."""
+    from lx_administration.encryption_choices import STEPS
+    from lx_administration.storage import encryption_guide as guide
+
+    monkeypatch.setattr(
+        guide, "choose", lambda spec, state, device: guide.Choice(steps=tuple(STEPS)[1:], device=device)
+    )
+
+
 @pytest.mark.parametrize(
     "choice, expected",
     [
@@ -295,6 +343,7 @@ def test_setup_delegation(monkeypatch):
 def test_encryption_wizard(monkeypatch, choice, expected):
     from lx_administration.storage import boot_setup as setup
 
+    other_actions(monkeypatch)
     calls = []
     monkeypatch.setattr(setup, "current_host", lambda config: "local")
     monkeypatch.setattr(setup, "target_spec", lambda config, host: (host, None))
@@ -317,12 +366,33 @@ def test_encryption_wizard(monkeypatch, choice, expected):
     assert calls == ["local"]
 
 
+@pytest.mark.parametrize("options", [[], ["--step", "continue"]])
+def test_encryption_runs_the_accepted_action(monkeypatch, options):
+    from lx_administration.storage import boot_setup as setup, encryption_guide as guide
+
+    calls = []
+    monkeypatch.setattr(setup, "target_spec", lambda config, host: ({"host": host}, None))
+    monkeypatch.setattr(setup, "show_target", lambda spec, stream: None)
+    monkeypatch.setattr(setup, "main", calls.append)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("unexpected menu"))
+    command = ("migrate", "--launch-ram", "--host", "demo")
+    monkeypatch.setattr(guide, "choose", lambda *a: guide.Choice(command))
+    cli.main(["wizard", "encrypt", "--host", "demo", *options])
+    assert calls == [["guide", "--launch-ram", "--host", "demo"]]
+    calls.clear()
+    for stop in (EOFError, KeyboardInterrupt):
+        monkeypatch.setattr(guide, "choose", lambda *a, stop=stop: (_ for _ in ()).throw(stop))
+        cli.main(["wizard", "encrypt", "--host", "demo", *options])
+    assert calls == []
+
+
 @pytest.mark.parametrize("step", ["check", "start", "start-no-backup", "resume"])
 def test_wizard_recovery_device_reaches_guide(monkeypatch, step):
     from lx_administration.storage import boot_guide, boot_setup
 
     calls = []
     monkeypatch.setattr(boot_setup, "target_spec", lambda config, host: (host, None))
+    other_actions(monkeypatch)
     monkeypatch.setattr(boot_setup, "show_target", lambda spec, stream: None)
     monkeypatch.setattr(boot_guide, "run", lambda host, config, **kwargs: calls.append(kwargs))
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess([], 0, stdout=step))
@@ -378,6 +448,65 @@ def test_network_independent_of_inventory(monkeypatch, tmp_path, capsys):
         cli.main(["wizard", "network", "--apply"])
 
 
+def test_network_local_trust(machine, tmp_path, monkeypatch, capsys):
+    import io
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    known = tmp_path / ".ssh/known_hosts"
+    run = subprocess.run
+
+    def network(cmd, **kwargs):
+        if cmd[1:] == ["network"]:
+            return subprocess.CompletedProcess(cmd, 0, stdout="ssh-host\n")
+        return run(cmd, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", network)
+
+    def visit(answers):
+        monkeypatch.setattr(wizard.sys, "stdin", io.StringIO("s-01\n" + answers))
+        cli.main(["wizard", "network"])
+
+    key = public_key()
+    visit(key + "\n:q\n")
+    assert not known.parent.exists()
+    with pytest.raises(SystemExit):
+        visit("ssh-ed25519 " + "A" * 68 + "\ntrust s-01\n")
+    assert not known.exists()
+    visit(key + " ignored comment\ntrust s-01\n")
+    assert "SHA256:" in capsys.readouterr().err
+    entry = f"s-01,s-01.intern,172.16.255.1 {key}\n"
+    assert known.read_text() == entry and stat.S_IMODE(known.stat().st_mode) == 0o600
+    assert not wizard.SSH_REGISTRY.exists()
+
+    wizard.SSH_REGISTRY.parent.mkdir(parents=True)
+    wizard.SSH_REGISTRY.write_text(entry)
+    visit("trust s-01\n")
+    assert known.read_text() == entry
+    known.write_text(f"# preserve\ns-01 {key}")
+    visit("trust s-01\n")
+    assert known.read_text() == f"# preserve\ns-01 {key}\ns-01.intern,172.16.255.1 {key}\n"
+    known.write_text(f"172.16.255.1 {public_key()}\n")
+    run(["ssh-keygen", "-H", "-f", known], check=True, capture_output=True)
+    before = known.read_bytes()
+    with pytest.raises(SystemExit):
+        visit("trust s-01\n")
+    assert "Conflicting SSH host key" in capsys.readouterr().err
+    assert known.read_bytes() == before and wizard.SSH_REGISTRY.read_text() == entry
+
+
+def test_host_key_rejects_unsafe_destination(tmp_path):
+    known = tmp_path / "known_hosts"
+    other = tmp_path / "other"
+    other.write_text("# preserve")
+    known.symlink_to(other)
+    with pytest.raises(OSError):
+        wizard.append_host_key(known, ("server",), public_key().encode())
+    other.chmod(0o666)
+    with pytest.raises(ValueError, match="permissions"):
+        wizard.append_host_key(other, ("server",), public_key().encode())
+    assert other.read_text() == "# preserve"
+
+
 def test_network_fleet(machine, monkeypatch, capsys):
     def run(cmd, **kwargs):
         if cmd[1] == "network":
@@ -392,6 +521,7 @@ def test_network_fleet(machine, monkeypatch, capsys):
     cli.main(["wizard", "network"])
     streams = capsys.readouterr()
     assert "VPN reservations" in streams.err and "approved" in streams.err
+    assert f"gs-02,gs-02.intern,{machine['Address']}" in streams.err
     assert f"+gs-02 ansible_host={machine['Address']}" in streams.out
 
 
@@ -429,6 +559,17 @@ def test_address_edit(machine):
     subprocess.run(["git", "apply", "-"], input=draft, text=True, check=True)
     addresses["gs-02"] = machine["Address"]
     assert wizard.parse_inventory(wizard.HOSTS) == (addresses, groups)
+
+
+def test_existing_machine_continues_setup(machine, monkeypatch):
+    from lx_administration import setup_guide
+
+    calls = []
+    reply = json.dumps(dict(Action="continue", Host="gs-02"))
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=reply))
+    monkeypatch.setattr(setup_guide, "main", calls.append)
+    wizard.main(["--apply"])
+    assert calls == [["gs-02"]]
 
 
 @pytest.mark.parametrize("action", ["network", "encrypt"])
