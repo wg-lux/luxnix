@@ -1,0 +1,29 @@
+name: Branch policy
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  source-branch:
+    name: Allowed source branch for main
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check source branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REPO" = "$BASE_REPO" ]; then
+            case "$HEAD_REF" in
+              prototype|release/*|hotfix/*|dependabot/*) exit 0 ;;
+            esac
+          fi
+          echo "::error::Pull requests to main must come from prototype, release/* or hotfix/* in this repository. Target prototype instead; see BRANCHING.md."
+          exit 1

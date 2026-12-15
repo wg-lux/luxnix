@@ -10,6 +10,8 @@ LuxNix is a NixOS configuration framework for reproducible multi-host deployment
 | Browse operator and contributor guides | [Documentation Home](docs/index.md) · [Documentation Map](TABLE_OF_CONTENTS.md) |
 | Inspect paths, workflows, commands, and risks as data | [Project Map](luxnix.yml) · [Developer Command Catalog](devenv/commands.yml) |
 
+Branch roles and pull request targets are described in [BRANCHING.md](BRANCHING.md).
+
 ## New machines
 
 Start with the [study client checklist](docs/getting-started.md#study-client)

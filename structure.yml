@@ -49,6 +49,12 @@ entrypoints:
   - name: ci
     file: .github/workflows/nix-quality.yml
     purpose: Inspect ci ownership and interfaces.
+  - name: branching-strategy
+    file: BRANCHING.md
+    purpose: Branch roles, pull request targets and release flow.
+  - name: branch-policy
+    file: .github/workflows/branch-policy.yml
+    purpose: Restrict pull requests to main to release sources.
   - name: coordinator-ci
     file: .github/workflows/coordinator.yml
     purpose: Check Go races and lease safety on changes and audit the coordinator nightly.
