@@ -306,7 +306,7 @@ commands:
     documentation: docs/boot-storage-quickstart.md
     desktop_wizard: python LuxNix.pyw  # Installed wheel command is luxnix-gui
     network_wizard: devenv shell luxnix wizard network
-    encryption_wizard: devenv shell luxnix wizard encrypt [--host <host>] [--device /dev/DEVICE] [--step <status|check|start|resume|verify|start-no-backup>] [--launch-ram]
+    encryption_wizard: devenv shell luxnix wizard encrypt [--host <host>] [--device /dev/DEVICE] [--step <status|check|start|resume|verify|start-no-backup|format-usb>] [--launch-ram]
     draft_inventory: devenv shell luxnix wizard [--local] [--hardware <target.json>] [--output <new.patch> | --apply]
     execute_stage: devenv shell luxnix wizard run <check|generate|bootstrap|profile|install|migrate|inspect|transfer> [options]
     edit_inventory: devenv shell luxnix wizard --edit <host> [--output <new.patch> | --apply]
@@ -321,6 +321,7 @@ commands:
     ram_start: devenv shell luxnix ram [<host>] [--apply]
     ram_implementation: lx_administration/storage/ram_boot.py
     effects:
+      - wizard encrypt --step format-usb requires an explicit whole USB by-id path and typed approval to erase and verify one ext4 partition. Never starts migration.
       - migrate --backup streams PostgreSQL then application files to local space with a separate custody key. Backup free previews one ID and requires --apply and typed confirmation to delete it.
       - migrate --launch-ram offers unsigned one-shot staging after recovery review and requires separate typed confirmation to reboot. Secure Boot requires signed staging.
       - ram push sends the operator helper and settings and builds under normal target Nix trust; it never starts RAM or changes boot entries.
@@ -338,7 +339,7 @@ commands:
     summary: Guide in-place LUKS2 encryption with typed approval and non-formatting recovery.
     risk: destructive-local
     operator_confirmation_required: true
-    usage: devenv shell boot-storage-setup [guide|observe|setup-media|run|plan|next|preflight|advance|recover|review|attest|status|retire-containers] [--host <host>] [--config <autoconf-yaml>] [--apply] [--assessor <admin>] [--custody <encrypted-directory>] [--vault-key-custody <file>] [--accept-absent <id>]
+    usage: devenv shell boot-storage-setup [guide|observe|setup-media|format-usb|run|plan|next|preflight|advance|recover|review|attest|status|retire-containers] [--host <host>] [--config <autoconf-yaml>] [--apply] [--assessor <admin>] [--custody <encrypted-directory>] [--vault-key-custody <file>] [--accept-absent <id>]
     implementation: lx_administration/storage/boot_setup.py
     documentation: docs/boot-storage-migration.md
     prerequisites:
@@ -351,6 +352,7 @@ commands:
       - Guide creates per-host custody only after typed approval. It preserves existing images and copies missing credentials to verified encrypted custody.
       - Guide --preflight-only checks the saved disks and credential custody without recording a recovery review or starting conversion.
       - Explicit planning or the migration guide can replace an outdated unstarted plan under the execution serialization boundary, retaining <state>.superseded-<id>. Inspection never replaces plans, and started plans cannot be replaced.
+      - Format-usb handles only disposable removable USB sticks. See the format-usb wizard step above for approval and scope.
       - Setup-media previews USB/removable filesystems; apply mounts one existing filesystem at /recovery, requires 1 GiB free, prepares private state and continues planning. Reuses the selected mounted drive when other candidates are present; use --device to choose when still ambiguous.
       - Observe runs on the target and emits reviewed disk/hardware facts as YAML without writes; no substitute disk selection.
       - Plan reads boot_storage.hosts from Autoconf and builds only the system closure; private journals live under boot_storage.state_root/host.

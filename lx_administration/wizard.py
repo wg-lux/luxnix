@@ -435,7 +435,7 @@ def encryption(binary, argv):
     if not action:
         print(DEVICE_HINT, file=sys.stderr)
         if args.device is None:
-            print("To choose explicitly, run luxnix wizard encrypt --device /dev/DEVICE.", file=sys.stderr)
+            print("Use luxnix wizard encrypt --device /dev/DEVICE to preselect a device.", file=sys.stderr)
         else:
             print(f"Selected recovery device: {args.device!r}", file=sys.stderr)
         try:

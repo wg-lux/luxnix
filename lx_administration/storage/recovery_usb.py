@@ -1,0 +1,130 @@
+"""Explicit, attended preparation of disposable recovery USB media."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import sys
+
+from lx_administration.encryption_choices import usb_path
+from lx_administration.storage import boot_migration as migration, recovery_media as media
+
+LABEL = "LX_RECOVERY"
+LAYOUT = "label: gpt\ntype=linux\n"
+TOOLS = ("umount", "wipefs", "udevadm", "sfdisk", "mkfs.ext4", "e2fsck")
+
+
+@dataclass(frozen=True)
+class Drive:
+    name: str
+    serial: str
+    size: int
+    sequence: int
+
+
+def inspect(link: Path, excluded: set[int], *, prepared: bool = False) -> tuple[Drive, list[dict]]:
+    name = str(link.resolve(strict=True))
+    tree = media.block_tree()
+    matches = [d for d in tree if d["name"] == name]
+    if len(matches) != 1:
+        raise ValueError("Select exactly one whole USB disk, never a partition.")
+    disk = matches[0]
+    serial = disk["serial"]
+    if (
+        disk["type"] != "disk"
+        or disk["tran"] != "usb"
+        or not disk["rm"]
+        or not serial
+        or not serial.isprintable()
+        or not serial.strip()
+        or sum(d["serial"] == serial for d in tree) != 1
+        or not disk["disk-seq"]
+        or disk["size"] <= media.MIN_FREE
+        or migration.device_disks(name) & excluded
+    ):
+        raise ValueError(
+            "Expected a uniquely identified removable USB stick separate from all system and target disks."
+        )
+    rows = [{k: v for k, v in row.items() if k != "children"} for row in migration.walk([disk])]
+    for row in rows:
+        if row["ro"] or row["type"] not in {"disk", "part"} or (not prepared and row["label"] == LABEL):
+            raise ValueError("Refusing read-only, mapped or already prepared recovery media.")
+        for mount in filter(None, row["mountpoints"]):
+            if not Path(mount).is_relative_to("/run/media") or len(Path(mount).parts) != 5:
+                raise ValueError("Drive in use outside a desktop automount. Check mounts and swap.")
+    return Drive(name, serial, disk["size"], disk["disk-seq"]), rows
+
+
+def prepare(spec: dict, device: str | None) -> None:
+    if not sys.stdin.isatty():
+        raise ValueError("USB erasure requires an interactive terminal.")
+    if device is None:
+        for path in sorted(Path("/dev/disk/by-id").glob("usb-*")):
+            if "-part" not in path.name:
+                print(f"{path} → {path.resolve()}")
+        device = input("Whole USB by-id path (Enter cancels): ").strip()
+        if not device:
+            return
+    link = Path(usb_path(device))
+    for tool in TOOLS:
+        if not os.access(Path("/run/current-system/sw/bin") / tool, os.X_OK):
+            raise ValueError(f"Missing system tool {tool}. USB unchanged.")
+    excluded = media.excluded_disks(spec)
+    drive, rows = inspect(link, excluded)
+    print(f"ERASE ENTIRE USB on {spec['host']}: {link} ({drive.size} bytes, serial {drive.serial})")
+    print("Model:", repr(rows[0].get("model")))
+    for row in rows:
+        print(row["name"], row["size"], row["fstype"], row["mountpoints"])
+    print("Unmount desktop volumes, erase all partitions and create one GPT ext4 partition labelled LX_RECOVERY.")
+    phrase = f"ERASE USB {spec['host']} {drive.serial}"
+    if input(f"Type {phrase} to continue: ") != phrase:
+        print("Cancelled. USB unchanged.")
+        return
+
+    def recheck(*, mounted: bool = False, prepared: bool = False) -> list[dict]:
+        current, observed = inspect(link, excluded, prepared=prepared)
+        if current != drive or (not mounted and any(any(r["mountpoints"]) for r in observed)):
+            raise ValueError("USB identity or mounts changed. Stop and inspect the drive.")
+        return observed
+
+    if media.excluded_disks(spec) != excluded or recheck(mounted=True) != rows:
+        raise ValueError("USB layout changed during confirmation.")
+    for row in rows:
+        if any(row["mountpoints"]):
+            media.privileged("umount", "--", row["name"])
+    if [dict(row, mountpoints=[]) for row in recheck()] != [dict(row, mountpoints=[]) for row in rows]:
+        raise ValueError("USB layout changed after unmounting.")
+    media.privileged("wipefs", "--lock=yes", "--all", str(link))
+    media.privileged("udevadm", "settle", "--timeout=15")
+    recheck()
+    media.privileged("sfdisk", "--lock=yes", "--wipe", "always", "--wipe-partitions", "always", str(link), stdin=LAYOUT)
+    media.privileged("udevadm", "settle", "--timeout=15")
+    media.privileged("sfdisk", "--verify", str(link))
+    partition = Path(f"{link}-part1")
+    layout = recheck()
+    if (
+        len(layout) != 2
+        or layout[1]["partn"] != 1
+        or layout[1]["fstype"]
+        or layout[1]["name"] != str(partition.resolve(strict=True))
+        or layout[1]["size"] <= media.MIN_FREE
+    ):
+        raise ValueError("Unexpected USB partition layout. No filesystem created.")
+    media.privileged("mkfs.ext4", "-L", LABEL, "-m", "1", str(partition), stdin="")
+    media.privileged("udevadm", "settle", "--timeout=15")
+    final = recheck(prepared=True)
+    if (
+        len(final) != 2
+        or final[1]["label"] != LABEL
+        or final[1]["fstype"] != "ext4"
+        or final[1]["name"] != str(partition.resolve(strict=True))
+    ):
+        raise ValueError("Unexpected USB filesystem after formatting.")
+    media.privileged("e2fsck", "-fn", str(partition))
+    result = media.select(media.discover(spec), layout[1]["name"])
+    if result.serial != drive.serial or result.filesystem != "ext4":
+        raise ValueError("USB verification failed. Check identity and filesystem.")
+    print(
+        f"Verified {LABEL} on {result.device}. Use --device {result.device} for migration. Encryption has not started."
+    )

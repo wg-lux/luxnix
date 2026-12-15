@@ -326,9 +326,9 @@ def prepare_controller_backup(custody: Path, vault: Path, key: Path) -> bytes:
             "Choose a separate passphrase for the admin vault key backup. "
             "Keep it off this computer and off the recovery drive."
         )
-        encrypted = custody_run(["age", "--passphrase"], data=live)
-        print("Enter that passphrase again to check the saved key.")
-    recovered = custody_run(["age", "--decrypt"], data=encrypted)
+        encrypted = custody_run(["age", "--passphrase"], data=live, interactive=True)
+        print("Re-enter the vault backup passphrase to verify the key before saving it.")
+    recovered = custody_run(["age", "--decrypt"], data=encrypted, interactive=True)
     if not recovered.strip() or not hmac.compare_digest(recovered, live):
         raise PreflightError("The recovered admin vault key differs from the live key")
     if not existing:

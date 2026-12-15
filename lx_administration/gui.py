@@ -84,6 +84,7 @@ STEP_LABELS = {
     "start": "Start with backup",
     "start-no-backup": "Start without backup",
     "resume": "Resume guide",
+    "format-usb": "Prepare recovery USB",
 }
 
 

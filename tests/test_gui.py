@@ -162,12 +162,15 @@ def test_browser_fallback(monkeypatch, platform, missing):
 
 @pytest.fixture
 def browser(monkeypatch):
+    import gc
     from http.client import HTTPConnection
     from threading import Thread
     from urllib.parse import urlencode
 
     from lx_administration.gui_browser import Wizard
 
+    # Finalize any Tk variables on the main thread before the HTTP worker starts.
+    gc.collect()
     with Wizard() as server:
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
         thread.start()
@@ -404,6 +407,11 @@ def test_browser_encryption_options(browser):
     assert "--launch-ram --device /dev/sdb1" in page
     assert "--step start-no-backup --launch-ram" in page and "Start without backup" in page
     assert "--backup" not in page and "--apply" not in page
+    assert "Prepare recovery USB" in destination
+    assert "whole USB" in request("review", step="format-usb", value="/dev/sdb1", **args)[1]
+    page = request("review", step="format-usb", value="/dev/disk/by-id/usb-Test-0:0", **args)[1]
+    assert "--step format-usb --device /dev/disk/by-id/usb-Test-0:0" in page
+    assert "Erase a disposable USB" in page and "--apply" not in page
     launch.assert_not_called()
 
 

@@ -183,7 +183,11 @@ and each disk's exact `path`, `serial` and `size_bytes`; `paths.nix_output` name
 the clean release checkout. State lives in `boot_storage.state_root`, normally
 `/recovery/luxnix-state/<host>`.
 
-Media preparation picks an existing removable ext4 or Btrfs filesystem apart
+For a disposable installer stick, use the separate
+[USB preparation step](boot-storage-quickstart.md#prepare-a-disposable-usb-stick)
+before migration. It erases the entire selected USB stick after confirmation.
+
+Migration picks an existing removable ext4 or Btrfs filesystem apart
 from the system and target disks, checks its space and mounts it at `/recovery`.
 Use [`wizard encrypt --device`](boot-storage-quickstart.md#choose-a-recovery-device)
 to choose among several. The journal and encrypted credential custody still

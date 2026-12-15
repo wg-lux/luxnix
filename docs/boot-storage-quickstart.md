@@ -209,6 +209,42 @@ profile alone.
 
 ## Preserve an existing installation
 
+### Prepare a disposable USB stick
+
+**This optional step destroys every partition on the selected stick.** Use it
+only for disposable media, such as a NixOS installer you no longer need. Keep
+any required rescue installer and existing recovery records on separate media.
+Skip this step if you already have a suitable recovery filesystem.
+
+On the installed target, open **Setup → Encrypt in place → Prepare recovery USB**
+or run the following from the reviewed checkout. The terminal menu also accepts
+`format-usb` (option 7).
+
+```sh
+lsblk -p -o PATH,TRAN,RM,RO,MODEL,SERIAL,SIZE,FSTYPE,MOUNTPOINTS
+ls -l /dev/disk/by-id/usb-*
+devenv shell luxnix wizard encrypt --step format-usb
+```
+
+1. Match the size and serial. Supply the **whole** `/dev/disk/by-id/usb-…`
+   link without a `-part1` suffix, in the terminal, the Recovery device field
+   or via `--device`. No drive is selected automatically. Use a removable
+   stick (`RM=1`) with sufficient space for the migration. Close open files.
+2. Review the host, device, partitions and mount points. Enter the displayed
+   `ERASE USB <host> <serial>` phrase exactly to proceed. Enter alone cancels.
+   The wizard verifies the host and disk again, unmounts desktop volumes,
+   removes old signatures and creates one Linux partition on a GUID partition
+   table (GPT). It formats ext4 with label `LX_RECOVERY` and 1% reserved space.
+   This is a reformat, not a secure data wipe.
+3. The wizard checks the partition table, runs a read-only filesystem check
+   and verifies recovery discovery. It stops before migration. If interrupted,
+   inspect `lsblk -fp` before retrying. Never reformat a stick holding a journal.
+4. Use the **partition** path printed on success for the next step. For example,
+   if the new filesystem is `/dev/sda1`, run
+   `devenv shell luxnix wizard encrypt --step start-no-backup --device /dev/sda1 --launch-ram`
+   only when you intend to skip the application copy. Recheck the path after
+   reconnecting the stick.
+
 ### Choose a recovery device
 
 Both start options need an external recovery drive, including when booting
@@ -219,7 +255,10 @@ On the **target machine**, run `lsblk -p -o PATH,TRAN,SERIAL,SIZE,FSTYPE,MOUNTPO
 Match the removable drive by serial and size. Choose the row with the existing
 ext4 or Btrfs filesystem, for example `/dev/sdb1` if that partition holds it.
 Use the actual path on this machine. Do not select the root disk, an encryption
-target or a mount directory. The wizard does not format the recovery drive.
+target or a mount directory. Migration never formats the recovery drive.
+If `lsblk` shows `ntfs`, `exfat` or `vfat`, use a different drive with an
+existing ext4 or Btrfs filesystem. The RAM loader must be able to mount it
+during early boot. Supplying `--device` does not override this requirement.
 
 From the target checkout, use one of these alternatives, replacing `/dev/sdb1`
 with the verified path. The first opens the menu. The second selects the step
@@ -237,6 +276,21 @@ selects a single eligible filesystem or reuses the eligible one already mounted
 at `/recovery`. If selection is ambiguous, review the candidates and specify one.
 Keep the same drive connected through reboot and acceptance.
 
+### Verify the admin vault backup
+
+When the target has an admin vault, the guide asks for a separate backup
+passphrase after checking the host credentials. Keep this passphrase off
+the computer and the USB stick. Follow the `age` prompts, then enter the
+same **vault backup passphrase** again to verify decryption. This is separate
+from the custody volume passphrase and the root unlock passphrase.
+
+The guide saves a new `lxv.key.age` only after the recovered key matches
+the live key. On an older checkout, a 60-second timeout at `age --decrypt`
+can interrupt verification. Keep the USB attached and run the printed retry
+command from the same checkout. Do not format the stick. The guide rechecks
+an existing archive or asks you to create one if none was saved. Interactive
+vault prompts now wait for input. Press Ctrl+C to pause.
+
 ### Choose an encryption step
 
 On the installed machine, run `devenv shell luxnix wizard encrypt` to review
@@ -248,6 +302,8 @@ step directly. For example, `luxnix wizard encrypt --step status` skips the
 menu. Both start options and `resume` accept `--launch-ram`.
 The storage guide keeps its own hardware checks and typed approvals.
 
+- [`format-usb`](#prepare-a-disposable-usb-stick) prepares a disposable
+  recovery stick in a separate, destructive step.
 - `status` shows saved progress. `check` sets up recovery media and checks
   disks and credential custody against an existing plan.
 - `start` creates a local PostgreSQL and application file copy with `--backup`.

@@ -286,6 +286,8 @@ def test_setup_delegation(monkeypatch):
         ("resume ram", ["guide", "--launch-ram"]),
         ("verify", ["verify"]),
         ("verify ram", None),
+        ("format-usb", ["format-usb"]),
+        ("format-usb ram", None),
         ("resume --apply", None),
         ("", None),
     ],
@@ -331,6 +333,8 @@ def test_wizard_recovery_device_reaches_guide(monkeypatch, step):
 
 
 @pytest.mark.parametrize("step,device", [
+    ("format-usb", "/dev/sdb"), ("format-usb", "/dev/disk/by-id/usb-Demo-0:0-part1"),
+    ("format-usb", "/dev/disk/by-id/nvme-demo"),
     ("status", "/dev/sdb1"), ("verify", "/dev/sdb1"), ("start", "/recovery"),
     ("resume", "/dev/../etc"), ("check", ""), ("start-no-backup", "/dev/sdb1 --apply"),
 ])
@@ -457,6 +461,8 @@ def test_encryption_already_complete(monkeypatch, capsys):
 
 @pytest.mark.parametrize("options, expected", [
     (["--step", "status"], ["status"]),
+    (["--step", "format-usb", "--device", "/dev/disk/by-id/usb-Demo-0:0"],
+     ["format-usb", "--device", "/dev/disk/by-id/usb-Demo-0:0"]),
     (["--step", "start", "--launch-ram"], ["guide", "--backup", "--launch-ram"]),
     (["--step", "start-no-backup"], ["guide"]),
     (["--step", "start-no-backup", "--launch-ram"], ["guide", "--launch-ram"]),

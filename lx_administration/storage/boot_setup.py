@@ -1634,6 +1634,7 @@ def main(argv: list[str] | None = None) -> None:
         "attest",
         "status",
         "setup-media",
+        "format-usb",
         "review",
         "run",
         "preflight",
@@ -1646,6 +1647,9 @@ def main(argv: list[str] | None = None) -> None:
         host_selection.add_argument("--host")
         host_selection.add_argument("--current-host", action="store_true")
         command.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
+        if action == "format-usb":
+            command.add_argument("--device", help="Disposable whole USB drive under /dev/disk/by-id/")
+            continue
         command.add_argument(
             "--json",
             action="store_true",
@@ -1760,6 +1764,11 @@ def main(argv: list[str] | None = None) -> None:
             # applying an existing plan must never silently select another one.
             target = configured_target if args.action == "plan" else target_spec
             spec, state = target(args.config, host)
+            if args.action == "format-usb":
+                from lx_administration.storage import recovery_usb
+
+                recovery_usb.prepare(spec, args.device)
+                return
             if args.action not in {"run", "status"} and not args.json:
                 show_target(spec)
         match args.action:
@@ -1843,6 +1852,8 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def retry_command(action: str, argv: list[str]) -> str:
+    if action == "format-usb":
+        return "inspect the USB with lsblk -fp before deciding whether to retry. Never repeat an erase blindly."
     if migration.installer_environment():
         command = shlex.join(["luxnix-migration", *argv])
         return f"stay in the temporary system and rerun `{command}`"

@@ -42,7 +42,7 @@ entrypoints:
     purpose: Encrypt independent Btrfs root and data partitions in place with LUKS2, resume interruptions, enroll secondary keys on encrypted root, move container data onto its destination filesystem and retire containers after acceptance.
   - name: secret-preflight
     file: secret_preflight.py
-    purpose: Verify required secrets on independent encrypted custody, prepare a separate passphrase-encrypted controller key when guided, and write the receipt recovery review requires.
+    purpose: Verify required secrets on independent encrypted custody, verify the passphrase-encrypted controller key interactively without a prompt deadline, and write the receipt recovery review requires.
   - name: disk-password-custody
     file: password_custody.py
     purpose: Privately prompt and disclose verified disk credentials once until acknowledged, with receipts bound to encrypted vault records.
@@ -61,9 +61,12 @@ entrypoints:
   - name: independent-recovery-custody
     file: recovery_custody.py
     purpose: Prepare dedicated age identities and verify independently decryptable recovery envelopes without replacing originals.
+  - name: recovery-usb
+    file: recovery_usb.py
+    purpose: Prepare one explicitly selected removable USB stick with typed erase approval, identity checks and ext4 verification. Never start conversion.
   - name: recovery-media
     file: recovery_media.py
-    purpose: Discover existing external filesystems, verify independent writable recovery media and prepare private setup state without formatting.
+    purpose: Discover external filesystems, diagnose unsupported selections, verify independent writable recovery media and prepare private setup state without formatting.
   - name: boot-setup-guidance
     file: boot-setup-guidance.yml
     purpose: Explain each required human recovery and acceptance assessment without automatically approving evidence.

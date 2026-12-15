@@ -27,17 +27,22 @@ class Medium(BaseModel):
     size_bytes: int
 
 
-def discover(spec: dict) -> list[Medium]:
-    tree = json.loads(
+def block_tree() -> list[dict]:
+    return json.loads(
         migration.run(
             "lsblk",
             "--json",
             "--bytes",
             "--paths",
+            "--tree=NAME",
             "--output",
-            "NAME,TYPE,SIZE,FSTYPE,UUID,TRAN,RM,RO,SERIAL,MOUNTPOINTS",
+            "NAME,TYPE,SIZE,FSTYPE,UUID,TRAN,RM,RO,SERIAL,MOUNTPOINTS,DISK-SEQ,MODEL,PARTN,LABEL",
         )
     )["blockdevices"]
+
+
+def discover(spec: dict, device: str | None = None) -> list[Medium]:
+    tree = block_tree()
     excluded = {d["serial"] for d in spec["disks"]}
     rows = list(migration.walk(tree))
     media = []
@@ -58,9 +63,17 @@ def discover(spec: dict) -> list[Medium]:
         ):
             continue
         for row in descendants:
+            if row["fstype"] not in FILESYSTEMS:
+                if row["name"] == device:
+                    detected = row["fstype"] or "no detected filesystem"
+                    raise migration.MigrationError(
+                        f"{device} has {detected}. RAM boot requires an ext4 or Btrfs recovery filesystem.",
+                        fix="run `lsblk -fp` on the target and use --device with an existing "
+                        "ext4 or Btrfs filesystem on a separate USB drive. No formatting was attempted.",
+                    )
+                continue
             if (
                 row["ro"]
-                or row["fstype"] not in FILESYSTEMS
                 or not row["uuid"]
                 or sum(r["uuid"] == row["uuid"] for r in rows) != 1
             ):
@@ -80,25 +93,21 @@ def discover(spec: dict) -> list[Medium]:
 def select(media: list[Medium], device: str | None) -> Medium:
     chosen = media if device is None else [m for m in media if m.device == device]
     if len(chosen) != 1:
+        candidates = ", ".join(f"{m.device} ({m.serial}, {m.filesystem})" for m in media)
+        reason = f"{device} is unavailable or ineligible." if device else "Select exactly one recovery filesystem."
         raise migration.MigrationError(
-            "Select exactly one suitable USB/removable filesystem with --device. "
-            "Candidates: "
-            + ", ".join(f"{m.device} ({m.serial}, {m.filesystem})" for m in media)
-            + ". Blank, read-only, duplicate-UUID and unsupported filesystems "
-            "are not formatted.",
-            fix=(
-                "connect one formatted USB drive and rerun"
-                if not media
-                else "rerun with --device <one of the candidates above>"
-            ),
+            f"{reason} Candidates: {candidates or 'none'}.",
+            fix="run `lsblk -fp` and select a writable USB/removable ext4 or Btrfs filesystem "
+            "with --device. Check the drive serial and unique filesystem UUID.",
         )
     return chosen[0]
 
 
-def privileged(program: str, *args: str) -> str:
+def privileged(program: str, *args: str, stdin: str | None = None) -> str:
     command = [f"/run/current-system/sw/bin/{program}", *args]
     result = subprocess.run(
         ([] if os.geteuid() == 0 else ["sudo", "--"]) + command,
+        input=stdin,
         check=True,
         text=True,
         stdout=subprocess.PIPE,
@@ -155,12 +164,29 @@ def verify_mount(medium: Medium, excluded: set[int]) -> int:
     return available
 
 
+def excluded_disks(spec: dict) -> set[int]:
+    if (
+        privileged("cat", str(migration.DMI_UUID)).lower()
+        != spec["hardware_uuid"].lower()
+    ):
+        raise migration.MigrationError(
+            "This is not the selected host's hardware",
+            fix="run it on that machine itself, or rerun with the right --host",
+        )
+    excluded = set().union(*(migration.device_disks(d["path"]) for d in spec["disks"]))
+    root = next(r for r in mounts() if r["target"] == "/")
+    if root["source"].startswith("/dev/"):
+        for member in migration.filesystem_devices(root):
+            excluded.update(migration.device_disks(member))
+    return excluded
+
+
 def setup(spec: dict, state: Path, *, apply: bool, device: str | None = None) -> None:
     if state.parent != STATE_ROOT:
         raise migration.MigrationError(
             "setup-media requires boot_storage.state_root: /recovery/luxnix-state"
         )
-    candidates = discover(spec)
+    candidates = discover(spec, device)
     if device is None and len(candidates) > 1:
         mounted_uuids = {r["uuid"] for r in mounts() if r["target"] == str(MOUNT)}
         mounted_candidates = [
@@ -180,19 +206,7 @@ def setup(spec: dict, state: Path, *, apply: bool, device: str | None = None) ->
         )
         return
     migration.source_identity(Path(spec["checkout"]))
-    if (
-        privileged("cat", str(migration.DMI_UUID)).lower()
-        != spec["hardware_uuid"].lower()
-    ):
-        raise migration.MigrationError(
-            "This is not the selected host's hardware",
-            fix="run it on that machine itself, or rerun with the right --host",
-        )
-    excluded = set().union(*(migration.device_disks(d["path"]) for d in spec["disks"]))
-    root = next(r for r in mounts() if r["target"] == "/")
-    if root["source"].startswith("/dev/"):
-        for member in migration.filesystem_devices(root):
-            excluded.update(migration.device_disks(member))
+    excluded = excluded_disks(spec)
     if migration.device_disks(medium.device) & excluded:
         raise migration.MigrationError(
             "Recovery device overlaps a target or running-system disk"

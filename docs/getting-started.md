@@ -92,6 +92,10 @@ when there is no application data to preserve or you have tested a recent
 independent backup. Choose `start` to make the copy. Both paths check recovery
 access and ask for approval before disk changes.
 
+For a disposable installer stick, first choose **Setup → Encrypt in place →
+Prepare recovery USB**. This separate step [erases the whole stick](boot-storage-quickstart.md#prepare-a-disposable-usb-stick)
+after typed approval. Skip it for an existing recovery drive.
+
 Connect the recovery drive to the **target**. Run `lsblk -fp` there and enter
 its ext4 or Btrfs filesystem path in **Recovery device**. Leave the field blank
 for automatic selection. See [choosing a recovery device](boot-storage-quickstart.md#choose-a-recovery-device)
