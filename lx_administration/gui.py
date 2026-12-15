@@ -77,6 +77,14 @@ class Review(NamedTuple):
     inline: bool = False
 
 
+STEP_LABELS = {
+    "check": "Check recovery",
+    "start": "Start with backup",
+    "start-no-backup": "Start without backup",
+    "resume": "Resume guide",
+}
+
+
 def review(
     task: Task | admin.Admin, checkout: str, remote: str, values: list[str], *, step: str = "status", ram: bool = False
 ) -> Review:
@@ -85,7 +93,7 @@ def review(
     if isinstance(task, Task):
         if task.action == "encrypt":
             if step not in STEPS or (ram and step not in RAM_STEPS):
-                raise ValueError("RAM boot is available only for start or resume.")
+                raise ValueError("RAM boot is available only for either start option or resume.")
             task = task._replace(args=(*task.args, "--step", step, *(("--launch-ram",) if ram else ())))
         args = command(task, checkout, remote, values[0] if values else "")
     else:
@@ -98,7 +106,7 @@ def review(
     summary = preview(args, checkout)
     if task.action == "encrypt":
         summary = STEPS[step][0] + (" " + RAM_HINT if ram else "") + "\n\n" + summary
-        label = {"check": "Check recovery", "start": "Start with backup", "resume": "Resume guide"}.get(step, label)
+        label = STEP_LABELS.get(step, label)
     inline = task.action in {"digest", "pin"} or (task.action == "encrypt" and step in {"status", "verify"})
     return Review(args, checkout, summary, label, inline=inline)
 
@@ -547,7 +555,7 @@ def main() -> None:
                 for key, (description, _) in STEPS.items():
                     ttk.Radiobutton(
                         body,
-                        text=key.title() + "  ·  " + description,
+                        text=STEP_LABELS.get(key, key.title()) + "  ·  " + description,
                         value=key,
                         variable=encryption_step,
                         command=sync_ram,

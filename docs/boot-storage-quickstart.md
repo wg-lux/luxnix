@@ -215,14 +215,19 @@ fails. Choose one step by name or number. At either confirmation, use
 `b` to return to the menu or `:q` to cancel. Enter at the final prompt cancels.
 The [desktop wizard](getting-started.md#desktop-wizard) passes the selected
 step directly. For example, `luxnix wizard encrypt --step status` skips the
-menu. Only `--step start` and `--step resume` accept `--launch-ram`.
+menu. Both start options and `resume` accept `--launch-ram`.
 The storage guide keeps its own hardware checks and typed approvals.
 
 - `status` shows saved progress. `check` sets up recovery media and checks
   disks and credential custody against an existing plan.
-- `start` runs the guide with `--backup`. Pause writes first and keep a tested
-  independent backup. Use `resume` to continue without another local copy.
-  Both offer `--launch-ram` separately. Decline for signed staging.
+- `start` creates a local PostgreSQL and application file copy with `--backup`.
+- `start-no-backup` skips that copy when there is no application data to keep
+  or a recent independent backup has been tested. Run
+  `devenv shell luxnix wizard encrypt --step start-no-backup` on the target.
+  Recovery media, credential checks and disk confirmations still apply.
+  For a blank disk, use the [fresh installer](#fresh-installation).
+- `resume` continues without another local copy. Pause writes before starting
+  or resuming. Decline the RAM boot offer for signed staging.
 - `verify` checks the disk against the plan. For custom backup locations,
   use the direct commands below.
 
@@ -252,7 +257,9 @@ explains each item.
    offers a [PostgreSQL and file copy](boot-storage-migration.md#local-application-copies)
    using free space under your home directory. Supply `--backup /absolute/directory`
    to choose another filesystem. Keep an independently tested backup off the
-   target disk. Omit `--backup` to skip this extra copy on a retry.
+   target disk. To skip the extra copy on the first run, use
+   `devenv shell luxnix wizard encrypt --step start-no-backup --launch-ram`
+   instead. Choose `resume` for an existing migration.
    If your host requires USB boot checks, type `VERIFIED` only after testing.
    The guide copies its source to `/recovery/luxnix-state/sources/<revision>`.
 3. **Convert.** For console-approved boot, check the displayed machine, revision

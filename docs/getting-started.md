@@ -85,6 +85,13 @@ success. It tries other installed terminals if the first one fails. A
 delayed window cannot start a second copy of the reviewed command.
 The terminal stays open after completion so you can read the exit status.
 
+Under **Setup → Encrypt in place**, select **Start without backup** to skip the
+local PostgreSQL and application file copy. In the terminal wizard, type
+`encrypt` at the opening prompt, then choose `start-no-backup`. Use this
+when there is no application data to preserve or you have tested a recent
+independent backup. Choose `start` to make the copy. Both paths check recovery
+access and ask for approval before disk changes.
+
 If **Encrypt in place** cannot open a terminal, open one yourself on the
 intended Linux machine. From the trusted checkout run
 `devenv shell`, then `luxnix wizard encrypt`. Check the displayed target before

@@ -254,12 +254,12 @@ class Handler(BaseHTTPRequestHandler):
                 checked = "checked" if key == step else ""
                 body += (
                     f'<label><input type="radio" name="step" value="{key}" {checked}>'
-                    f"<b>{key.title()}</b><small>{escape(description)}</small></label>"
+                    f"<b>{escape(gui.STEP_LABELS.get(key, key.title()))}</b><small>{escape(description)}</small></label>"
                 )
             checked = "checked" if ram else ""
             body += (
                 f'<label><input type="checkbox" name="ram" value="yes" {checked}>'
-                f"Start or resume only. {escape(gui.RAM_HINT)}</label>"
+                f"Either start option or resume only. {escape(gui.RAM_HINT)}</label>"
                 "<p>Keep a tested independent backup. Verify disks and approve changes in the terminal.</p>"
             )
         if task.ssh:

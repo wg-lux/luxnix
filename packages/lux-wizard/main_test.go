@@ -83,7 +83,7 @@ func TestExistingAndFirstMachine(t *testing.T) {
 }
 
 func TestEncryption(t *testing.T) {
-	menu := []string{"status progress", "check custody", "start backup", "resume guide", "verify disks"}
+	menu := []string{"status progress", "check custody", "start backup", "resume guide", "verify disks", "start-no-backup skip copy"}
 	for _, tc := range []struct{ input, want string }{
 		{"", "cancel"}, {":q\n", "cancel"}, {"1\n\n", "cancel"},
 		{"start\ny\n:q\n", "cancel"}, {"resume\nwrong\ny\n", "cancel"},
@@ -93,6 +93,8 @@ func TestEncryption(t *testing.T) {
 		{"2\ny\n", "check"}, {"3\ny\ny\n", "start ram"},
 		{"start\n\ny\n", "start"}, {"resume\nN\nY\n", "resume"},
 		{"4\ny\ny\n", "resume ram"}, {"verify\ny\n", "verify"},
+		{"6\nn\ny\n", "start-no-backup"}, {"start-no-backup\ny\ny\n", "start-no-backup ram"},
+		{"6\ny\n\n", "cancel"},
 	} {
 		var out strings.Builder
 		got := encryption(strings.NewReader(tc.input), &out, menu)

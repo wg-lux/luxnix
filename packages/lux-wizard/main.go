@@ -515,7 +515,7 @@ menuLoop:
 			if answer != key && answer != strconv.Itoa(i+1) {
 				continue
 			}
-			if key == "start" || key == "resume" {
+			if key == "start" || key == "start-no-backup" || key == "resume" {
 				fmt.Fprintln(out, "Pause application writes. The guide can update recovery media and advance encryption.")
 				fmt.Fprintln(out, "For Secure Boot, choose N and use signed staging.")
 				switch confirm("Offer one-shot RAM boot and a separately confirmed reboot?") {

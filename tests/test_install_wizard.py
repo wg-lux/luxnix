@@ -280,6 +280,8 @@ def test_setup_delegation(monkeypatch):
         ("check", ["guide", "--preflight-only"]),
         ("start ram", ["guide", "--backup", "--launch-ram"]),
         ("start", ["guide", "--backup"]),
+        ("start-no-backup", ["guide"]),
+        ("start-no-backup ram", ["guide", "--launch-ram"]),
         ("resume", ["guide"]),
         ("resume ram", ["guide", "--launch-ram"]),
         ("verify", ["verify"]),
@@ -299,6 +301,7 @@ def test_encryption_wizard(monkeypatch, choice, expected):
 
     def interview(cmd, **kwargs):
         assert cmd[1] == "encrypt" and calls == ["local"]
+        assert any(item.startswith("start-no-backup ") for item in cmd[2:])
         return subprocess.CompletedProcess(cmd, 0, stdout=choice + "\n")
 
     monkeypatch.setattr(subprocess, "run", interview)
@@ -425,6 +428,8 @@ def test_encryption_already_complete(monkeypatch, capsys):
 @pytest.mark.parametrize("options, expected", [
     (["--step", "status"], ["status"]),
     (["--step", "start", "--launch-ram"], ["guide", "--backup", "--launch-ram"]),
+    (["--step", "start-no-backup"], ["guide"]),
+    (["--step", "start-no-backup", "--launch-ram"], ["guide", "--launch-ram"]),
     (["--step", "resume"], ["guide"]),
     (["--step", "check"], ["guide", "--preflight-only"]),
     (["--step", "verify"], ["verify"]),

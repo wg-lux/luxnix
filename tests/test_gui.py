@@ -119,6 +119,10 @@ def test_review_and_launch(monkeypatch):
         gui.main()
         click("Encrypt in place")
         click("Next  ›")
+        assert any(
+            w.winfo_class() == "TRadiobutton" and w.cget("text").startswith("Start without backup")
+            for w in widgets(root)
+        )
         fields = [w for w in widgets(root) if w.winfo_class() == "TEntry"]
         for field, value in zip(fields, ["admin@demo", "/srv/Linux checkout"], strict=True):
             field.insert(0, value)
@@ -386,11 +390,16 @@ def test_browser_encryption_options(browser):
     _, request, launch = browser
     task = admin_index("encrypt")
     args = dict(task=task, checkout="/repo", remote="operator@demo")
-    assert "Show saved progress" in request("destination", **args)[1]
-    assert "only for start or resume" in request("review", step="verify", ram="yes", **args)[1]
+    destination = request("destination", **args)[1]
+    assert "Show saved progress" in destination
+    assert 'value="start-no-backup"' in destination and "Start without backup" in destination
+    assert "only for either start option or resume" in request("review", step="verify", ram="yes", **args)[1]
     page = request("review", step="start", ram="yes", **args)[1]
     assert "--step start --launch-ram" in page and "Start with backup" in page
     assert "--apply" not in page
+    page = request("review", step="start-no-backup", ram="yes", **args)[1]
+    assert "--step start-no-backup --launch-ram" in page and "Start without backup" in page
+    assert "--backup" not in page and "--apply" not in page
     launch.assert_not_called()
 
 
@@ -439,7 +448,7 @@ def test_remote_browse_uses_selected_host_and_fixed_helper(monkeypatch):
         gui.browse_weights("/repo", "user@demo")
 
 
-@pytest.mark.parametrize("step", ["status", "verify", "check", "start", "resume"])
+@pytest.mark.parametrize("step", list(gui.STEPS))
 def test_encryption_report_is_read_only(browser, monkeypatch, step):
     import re
 

@@ -31,7 +31,7 @@ entrypoints:
     purpose: Verify array admission, disk boundaries, completeness checks and the shared encrypted layout.
   - name: install-wizard
     file: test_install_wizard.py
-    purpose: Verify machine purpose, inventory and study receiver drafts.
+    purpose: Verify machine purpose, inventory, study receiver drafts and encryption step routing.
   - name: lease-model
     file: atomic-compute/Lease.tla
     purpose: Check two-worker admission, expiry, recovery and publication with the adjacent TLC configuration.

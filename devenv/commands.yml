@@ -306,7 +306,7 @@ commands:
     documentation: docs/boot-storage-quickstart.md
     desktop_wizard: python LuxNix.pyw  # Installed wheel command is luxnix-gui
     network_wizard: devenv shell luxnix wizard network
-    encryption_wizard: devenv shell luxnix wizard encrypt [--host <host>] [--step <status|check|start|resume|verify>] [--launch-ram]
+    encryption_wizard: devenv shell luxnix wizard encrypt [--host <host>] [--step <status|check|start|resume|verify|start-no-backup>] [--launch-ram]
     draft_inventory: devenv shell luxnix wizard [--local] [--hardware <target.json>] [--output <new.patch> | --apply]
     execute_stage: devenv shell luxnix wizard run <check|generate|bootstrap|profile|install|migrate|inspect|transfer> [options]
     edit_inventory: devenv shell luxnix wizard --edit <host> [--output <new.patch> | --apply]

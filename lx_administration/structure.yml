@@ -12,7 +12,7 @@ boundaries:
 entrypoints:
   - name: encryption-choices
     file: encryption_choices.py
-    purpose: Share the in-place steps and RAM boot choices across the desktop, browser and Go interview.
+    purpose: Share in-place steps, local backup selection and RAM boot choices across the desktop, browser and Go interview.
   - name: desktop-monitor
     file: gui_monitor.py
     purpose: Build personal monitoring and inventory connectivity commands.

@@ -406,15 +406,19 @@ def encryption(binary, argv):
     from lx_administration.encryption_choices import RAM_STEPS, STEPS
     from lx_administration.storage import boot_setup as setup
 
+    menu = [f"{key}  {label}" for key, (label, _) in STEPS.items()]
     parser = argparse.ArgumentParser(
-        prog="luxnix wizard encrypt", description="Review this machine and choose one in-place encryption step."
+        prog="luxnix wizard encrypt",
+        description="Review this machine and choose one in-place encryption step.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="\n".join(menu),
     )
     parser.add_argument("--host", help="Inventory name of this machine (default: detect locally)")
     parser.add_argument("--step", choices=STEPS, help="Run the chosen step without repeating the menu")
-    parser.add_argument("--launch-ram", action="store_true", help="Offer RAM boot for start or resume")
+    parser.add_argument("--launch-ram", action="store_true", help="Offer RAM boot for either start option or resume")
     args = parser.parse_args(argv)
     if args.launch_ram and args.step not in RAM_STEPS:
-        parser.error("--launch-ram needs --step start or --step resume")
+        parser.error("--launch-ram needs --step start, start-no-backup or resume")
     config = setup.DEFAULT_CONFIG_PATH
     try:
         host = args.host if args.host is not None else setup.current_host(config)
@@ -428,7 +432,6 @@ def encryption(binary, argv):
 
     action, ram = args.step, args.launch_ram
     if not action:
-        menu = [f"{key}  {label}" for key, (label, _) in STEPS.items()]
         try:
             result = subprocess.run([binary, "encrypt", *menu], stdout=subprocess.PIPE, text=True, check=True)
         except OSError:

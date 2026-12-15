@@ -89,11 +89,15 @@ step requires the previous one.
 | 1 | controller | Deploy every pending change and confirm the host is healthy | The host runs the current commit and `systemctl --failed` is empty. After step 3, normal rebuilds are refused (`root-not-luks`). |
 | 2 | controller | Choose the passphrase and keep it off the host; the guide runs the secret preflight | The preflight receipt is all verified (automated) |
 | 3 | controller | Inventory `boot-luks` plus disk facts, Autoconf, commit | `autoconf:check` passes and the checkout is clean |
-| 4 | target | `devenv shell luxnix migrate --backup --launch-ram` | Recovery verified, local copy checked and attended one-shot boot offered |
+| 4 | target | `devenv shell luxnix migrate --backup --launch-ram` | Recovery verified, local copy checked if requested and attended one-shot boot offered |
 | 5 | target console | Boot the RAM environment and type its approval phrase | This proves console access and that the installer sees the drives |
 | 6 | RAM | `luxnix-migration run --apply`: convert, automated review, install | Every automated check passes; the boot default is the encrypted generation |
 | 7 | target console | Cold boot, unlock, log in, rerun `devenv shell luxnix migrate` | Automated acceptance passes (below) |
 | 8 | target | `devenv shell luxnix retire-containers --apply` | Only after acceptance |
+
+To skip the optional application copy in step 4, run
+`devenv shell luxnix wizard encrypt --step start-no-backup --launch-ram`
+on the target. See [when to skip the copy](boot-storage-quickstart.md#preserve-an-existing-installation).
 
 The operator confirms the disk serials, enters the passphrases and attends steps
 5 and 7 at the console. Make and test any data backup independently before

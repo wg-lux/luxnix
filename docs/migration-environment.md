@@ -126,7 +126,10 @@ Each step names where it runs.
 
    This saves the plan, verifies credential custody and records recovery review.
    It offers a [local safety copy](boot-storage-migration.md#local-application-copies)
-   before building the image. Omit `--backup` when repeating only the launch.
+   before building the image. For a first run without this copy, choose
+   [`start-no-backup`](boot-storage-quickstart.md#preserve-an-existing-installation)
+   in `devenv shell luxnix wizard encrypt` and accept the RAM boot offer.
+   Omit `--backup` when repeating only the launch.
    Check the controller CIDR. Specify `--controller-cidr <wired-ip>/32` when
    necessary. A first local console run without saved settings restricts the
    controller address to loopback. Network discovery still needs a default route.
