@@ -315,6 +315,36 @@ def test_encryption_wizard(monkeypatch, choice, expected):
     assert calls == ["local"]
 
 
+@pytest.mark.parametrize("step", ["check", "start", "start-no-backup", "resume"])
+def test_wizard_recovery_device_reaches_guide(monkeypatch, step):
+    from lx_administration.storage import boot_guide, boot_setup
+
+    calls = []
+    monkeypatch.setattr(boot_setup, "target_spec", lambda config, host: (host, None))
+    monkeypatch.setattr(boot_setup, "show_target", lambda spec, stream: None)
+    monkeypatch.setattr(boot_guide, "run", lambda host, config, **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess([], 0, stdout=step))
+    cli.main(["wizard", "encrypt", "--host", "demo", "--device", "/dev/sdb1"])
+    assert len(calls) == 1 and calls[0]["device"] == "/dev/sdb1"
+    assert (calls[0]["backup"] is not None) == (step == "start")
+    assert calls[0]["preflight_only"] == (step == "check")
+
+
+@pytest.mark.parametrize("step,device", [
+    ("status", "/dev/sdb1"), ("verify", "/dev/sdb1"), ("start", "/recovery"),
+    ("resume", "/dev/../etc"), ("check", ""), ("start-no-backup", "/dev/sdb1 --apply"),
+])
+def test_wizard_rejects_invalid_device(monkeypatch, step, device):
+    from lx_administration.storage import boot_setup
+
+    monkeypatch.setattr(boot_setup, "target_spec", lambda config, host: (host, None))
+    monkeypatch.setattr(boot_setup, "show_target", lambda spec, stream: None)
+    monkeypatch.setattr(boot_setup, "main", lambda args: pytest.fail("unexpected storage call"))
+    with pytest.raises(SystemExit) as error:
+        cli.main(["wizard", "encrypt", "--host", "demo", "--step", step, "--device", device])
+    assert error.value.code == 2
+
+
 def test_encryption_rejects_unknown_target_before_interview(monkeypatch, capsys):
     from lx_administration.storage import boot_setup as setup
 
@@ -430,6 +460,8 @@ def test_encryption_already_complete(monkeypatch, capsys):
     (["--step", "start", "--launch-ram"], ["guide", "--backup", "--launch-ram"]),
     (["--step", "start-no-backup"], ["guide"]),
     (["--step", "start-no-backup", "--launch-ram"], ["guide", "--launch-ram"]),
+    (["--step", "start-no-backup", "--launch-ram", "--device", "/dev/sdb1"],
+     ["guide", "--launch-ram", "--device", "/dev/sdb1"]),
     (["--step", "resume"], ["guide"]),
     (["--step", "check"], ["guide", "--preflight-only"]),
     (["--step", "verify"], ["verify"]),

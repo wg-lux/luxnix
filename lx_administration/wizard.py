@@ -403,7 +403,7 @@ def run_stage(argv):
 
 def encryption(binary, argv):
     from lx_administration import cli
-    from lx_administration.encryption_choices import RAM_STEPS, STEPS
+    from lx_administration.encryption_choices import DEVICE_HINT, RAM_STEPS, STEPS, device_args
     from lx_administration.storage import boot_setup as setup
 
     menu = [f"{key}  {label}" for key, (label, _) in STEPS.items()]
@@ -414,6 +414,7 @@ def encryption(binary, argv):
         epilog="\n".join(menu),
     )
     parser.add_argument("--host", help="Inventory name of this machine (default: detect locally)")
+    parser.add_argument("--device", metavar="/dev/DEVICE", help=DEVICE_HINT)
     parser.add_argument("--step", choices=STEPS, help="Run the chosen step without repeating the menu")
     parser.add_argument("--launch-ram", action="store_true", help="Offer RAM boot for either start option or resume")
     args = parser.parse_args(argv)
@@ -432,6 +433,11 @@ def encryption(binary, argv):
 
     action, ram = args.step, args.launch_ram
     if not action:
+        print(DEVICE_HINT, file=sys.stderr)
+        if args.device is None:
+            print("To choose explicitly, run luxnix wizard encrypt --device /dev/DEVICE.", file=sys.stderr)
+        else:
+            print(f"Selected recovery device: {args.device!r}", file=sys.stderr)
         try:
             result = subprocess.run([binary, "encrypt", *menu], stdout=subprocess.PIPE, text=True, check=True)
         except OSError:
@@ -446,7 +452,11 @@ def encryption(binary, argv):
         if action not in STEPS or (mode and (action not in RAM_STEPS or mode != "ram")):
             parser.error("Invalid encryption selection")
         ram = mode == "ram"
-    cli.main([*STEPS[action][1], *(["--launch-ram"] if ram else []), "--host", host])
+    try:
+        device = device_args(action, args.device)
+    except ValueError as error:
+        parser.error(str(error))
+    cli.main([*STEPS[action][1], *(["--launch-ram"] if ram else []), *device, "--host", host])
 
 
 def confirm(question):

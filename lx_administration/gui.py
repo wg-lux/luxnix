@@ -15,7 +15,7 @@ import time
 from typing import NamedTuple
 
 from lx_administration import gui_admin as admin, gui_models
-from lx_administration.encryption_choices import RAM_HINT, RAM_STEPS, STEPS
+from lx_administration.encryption_choices import DEVICE_HINT, RAM_HINT, RAM_STEPS, STEPS, device_args
 
 
 class Task(NamedTuple):
@@ -34,6 +34,7 @@ class Task(NamedTuple):
 
 PROFILE = "Installer profile (.yml)"
 HOST = "Inventory hostname"
+RECOVERY_DEVICE = "Recovery device (--device, optional)"
 TASKS = (
     Task("Set up a machine", "Create or edit inventory, review changes and choose services.", ("wizard",)),
     Task("Configure networking", "Plan addresses or configure the installer connection.", ("wizard", "network")),
@@ -51,8 +52,9 @@ TASKS = (
     ),
     Task(
         "Encrypt in place",
-        "Review disks, check recovery access, start or resume encryption.",
+        DEVICE_HINT,
         ("wizard", "encrypt"),
+        RECOVERY_DEVICE,
         action="encrypt",
     ),
     Task("Inspect encrypted storage", "Check existing mounts and administrator credentials.", ("inspect",), HOST),
@@ -95,7 +97,7 @@ def review(
             if step not in STEPS or (ram and step not in RAM_STEPS):
                 raise ValueError("RAM boot is available only for either start option or resume.")
             task = task._replace(args=(*task.args, "--step", step, *(("--launch-ram",) if ram else ())))
-        args = command(task, checkout, remote, values[0] if values else "")
+        args = command(task, checkout, remote, values[0] if values else "", step=step)
     else:
         built = admin.build(task, values)
         if isinstance(built, admin.Share):
@@ -175,7 +177,7 @@ def report(plan: Review) -> str:
     return output
 
 
-def command(task: Task, checkout: str, remote: str, value: str) -> list[str]:
+def command(task: Task, checkout: str, remote: str, value: str, *, step: str | None = None) -> list[str]:
     if not value.isprintable():
         raise ValueError("Remove control characters from the fields.")
     args = ["devenv", "shell", "luxnix", *task.args]
@@ -187,7 +189,9 @@ def command(task: Task, checkout: str, remote: str, value: str) -> list[str]:
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", value):
             raise ValueError("Enter an inventory hostname, for example laptop-01.")
 
-    if task.field:
+    if task.field == RECOVERY_DEVICE:
+        args.extend(device_args(step, value or None))
+    elif task.field:
         args.append(value)
     result = transport(args, checkout, remote, True)
     if task.field == PROFILE and not remote and not Path(value).is_file():

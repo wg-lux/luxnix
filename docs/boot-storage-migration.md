@@ -185,8 +185,9 @@ the clean release checkout. State lives in `boot_storage.state_root`, normally
 
 Media preparation picks an existing removable ext4 or Btrfs filesystem apart
 from the system and target disks, checks its space and mounts it at `/recovery`.
-Use `--device` to choose among several. This drive holds the journal, not a data
-backup; credentials go into separate encrypted custody.
+Use [`wizard encrypt --device`](boot-storage-quickstart.md#choose-a-recovery-device)
+to choose among several. The journal and encrypted credential custody still
+require this drive when you select `start-no-backup`.
 
 Planning pins the revision, lockfile, closure and hardware, and copies the plan's
 source to `/recovery/luxnix-state/sources/<revision>` for the RAM environment.

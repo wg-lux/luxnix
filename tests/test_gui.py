@@ -16,7 +16,7 @@ from lx_administration import gui
 def test_remote_task(task):
     path = "/home/user/Lux Nix's checkout"
     profile = "/data/profile $(uname); a.yml"
-    value = {gui.PROFILE: profile, gui.HOST: "demo-01", "": ""}[task.field]
+    value = {gui.PROFILE: profile, gui.HOST: "demo-01", gui.RECOVERY_DEVICE: "", "": ""}[task.field]
     args = gui.command(task, path, "admin@demo", value)
     assert args[:-1] == ["ssh", "-tt", "-o", "StrictHostKeyChecking=yes", "--", "admin@demo"]
     assert shlex.split(args[-1]) == [
@@ -124,7 +124,7 @@ def test_review_and_launch(monkeypatch):
             for w in widgets(root)
         )
         fields = [w for w in widgets(root) if w.winfo_class() == "TEntry"]
-        for field, value in zip(fields, ["admin@demo", "/srv/Linux checkout"], strict=True):
+        for field, value in zip(fields, ["admin@demo", "/srv/Linux checkout", ""], strict=True):
             field.insert(0, value)
         click("Next  ›")
         click("‹  Back")
@@ -397,7 +397,11 @@ def test_browser_encryption_options(browser):
     page = request("review", step="start", ram="yes", **args)[1]
     assert "--step start --launch-ram" in page and "Start with backup" in page
     assert "--apply" not in page
-    page = request("review", step="start-no-backup", ram="yes", **args)[1]
+    assert "Recovery device" in destination
+    assert 'name="value" value="" required' not in destination
+    assert "Leave it empty" in request("review", step="status", value="/dev/sdb1", **args)[1]
+    page = request("review", step="start-no-backup", ram="yes", value="/dev/sdb1", **args)[1]
+    assert "--launch-ram --device /dev/sdb1" in page
     assert "--step start-no-backup --launch-ram" in page and "Start without backup" in page
     assert "--backup" not in page and "--apply" not in page
     launch.assert_not_called()

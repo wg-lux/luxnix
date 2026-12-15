@@ -209,6 +209,36 @@ profile alone.
 
 ## Preserve an existing installation
 
+### Choose a recovery device
+
+Both start options need an external recovery drive, including when booting
+into RAM. It holds the journal, installer payload and encrypted credentials.
+`start-no-backup` skips only the local database and application file copy.
+
+On the **target machine**, run `lsblk -p -o PATH,TRAN,SERIAL,SIZE,FSTYPE,MOUNTPOINTS`.
+Match the removable drive by serial and size. Choose the row with the existing
+ext4 or Btrfs filesystem, for example `/dev/sdb1` if that partition holds it.
+Use the actual path on this machine. Do not select the root disk, an encryption
+target or a mount directory. The wizard does not format the recovery drive.
+
+From the target checkout, use one of these alternatives, replacing `/dev/sdb1`
+with the verified path. The first opens the menu. The second selects the step
+directly and offers a separately confirmed RAM boot.
+
+```sh
+devenv shell luxnix wizard encrypt --device /dev/sdb1
+devenv shell luxnix wizard encrypt --step start-no-backup --device /dev/sdb1 --launch-ram
+```
+
+In **Setup → Encrypt in place**, enter the same path in **Recovery device**.
+The field and `--device` apply to `check`, `start`, `start-no-backup` and
+`resume`. Leave them empty for `status` and `verify`. Without a path the guide
+selects a single eligible filesystem or reuses the eligible one already mounted
+at `/recovery`. If selection is ambiguous, review the candidates and specify one.
+Keep the same drive connected through reboot and acceptance.
+
+### Choose an encryption step
+
 On the installed machine, run `devenv shell luxnix wizard encrypt` to review
 the configured host, disk serials and sizes. Use `--host <host>` if local detection
 fails. Choose one step by name or number. At either confirmation, use

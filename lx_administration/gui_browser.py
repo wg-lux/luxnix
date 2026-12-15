@@ -241,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
                     body += "Enter credentials and approvals in the terminal."
                 return self.page(escape(task.title), body, 3, "shortcut" if plan.share else "launch", plan.button)
         for key, (label, value) in inputs.items():
-            required = "" if key == "remote" and local else "required"
+            required = "" if (key == "remote" and local) or label == gui.RECOVERY_DEVICE else "required"
             body += f'<label>{escape(label)}<input type="text" name="{key}" value="{escape(value)}" {required}></label>'
             if label == gui.gui_models.WEIGHTS:
                 body += (

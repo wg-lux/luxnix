@@ -92,6 +92,11 @@ when there is no application data to preserve or you have tested a recent
 independent backup. Choose `start` to make the copy. Both paths check recovery
 access and ask for approval before disk changes.
 
+Connect the recovery drive to the **target**. Run `lsblk -fp` there and enter
+its ext4 or Btrfs filesystem path in **Recovery device**. Leave the field blank
+for automatic selection. See [choosing a recovery device](boot-storage-quickstart.md#choose-a-recovery-device)
+for terminal examples and supported steps.
+
 If **Encrypt in place** cannot open a terminal, open one yourself on the
 intended Linux machine. From the trusted checkout run
 `devenv shell`, then `luxnix wizard encrypt`. Check the displayed target before
