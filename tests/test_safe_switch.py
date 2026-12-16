@@ -27,7 +27,7 @@ def host(monkeypatch, tmp_path):
         },
         "kernel_changed": False,
     }
-    current = {"system": "/nix/store/old"}
+    current = {"system": "/nix/store/old", "hostname": "node-a"}
     trust = {"value": True}
 
     def run(*args, **kwargs):
@@ -41,11 +41,15 @@ def host(monkeypatch, tmp_path):
             return json.dumps({"trusted": trust["value"]})
         if args[0] == "nix":
             return ""
+        if args[-2:] == ("hostname", "-s"):
+            return current["hostname"]
+        if args[-1] == "/nix/var/nix/profiles/system":
+            return current.get("profile", current["system"])
         if "impact" in command:
             return json.dumps(impact)
         if "status --id" in command:
             return json.dumps({"id": IDENTIFIER, "status": next(statuses)})
-        if "readlink -f" in command:
+        if "readlink -e" in command:
             return current["system"]
         return ""
 
@@ -67,7 +71,11 @@ def host(monkeypatch, tmp_path):
     monkeypatch.setattr(s.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(s, "confirm", lambda host, prompt: None)
     return SimpleNamespace(
-        calls=calls, interactive=interactive, impact=impact, trust=trust
+        calls=calls,
+        interactive=interactive,
+        impact=impact,
+        trust=trust,
+        current=current,
     )
 
 
@@ -87,6 +95,25 @@ def test_switch_runs_detached_and_acknowledges_through_a_fresh_login(host, capsy
     assert copy[-2:] == ("ssh-ng://admin@10.0.0.1", TOPLEVEL)
 
 
+@pytest.mark.parametrize("action", ["boot", "switch"])
+def test_wrong_hostname_stops_before_build(host, action):
+    host.current["hostname"] = "node-b"
+    with pytest.raises(s.SafeSwitchError, match="hostname mismatch"):
+        s.safe_switch("node-a", Path("/srv/luxnix"), action=action)
+    assert not any(call[0] == "nix" for call in host.calls)
+    assert not host.interactive
+
+
+def test_current_system_requires_matching_profile_for_noop(host):
+    host.current.update(system=TOPLEVEL, profile=TOPLEVEL + "-staged")
+    with pytest.raises(s.SafeSwitchError, match="profile"):
+        s.safe_switch("node-a", Path("/srv/luxnix"))
+    host.current["profile"] = TOPLEVEL
+    assert s.safe_switch("node-a", Path("/srv/luxnix")) == 0
+    assert not any(call[:2] == ("nix", "copy") for call in host.calls)
+    assert not host.interactive
+
+
 def test_live_kernel_change_is_refused_before_activation(host):
     host.impact["kernel_changed"] = True
     with pytest.raises(s.SafeSwitchError, match="--action boot"):
@@ -94,18 +121,28 @@ def test_live_kernel_change_is_refused_before_activation(host):
     assert host.interactive == []
 
 
-def test_rollback_is_reported_and_never_acknowledged(host, monkeypatch):
-    statuses = iter(["running", "rolled-back"])
+@pytest.mark.parametrize(
+    "status, message",
+    [
+        ("rolled-back", "previous generation"),
+        ("recovering", "unconfirmed"),
+        ("rejected", "rejected"),
+        ("awaiting-ack", "identifier mismatch"),
+    ],
+)
+def test_failed_activation_is_never_acknowledged(host, monkeypatch, status, message):
+    identifier = "c" * 24 if status == "awaiting-ack" else IDENTIFIER
     original = s.run
 
     def run(*args, **kwargs):
         if "status --id" in " ".join(str(a) for a in args):
-            return json.dumps({"status": next(statuses)})
+            return json.dumps({"id": identifier, "status": status})
         return original(*args, **kwargs)
 
     monkeypatch.setattr(s, "run", run)
-    with pytest.raises(s.SafeSwitchError, match="previous generation"):
+    with pytest.raises(s.SafeSwitchError, match=message) as error:
         s.safe_switch("node-a", Path("/srv/luxnix"))
+    assert ("previous generation" in str(error.value)) == (status == "rolled-back")
     assert not any("ack" in command for command in host.interactive)
 
 
@@ -124,13 +161,14 @@ def test_unreachable_after_switch_leaves_rollback_to_the_watchdog(host, monkeypa
     assert not any("ack" in command for command in host.interactive)
 
 
-def test_refused_start_changes_nothing(host, monkeypatch):
+@pytest.mark.parametrize("code, output", [(1, ""), (255, IDENTIFIER), (0, "")])
+def test_unconfirmed_start_warns_before_retry(host, monkeypatch, code, output):
     monkeypatch.setattr(
         s.subprocess,
         "run",
-        lambda command, **kwargs: SimpleNamespace(returncode=1, stdout=""),
+        lambda command, **kwargs: SimpleNamespace(returncode=code, stdout=output),
     )
-    with pytest.raises(s.SafeSwitchError, match="Nothing was activated"):
+    with pytest.raises(s.SafeSwitchError, match="detached worker may be running"):
         s.safe_switch("node-a", Path("/srv/luxnix"))
 
 

@@ -90,7 +90,12 @@ devenv shell safe-switch gc-05                 # live switch with rollback watch
 devenv shell safe-switch gc-05 --action boot   # stage for the next reboot only
 ```
 
-`safe-switch` builds the host on the controller, copies the closure over
+`safe-switch` checks that the remote short hostname matches the inventory name
+before building. If the reviewed system is already running, a live switch
+also checks the system profile. A mismatch stops the command and preserves
+the staged generation for review before reboot.
+
+The controller builds the system locally, copies the closure over
 pinned SSH, lists the SSH, network, VPN and firewall units a live switch would
 restart, refuses a live kernel change, and asks you to type the host name. It
 then starts `luxnix-safe-activate` on the host:
@@ -103,6 +108,9 @@ then starts `luxnix-safe-activate` on the host:
   switch. If the network does not come back, nothing can acknowledge and the
   host rolls back on its own. Do not intervene while it waits.
 - Declared acceptance units must pass first; a failure rolls back at once.
+- Check the activation ID in the status record before retrying. Only
+  `rolled-back` confirms restoration. A `recovering` record can persist if
+  recovery fails, and `rejected` indicates refusal before switching.
 
 **Policy: remote access outranks data continuity.** Automatic rollback does
 not undo database or shared-virtualenv changes. A rollback after a release that

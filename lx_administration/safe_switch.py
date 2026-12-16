@@ -84,6 +84,11 @@ def remote(ssh: list[str], *command: str) -> str:
     ).strip()
 
 
+def verify_hostname(host: str, ssh: list[str]) -> None:
+    if remote(ssh, "hostname", "-s") != host:
+        raise SafeSwitchError(f"{host}: hostname mismatch")
+
+
 def reviewed_checkout(flake: Path, allow_dirty: bool | None) -> str:
     flake = flake.resolve()
     if flake == Path("/tmp") or Path("/tmp") in flake.parents:
@@ -196,8 +201,8 @@ def start(ssh, toplevel, action, receipt, accept_data_rollback=True, *, sudo=Non
     identifier = result.stdout.strip().splitlines()[-1:] or [""]
     if result.returncode or not ACTIVATION_ID.fullmatch(identifier[0]):
         raise SafeSwitchError(
-            "luxnix-safe-activate did not start; its refusal is printed above. "
-            "Nothing was activated."
+            "Could not confirm activation start. The detached worker may be running. "
+            "Check the host activation records before retrying."
         )
     return identifier[0]
 
@@ -214,7 +219,12 @@ def await_acknowledgement(
         try:
             state = json.loads(remote(ssh, helper, "status", "--id", identifier))
         except (SafeSwitchError, json.JSONDecodeError):
-            state = {}
+            time.sleep(POLL_SECONDS)
+            continue
+        if not isinstance(state, dict) or state.get("id") != identifier:
+            raise SafeSwitchError(
+                f"Activation {identifier}: status identifier mismatch"
+            )
         status = state.get("status")
         if status == "accepted":
             return
@@ -228,10 +238,19 @@ def await_acknowledgement(
                 check=True,
             )
             return
-        if status in {"rolled-back", "recovering", "rejected"}:
+        if status == "rejected":
+            raise SafeSwitchError(
+                f"Activation {identifier} was rejected before switching"
+            )
+        if status == "recovering":
+            raise SafeSwitchError(
+                f"Activation {identifier} is recovering. Restoration is unconfirmed. "
+                "Check the activation record before retrying."
+            )
+        if status == "rolled-back":
             raise SafeSwitchError(
                 f"Activation {identifier} ended as '{status}': the host returned to "
-                "its previous generation and stays reachable over SSH. The "
+                "its previous generation. The "
                 "application may be stopped if the new release migrated its "
                 "database: reconcile over SSH (systemctl --failed, journalctl -u "
                 "lx-annotate.service), then roll forward a fixed generation with "
@@ -246,10 +265,20 @@ def await_acknowledgement(
     )
 
 
+def running_system(ssh: list[str]) -> str:
+    return remote(ssh, "readlink", "-e", "/run/current-system")
+
+
+def verify_profile(ssh: list[str], toplevel: str) -> None:
+    if remote(ssh, "readlink", "-e", "/nix/var/nix/profiles/system") != toplevel:
+        raise SafeSwitchError(
+            "The system profile differs from the reviewed closure. Inspect the staged generation before rebooting."
+        )
+
+
 def verify(ssh: list[str], toplevel: str, action: str) -> None:
-    profile = remote(ssh, "readlink", "-f", "/nix/var/nix/profiles/system")
-    current = remote(ssh, "readlink", "-f", "/run/current-system")
-    if profile != toplevel or (action == "switch" and current != toplevel):
+    verify_profile(ssh, toplevel)
+    if action == "switch" and running_system(ssh) != toplevel:
         raise SafeSwitchError(
             "The host does not run the reviewed closure; inspect it before continuing"
         )
@@ -286,17 +315,14 @@ def safe_switch(
     revision = reviewed_checkout(flake, allow_dirty)
     ssh = ssh_target(host, flake / "ansible/inventory/hosts.ini")
     try:
-        remote(ssh, "true")
+        verify_hostname(host, ssh)
     except SafeSwitchError as error:
         raise SafeSwitchError(
-            f"{host} is not reachable ({error}). Run: devenv shell check-connectivity "
-            f"{host}"
+            f"{host} preflight failed ({error}). Run: devenv shell check-connectivity {host}"
         ) from None
     toplevel = build(flake, host)
-    if (
-        action == "switch"
-        and remote(ssh, "readlink", "-f", "/run/current-system") == toplevel
-    ):
+    if action == "switch" and running_system(ssh) == toplevel:
+        verify_profile(ssh, toplevel)
         print(f"{host} already runs {toplevel}; nothing to do.")
         return 0
     impact = prepare(ssh, toplevel, action)
