@@ -11,6 +11,9 @@ _: {
         enable = true;
         userName = "maddonix";
       };
+      claude-code = {
+        enable = true;
+      };
     };
   };
   desktops = {
