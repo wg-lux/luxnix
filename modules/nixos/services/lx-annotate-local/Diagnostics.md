@@ -845,3 +845,33 @@ still refuses different key bytes. Never delete or regenerate the key to repair
 permissions. Custom key paths must also be private and readable by the service.
 Verify the master-key gate before starting dependent services, following the
 startup sequence above. Passing permissions alone does not verify decryption.
+
+## Low media space
+
+On gc-10 the additional `lx-annotate-media-cleanup.timer` starts with LX-Annotate
+1.9.4. It checks the media filesystem after boot and 30 minutes after each run.
+The site setting `runtime.mediaCleanupFreePercent` is 20 on gc-10 and zero
+(disabled) elsewhere. At or above the threshold the command exits before
+scanning. The threshold triggers a full pass and does not guarantee a reserve.
+
+```bash
+df -h / /var/lib/lx-annotate/data/storage
+systemctl list-timers lx-annotate-media-cleanup.timer
+sudo journalctl --namespace=lx-annotate -u lx-annotate-media-cleanup.service -n 30
+```
+
+In the configured application environment, run
+`lx-annotate-manage reclaim_media_storage` for an unconditional dry run.
+The service adds `--below-free-percent 20` and only requests `--apply` when
+`runtime.automaticMediaCleanup` is enabled. Both modes share the periodic
+worker lock. A lock timeout fails the pass and the timer retries next cycle.
+The command checks all eligible upload jobs, including those beyond the
+worker's first 25. Each staging reaper can remove up to 250 verified entries.
+No grace period, ownership check or active lease is bypassed.
+
+Compare `free_before` and `free_after` with the individual freed byte counts.
+Concurrent writes and shared filesystem extents can change the observed gain.
+Review `source_blockers` and staging `bytes_by_decision` when space stays low.
+Do not sum staging inventory with upload source sizes as they can overlap.
+Unknown scratch files and historical streaming directories need separate
+reference, integrity and last-copy checks. Never purge the live HLS tree.

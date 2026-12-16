@@ -123,6 +123,7 @@ lib.foldl' lib.recursiveUpdate
               memoryHigh = "5G";
             };
 
+            mediaCleanupFreePercent = 20;
             mode = "wheel";
             monitoring.enable = true;
             requireVideoTimelineBackfill = false;

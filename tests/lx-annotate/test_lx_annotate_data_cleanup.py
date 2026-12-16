@@ -72,3 +72,41 @@ def test_cleanup_allows_absent_archive_and_legacy_checkout() -> None:
     assert "-" + result["archive"] in result["unit"]["ReadWritePaths"]
     assert "-/var/endoreg-service-user/lx-annotate" in result["unit"]["ReadWritePaths"]
     assert result["unit"]["WorkingDirectory"] == result["runtime"]
+
+
+def test_media_cleanup_is_site_and_release_gated() -> None:
+    result = eval_json("""
+      let
+        f = builtins.getFlake "__LUXNIX_FLAKE_URI__";
+        lib = f.inputs.nixpkgs.lib;
+        runtime = host: f.nixosConfigurations.${host}.config.services.luxnix.lxAnnotateLocal.runtime;
+        unit = host: packageVersion: automaticMediaCleanup:
+          let
+            config = import ./modules/nixos/services/lx-annotate-local/subservices/lx-annotate-media-cleanup.nix {
+              ctx = {
+                inherit lib;
+                inherit (lib) mkIf;
+                mkLxAnnotateAppService = lib.id;
+                effectiveRuntimePackage = "/runtime";
+                cfg.runtime = {
+                  inherit packageVersion automaticMediaCleanup;
+                  inherit (runtime host) mediaCleanupFreePercent;
+                };
+              };
+            };
+            service = config.systemd.services.lx-annotate-media-cleanup;
+            timer = config.systemd.timers.lx-annotate-media-cleanup;
+          in assert service.condition == timer.condition;
+            if timer.condition then service.content.serviceConfig.ExecStart else null;
+      in {
+        current = unit "gc-10" "1.9.3" true;
+        other = unit "gc-02" "1.9.4" true;
+        dry = unit "gc-10" "1.9.4" false;
+        apply = unit "gc-10" "1.9.4" (runtime "gc-10").automaticMediaCleanup;
+      }
+    """)
+    assert result["current"] is None and result["other"] is None
+    assert shlex.split(result["dry"])[1:] == [
+        "reclaim_media_storage", "--below-free-percent", "20"
+    ]
+    assert shlex.split(result["apply"]) == [*shlex.split(result["dry"]), "--apply"]

@@ -18,6 +18,9 @@ boundaries:
 - Runtime dependency versions belong to the selected application artifact, not independent source inputs
 - Preserve database ownership, encrypted storage and least-privilege secret contracts
 entrypoints:
+- name: media-cleanup
+  file: subservices/lx-annotate-media-cleanup.nix
+  purpose: Schedule low-space sweeps through the selected application runtime.
 - name: site-monitor
   file: scripts.nix
   purpose: Bind the two site monitoring operations to the personal sudo caller and deployed runtime.

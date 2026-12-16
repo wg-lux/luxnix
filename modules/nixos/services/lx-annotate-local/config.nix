@@ -1667,6 +1667,7 @@ let
       ./subservices/lx-annotate-hls-materialization.nix
       ./subservices/lx-annotate-hls-backfill.nix
       ./subservices/lx-annotate-data-cleanup.nix
+      ./subservices/lx-annotate-media-cleanup.nix
       ./subservices/lx-annotate-emergency-storage-relief.nix
       ./subservices/lx-annotate-hub-backup.nix
       ./subservices/lx-annotate-acceptance.nix
