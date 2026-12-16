@@ -40,6 +40,9 @@ entrypoints:
 - name: s01-installation-steps
   file: guides/s-01-installation-steps.md
   purpose: Dated s-01 fresh installation log, signed offline cache, live-installer credential generation and remaining custody steps.
+- name: s01-ssh-deployment-log
+  file: guides/s-01-ssh-deployment-log.md
+  purpose: Dated s-01 reinstallation over SSH from gc-06, resume-device boot hang cause, action log and remaining steps.
 - name: gc02-boot-repair
   file: guides/gc-02-boot-repair.md
   purpose: Historical evidence, credential flow and operator acceptance/recovery for the recovered gc-02 generation.

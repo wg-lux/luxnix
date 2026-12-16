@@ -135,6 +135,7 @@ nav:
       - Historical gc-02 Boot Repair (2026-11-04): guides/gc-02-boot-repair.md
       - Historical gc-10 Boot Review (2026-11-05): guides/gc-10-boot-applicability.md
       - s-01 Fresh Installation Log (2026-12-16): guides/s-01-installation-steps.md
+      - s-01 SSH Deployment Log (2026-12-16): guides/s-01-ssh-deployment-log.md
       - gc-02 Memory Protection: guides/gc-02-memory-protection.md
       - CUDA Source Builds: guides/cuda-source-builds.md
       - Configuration Ownership Audit: guides/lx-annotate-configuration-ownership-audit.md
