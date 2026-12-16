@@ -29,6 +29,7 @@
   - [Hardware Setup](docs/hardware-setup.md)
   - [Virtualization](docs/virtualization-guide.md)
   - [SSH Host Identity](docs/ssh-host-identity.md)
+  - [AGLNet VPN Certificates](docs/guides/aglnet-vpn-certificates.md)
   - [Configuration Tests](docs/testing-nixtests.md)
   - [NixOS Version Bump](docs/nixos-version-bump.md)
 - **Services**

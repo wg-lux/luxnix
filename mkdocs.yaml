@@ -86,6 +86,7 @@ nav:
       - Hardware Setup: hardware-setup.md
       - Virtualization: virtualization-guide.md
       - SSH Host Identity: ssh-host-identity.md
+      - AGLNet VPN Certificates: guides/aglnet-vpn-certificates.md
       - Configuration Tests: testing-nixtests.md
       - NixOS Version Bump: nixos-version-bump.md
   - Services:

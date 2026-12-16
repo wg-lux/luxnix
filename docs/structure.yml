@@ -49,6 +49,9 @@ entrypoints:
 - name: operator-change-notes
   file: changelog.md
   purpose: Dated operator change notes; the entry for a release is written on prototype before it merges into main.
+- name: aglnet-vpn-certificates
+  file: guides/aglnet-vpn-certificates.md
+  purpose: Step-by-step AGLNet client enrollment with the CA on a separate drive - request, sign, reserve, install, activate, verify - and the name-conflict procedure.
 - name: task-list
   file: tasks/todo.md
   purpose: Maintainer working task list (CI/CD follow-ups, release and branch decisions); excluded from the published site through mkdocs exclude_docs.

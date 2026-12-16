@@ -131,6 +131,25 @@ target has 748 commits this branch lacks), and port needed parts in small commit
 hardening is ported as `3b0c3764` on `fix/vpn-only-keycloak-postgres` (not merged yet). This
 branch contains the same hardening in `5c4207a8`.
 
+## Action log 2026-12-17
+
+Times are CET. All steps so far are read-only.
+
+| Time | Where | Action | Result |
+| --- | --- | --- | --- |
+| 00:05 | gc-06 → s-01 (LAN) | SSH after the console rebuild with `ssh.network.lanSources` (generation `system-2`). Task 1.1 checks over SSH: `/proc/cmdline`, `swapon --show`, `systemctl --failed`, `ip -4 addr` | No `resume=`, one 6.2 GiB `zram0`, 0 failed units, `eno1` 192.168.178.41/24. No `/etc/openvpn` and no `~/dev/luxnix` yet |
+| 00:05 | gc-06 | Compared s-01's host key with gc-06's `known_hosts` | `SHA256:bkn5U2SjfJW0vEaxnYnDlodf/3tOJvcaeldbW1WfLKM` in both. **Console confirmation (task 1.2) still open** |
+| 00:06 | gc-06 → gs-02 (VPN) | Read controller state | Checkout `~/dev/luxnix` on branch `lx-annotate_ollama` (`bd4f692c`), clean, `.env` present. **No `~/.lxv` and no `~/.lxv.key`: no controller vault exists** |
+| 00:08 | gc-06 → h-01 (VPN) | SSH to `172.16.255.1` | Refused: host key changed. gc-06's entry for that address is old s-01's (it held `172.16.255.1` before). Not accepted |
+| 00:09 | gc-06 | `ssh-keyscan` of h-01 over the public address `178.104.136.182` and over the VPN | Same key over both paths: `SHA256:HaTXNIWy1SMJMwJom85oEOgjVHaCJ79zk+x+P6URgYk`. h-01 is not in `conf/ssh-host-keys/known_hosts`. **Hetzner console confirmation still open** |
+| 00:10 | gc-06, gs-02 | Searched for an EasyRSA PKI (user-readable paths) | None. gs-02's `/var/lib/luxnix-vault-pki` is the Vault TLS PKI, not AGLNet |
+| 00:12 | gs-02 | Read the public parts of gs-02's VPN client files | Client `CN=gs-02`, issuer `CN=agl-root`, valid to 2034-12-15. CA `CN=agl-root`, SHA256 `72:D4:25:9B:21:A9:FC:ED:D9:5B:52:E1:26:2E:33:69:46:0A:36:71:DF:F1:CD:55:CD:14:0B:CE:2C:CD:2C:7A`, valid to 2034-12-09. `ta.key` equals `tls.pem`. `openvpn-aglnet` active |
+| 00:20 | operator | Where is the AGLNet CA? | On a separate drive (operator). Enrollment follows [AGLNet VPN certificates, step by step](aglnet-vpn-certificates.md) |
+
+Before any change: confirm both host keys at their consoles, decide which revision gs-02's
+checkout uses (it is on another branch, possibly someone's work), and create the controller
+vault on gs-02 (task 2.3, operator confirmation).
+
 ## Tasks for 2026-12-17
 
 Context for all tasks: s-01 used to be the AGLNet OpenVPN server (`172.16.255.1`) and the
@@ -245,6 +264,8 @@ Rules that apply throughout (from `CLAUDE.md` and the linked docs):
      build and commit.
 
 ### 4. Enroll s-01 in AGLNet ([network architecture](https://github.com/wg-lux/luxnix/blob/main/docs/network-architecture.md#enroll-a-vpn-client))
+
+Command-by-command version: [AGLNet VPN certificates, step by step](aglnet-vpn-certificates.md).
 
 Order: request on s-01, sign at the CA, reserve on h-01, install on s-01, enable the client, then
 connect. The wizard checks that exactly one `openvpn_host` (h-01) matches `serviceHosts.openvpn`
