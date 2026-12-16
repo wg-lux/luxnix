@@ -81,6 +81,56 @@ Times are CET on 2026-12-16. Who: **operator** (at a console) or **gc-06** (from
 - Journal of this attempt: `s-01-installation/state/install-state-ssh` on the custody stick.
   The first attempt's journal `state/install-state` is kept unchanged.
 
+## Review findings from PR #167 (checked 2026-12-16)
+
+[PR #167](https://github.com/wg-lux/luxnix/pull/167) (`server-migration` into `feature/installation-and-operations`) has an automated
+review from Graphify and Copilot (18 inline comments) and a GitGuardian scan. Its h-01 work is
+already on this branch as `5c4207a8`. Each finding was checked against this branch
+(`feature/hetzner-h01-migration`).
+
+**Applies to this branch**
+
+| Finding | Status on this branch | Action |
+|---|---|---|
+| Copilot #12 (Keycloak bind address on s-02), together with #11 (domains stay on s-02) | Keycloak binds to `network.keycloak.vpnIp`, which follows `serviceHosts.keycloak` and is now h-01 (`172.16.255.1`). s-02 still enables `keycloakHost` (and `nginxHost`), so on its next activation Keycloak on s-02 would try to bind an address s-02 does not own. s-02 also still carries the `nginx`, `cloud` and `keycloak` domains, and `traefikHostIp` still points at s-02 | **Before any s-02 deployment from this branch**: decide whether Keycloak and nginx have moved to h-01 for good. Then disable both roles on s-02 and move the domains, or keep s-02 as service host |
+| Copilot #2 (Keycloak needs the bootstrap file) | By design on h-01: `keycloak-prepare-admin-env` fails if `adminInitialPasswordFile` is missing, and Keycloak does not start. s-02 does not set the file and is not affected | Keep the file deployed on h-01 after the first bootstrap, or make the service skip once an admin exists. Document it with the h-01 runbook |
+| Copilot #1 (Nextcloud 33 skips a major) | `nextcloud_host` selects `pkgs.nextcloud33`. The comment assumes the installation already runs 32 | Before deploying s-03, check the running Nextcloud version (`occ status`). Upgrade one major at a time |
+
+**Only in PR #167, not on this branch**
+
+These files exist only in the PR: `scripts/lx-secrets.py`, `scripts/migration/*.sh`,
+`scripts/hetzner-remote-install.sh` and the old `group_vars/all.yml`. Fix the findings before
+any of them is ported:
+
+- Security: `lx-secrets.py` import can write outside the secrets stick through crafted
+  usernames or `_pub` names (#3). Plaintext password files are briefly readable before `chmod`.
+  `keycloak-migrate.sh` pipes the sudo password into a root shell when sudo is passwordless (#4).
+  `hetzner-remote-install.sh` runs an unpinned `nixos-anywhere` flake as root.
+- Correctness: the Nextcloud migration uses remote-to-remote `rsync` (#6), omits the object
+  store (#7) and `config.php` (#5), and checks the public domain before the DNS change (#17).
+  The Keycloak migration treats a failed `keycloak-db-setup` as success, leaves the realm export
+  in `/tmp` on s-02, and checks the public domain early (#16). `vpn-client-rollout.sh` stops
+  `172.16.255.1`, which is h-01 after the cutover (#8). `vpn-certs-copy.sh` nests `ccd` on
+  reruns (#18). `lx-secrets.py` writes an unused group file (#13), keys the export by user where
+  bootstrap expects hosts (#14), and misdetects Ansible Vault headers (#15). `.envrc` overrides
+  `LX_SECRETS_STICK` (#9). New developer SSH keys are overridden by older group variables (#10).
+- Policy: the Keycloak and Nextcloud scripts run `nixos-rebuild switch` on remote hosts.
+  Current policy allows only `devenv shell safe-switch`.
+
+**GitGuardian: 3 "generic password" alerts (false positives)**
+
+- `e699afec` `scripts/lx-secrets.py`: the flagged value is the name of the password file, not a
+  password.
+- `823da4ed` `scripts/migration/keycloak-migrate.sh` (two alerts): `read -rsp` prompts that ask
+  for the sudo passwords at runtime.
+
+Mark them as false positives in GitGuardian. No credential has to be rotated because of them.
+
+**Earlier review comment by maxhild (2026-12-15):** do not merge directly (73 conflicts; the
+target has 748 commits this branch lacks), and port needed parts in small commits. The firewall
+hardening is ported as `3b0c3764` on `fix/vpn-only-keycloak-postgres` (not merged yet). This
+branch contains the same hardening in `5c4207a8`.
+
 ## Tasks for 2026-12-17
 
 Context for all tasks: s-01 used to be the AGLNet OpenVPN server (`172.16.255.1`) and the
