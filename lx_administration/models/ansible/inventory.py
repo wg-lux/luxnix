@@ -289,27 +289,6 @@ class AnsibleInventory(BaseModel):
     def get_group_names(self):
         return [group.name for group in self.groups]
 
-    def get_all_extra_user_names(self):
-        extra_user_names = []
-        for host in self.all:
-            host.validate_ansible_host()
-            names = host.extra_user_names
-            extra_user_names.extend(names)
-
-        # add names from group vars
-        for group in self.groups:
-            group.refresh_extra_user_names()
-            names = group.extra_user_names
-            extra_user_names.extend(names)
-
-        # add names from role_vars
-        for role in self.roles:
-            role.refresh_extra_user_names()
-            names = role.extra_user_names
-            extra_user_names.extend(names)
-
-        return extra_user_names
-
     def _expand_membership_names(
         self,
         group_names: list[str],
@@ -453,14 +432,6 @@ class AnsibleInventory(BaseModel):
 
     def host_exists(self, ansible_host: str):
         return any(host.ansible_host == ansible_host for host in self.all)
-
-    def get_host(self, ansible_host: str):
-        if not self.host_exists(ansible_host):
-            raise ValueError(f"No host found with name {ansible_host}")
-
-        host = [_ for _ in self.all if _.ansible_host == ansible_host]
-        assert len(host) == 1, f"Multiple hosts found with name {ansible_host}"
-        return host[0]
 
     def get_host_by_name(self, host_name: str) -> AnsibleInventoryHost | None:
         host = [_ for _ in self.all if _.hostname == host_name]

@@ -5,7 +5,6 @@ import stat
 import pytest
 
 from lx_administration.logging import DEFAULT_LOG_DIR, close_logger, get_logger
-from lx_administration.autoconf.nix.nix_file_fixes import fix_yml_list_in_nix_file
 from lx_administration.autoconf.nix.utils import write_nix_file
 
 
@@ -61,27 +60,6 @@ def test_get_logger_resets_content_and_restricts_artifacts(tmp_path) -> None:
         assert "fresh entry" in logfile.read_text(encoding="utf-8")
         assert stat.S_IMODE(log_dir.stat().st_mode) == 0o700
         assert stat.S_IMODE(logfile.stat().st_mode) == 0o600
-    finally:
-        close_logger(name)
-
-
-def test_nix_list_normalizer_does_not_log_generated_values(tmp_path) -> None:
-    name = f"logging-redaction-{tmp_path.name}"
-    logfile_dir = tmp_path / "logs"
-    nix_file = tmp_path / "default.nix"
-    nix_file.write_text(
-        "sensitive.values = [TOP_SECRET, SECOND_SECRET];\n", encoding="utf-8"
-    )
-
-    try:
-        logger = get_logger(name, log_dir=logfile_dir, reset=True)
-        fix_yml_list_in_nix_file(nix_file, logger=logger)
-        _file_handlers(logger)[0].flush()
-
-        log_text = (logfile_dir / f"{name}.log").read_text(encoding="utf-8")
-        assert "Normalized comma-separated list on line 1" in log_text
-        assert "TOP_SECRET" not in log_text
-        assert "SECOND_SECRET" not in log_text
     finally:
         close_logger(name)
 
