@@ -151,6 +151,13 @@ Rules that apply throughout (from `CLAUDE.md` and the linked docs):
   SSH (starting the VPN client) need console access.
 - `vault-bootstrap`, `validate-admin-passwords` and `sync-secrets` change sensitive state and
   need operator confirmation each time.
+- **Temporary LAN SSH (added 2026-12-16 evening).** The installed s-01 answered ping on
+  `192.168.178.41`, but port 22 was dropped: the shared SSH module opens it only on the VPN
+  interface (`tun0`), and `aglnet.client` is still off, so s-01 had no SSH path at all.
+  `host_vars/s-01.yml` now sets `ssh.network.lanSources: ["192.168.178.0/24"]`, applied by a
+  rebuild at the s-01 console. gc-06's admin key is already authorized on s-01. Revert it after
+  task 5 (see `docs/tasks/todo.md`, "Revert s-01 LAN SSH"). Also seen: gs-01
+  (`172.16.255.21`) was not reachable over the VPN from gc-06; h-01 and gs-02 were.
 
 ### 1. Finish s-01 acceptance (s-01 console, gc-06)
 

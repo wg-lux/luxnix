@@ -118,6 +118,13 @@ in
         "The public keys to grant access to connect as admin.";
     network = {
       vpnInterface = mkOpt types.str defaultVpnInterface "VPN interface allowed to receive inbound SSH.";
+      lanSources =
+        mkOpt (types.listOf (types.strMatching "[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}")) [ ]
+          ''
+            TEMPORARY bootstrap exception: IPv4 networks (CIDR) that may reach SSH
+            outside the VPN, for a host that is not yet enrolled in AGLNet. Keep it
+            empty otherwise; every build that sets it prints a warning.
+          '';
     };
     forwarding = {
       allowTcp = mkBoolOpt false "Allow SSH TCP forwarding.";
@@ -182,6 +189,22 @@ in
 
     networking.firewall.interfaces.${networkCfg.vpnInterface}.allowedTCPPorts = [ 22 ];
 
+    assertions = [
+      {
+        assertion = networkCfg.lanSources == [ ] || !config.networking.nftables.enable;
+        message = "services.ssh.network.lanSources uses iptables rules; it cannot be combined with networking.nftables.";
+      }
+    ];
+
+    # Temporary LAN exception (iptables backend; runs before the final refuse rule).
+    networking.firewall.extraCommands = lib.mkIf (networkCfg.lanSources != [ ]) (
+      concatStringsSep "\n" (
+        map (
+          source: "iptables -A nixos-fw -p tcp --dport 22 -s ${source} -j nixos-fw-accept"
+        ) networkCfg.lanSources
+      )
+    );
+
     users.users = {
       ${adminUserName}.openssh.authorizedKeys.keys = cfg.authorizedKeys;
     };
@@ -202,6 +225,11 @@ in
 
     warnings =
       optional (hostIdentityCfg.enable && !hasExpectedEd25519PublicKey)
-        "Luxnix SSH host-key guard for ${hostname} has no registry-derived ed25519 key; sshd preStart identity enforcement is inactive until ${builtins.toString hostIdentityCfg.registryFile} is updated.";
+        "Luxnix SSH host-key guard for ${hostname} has no registry-derived ed25519 key; sshd preStart identity enforcement is inactive until ${builtins.toString hostIdentityCfg.registryFile} is updated."
+      ++ optional (networkCfg.lanSources != [ ]) (
+        "services.ssh.network.lanSources opens SSH outside the VPN for "
+        + concatStringsSep ", " networkCfg.lanSources
+        + "; remove it once ${hostname} is enrolled in AGLNet."
+      );
   };
 }
