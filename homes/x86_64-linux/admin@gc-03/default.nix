@@ -2,6 +2,9 @@
 _: {
   cli = {
     programs = {
+      gh = {
+        enable = true;
+      };
       git = {
         allowedSigners = "";
         enable = true;

@@ -16,6 +16,8 @@ in
       type = with types; listOf package;
       default = with pkgs; [
         devenv
+        # System-wide for root, Ansible become and deployment checkouts; user config stays in Home Manager.
+        git
         parted
         cryptsetup
         lsof

@@ -28,6 +28,6 @@ host_luxnix:
     - "sd_mod"
   generic_settings.linux.supportedFilesystems:
     - "btrfs"
-  generic_settings.linux.resumeDevice: '"/dev/disk/by-label/nixos"'
+  generic_settings.linux.resumeDevice: '""'
   generic_settings.linux.kernelParams: []
   generic_settings.linux.kernelModulesBlacklist: []

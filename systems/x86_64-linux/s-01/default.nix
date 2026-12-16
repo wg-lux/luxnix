@@ -16,11 +16,7 @@
   ];
 
   roles = {
-    aglnet = {
-      client.enable = lib.mkForce false;
-      host.enable = true;
-    };
-
+    aglnet.client.enable = lib.mkForce false;
     base-server.enable = true;
     common.enable = true;
 
@@ -33,7 +29,12 @@
     endoreg-client.enable = false;
   };
 
-  services.wg-lux-mcp.enable = true;
+  services = {
+    ssh.authorizedKeys = [
+      "from=\"172.16.255.22\",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHBcw5O7SQuLHz9mNyCAGFZgqQS/gUkrUfKBslRGOwX/ admin@gs-02"
+    ];
+    wg-lux-mcp.enable = true;
+  };
 
   luxnix = {
     dns.enable = true;
@@ -71,7 +72,7 @@
         kernelModulesBlacklist = [ ];
         kernelPackages = pkgs.linuxPackages_6_12;
         kernelParams = [ ];
-        resumeDevice = "/dev/disk/by-label/nixos";
+        resumeDevice = "";
         rmemMax = 7500000;
         supportedFilesystems = [
           "btrfs"
@@ -205,7 +206,7 @@
               "s-01.intern"
             ];
             ip-local = "192.168.179.1";
-            ip-vpn = "172.16.255.1";
+            ip-vpn = "172.16.255.11";
             network-cluster = "L1";
             syncthing-id = "WTGG7YQ-AGGOG6H-PQPA54T-HQRCF4P-2T52JSI-OQTIBUG-JUCC45Y-MBCB4QS";
           };
