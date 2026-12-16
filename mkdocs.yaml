@@ -38,6 +38,7 @@ exclude_docs: |
   Luxnix_Setup.excalidraw.md
   Nixicle reference/
   vault-rebuild-ceremony-2026-08-11.md
+  tasks/
 
 plugins:
   - search:

@@ -6,9 +6,6 @@ result/
 /autoconf/*
 !/autoconf/config.yml
 !/autoconf/structure.yml
-todo.md
-todo-archive.md
-todo-someday.md
 # direnv
 .direnv
 .devenv_built

@@ -6,8 +6,12 @@ This policy is shared by the `wg-lux` module repositories: `lx-data-models`,
 copies identical.
 
 `luxnix` follows the same branches and pull request rules, but publishes no
-wheel. Hosts upgrade only to a reviewed commit, so pushing a branch does not
-change a running machine. Skip the version and wheel steps under "Releases".
+wheel and has no package version. Hosts upgrade only to a reviewed commit, so
+pushing a branch does not change a running machine. Under "Releases", replace
+the version and wheel steps: add a dated entry to `docs/changelog.md` on
+`prototype`, and tag the merge commit on `main` as `v<YYYY.MM.DD>`, adding
+`.1`, `.2` for later releases on the same day. The tag names the reviewed
+commit that hosts may upgrade to.
 
 ## Branches
 
