@@ -9,7 +9,8 @@ and how to find out what a machine does.
 | --- | --- |
 | Understand client and server encryption | [Canonical encryption contract](boot-storage-migration.md#shared-encryption-contract): shared layout, login, server unlock and acceptance. |
 | Use a machine while an upgrade is planned | Ask your operator for the maintenance window and when work can resume. You do not need to run migration commands. |
-| Install a machine for the first time | [Operator checklist](boot-storage-quickstart.md): preparation, installation, login and recovery. |
+| Set up an application | [LX-Annotate, Podman and Nginx setup](deploying-services-lx-annotate-style.md#choose-an-application) |
+| Add a new machine | [Prepare the checkout](getting-started.md#start-on-bare-metal), then [run the installer guide](getting-started.md#continue-a-fresh-installation) and choose **+**. |
 | Already at the RAM terminal for root encryption | [Console checklist](migration-environment.md#already-at-the-ram-terminal): inspect the next step, check recovery readiness and continue the saved plan. |
 | Continue an interrupted installation | [Resume instructions](changelog.md#continue-an-installation-or-migration): retain the existing plan and inspect its status. |
 | Unlock a laptop's encrypted root over SSH after a reboot | [Laptop remote unlock](remote-unlock-laptop.md): requirements, inventory values and the attended first test. |

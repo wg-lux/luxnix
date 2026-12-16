@@ -383,3 +383,48 @@ def test_disposable_refusals(disposable, monkeypatch, problem, capsys):
         assert "mkfs.ext4" not in calls
     if problem not in {"partition", "fsck"}:
         assert not calls
+
+
+def test_survey_explains_every_disk_and_agrees_with_discovery(monkeypatch):
+    system = dict(disk("stick", fs="ext4"), mountpoints=["/"])
+    rows = [
+        disk(),
+        disk("system"),
+        disk("internal", "sata"),
+        disk("fat", fs="vfat"),
+        disk("blank", fs=None),
+        dict(disk("locked"), ro=True),
+        dict(disk("anonymous"), serial=None),
+        system,
+        dict(disk("zram0", tran=None), serial=None),
+    ]
+    expected = [medium.serial for medium in discover(monkeypatch, rows)]
+    drives = media.survey(SPEC)
+    assert [drive.serial for drive in drives if drive.media] == expected == ["external"]
+    reasons = {drive.name: drive.reason for drive in drives if not drive.media}
+    assert reasons == {
+        "/dev/system": "encryption target",
+        "/dev/internal": "internal disk",
+        "/dev/fat": "needs ext4 or Btrfs, found vfat",
+        "/dev/blank": "needs ext4 or Btrfs, found no filesystem",
+        "/dev/locked": "read-only",
+        "/dev/anonymous": "no serial number, cannot be identified",
+        "/dev/stick": "used by the running system",
+    }
+
+
+def test_numbered_usb_choice_still_needs_the_typed_phrase(disposable, monkeypatch, tmp_path, capsys):
+    usb, drive, child, calls = disposable
+    links = [tmp_path / "usb-Demo", tmp_path / "usb-Demo-part1"]
+    monkeypatch.setattr(usb.Path, "glob", lambda self, pattern: links)
+    answers = iter(["9", "1", "no"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    assert usb.prepare(SPEC, None) is None
+    assert not calls and "1 " in capsys.readouterr().out
+    answers = iter(["1", "ERASE USB gc-09 stick"])
+    assert usb.prepare(SPEC, None) == child["name"]
+    assert "mkfs.ext4" in calls
+    calls.clear()
+    answers = iter([""])
+    assert usb.prepare(SPEC, None) is None
+    assert not calls

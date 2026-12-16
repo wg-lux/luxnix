@@ -64,6 +64,8 @@ func TestExistingAndFirstMachine(t *testing.T) {
 		{"edit\n1\n1\n", "edit", "old", ""},
 		{"1\nold\naddress\n1\n5\n", "address", "old", "192.0.2.5"},
 		{"edit\nold\n3\n", "generate", "old", ""},
+		{"edit\nold\n4\n", "continue", "old", ""},
+		{"edit\nold\n5\n", "app", "old", ""},
 		{"new\n1\nnewhost\n\n\n\ny\n", "", "newhost", "192.0.2.2"},
 		{"first\n1\nnewhost\n\n\n\ny\n", "", "newhost", "192.0.2.2"},
 		{"edit\n:q\n", "", "", ""},
@@ -101,5 +103,21 @@ func TestEncryption(t *testing.T) {
 		if got != tc.want || (got != "cancel" && !strings.Contains(out.String(), "Selected: "+strings.Fields(got)[0])) {
 			t.Errorf("%q: got %q, want %q; %s", tc.input, got, tc.want, out.String())
 		}
+	}
+}
+
+func TestDeferVPN(t *testing.T) {
+	c := catalog{Checkout: "/opt/lux", Prefix: "192.0.2.", Purposes: []purpose{{ID: "server", VPN: true}}}
+	var out strings.Builder
+	got, err := interview(strings.NewReader("1\nhost\n8\n\n\ny\ny\n"), &out, c)
+	if err != nil || !got.DeferVPN || !strings.Contains(out.String(), "OpenVPN client disabled") {
+		t.Fatal(got, err, out.String())
+	}
+}
+
+func TestQuitSettings(t *testing.T) {
+	got, err := interview(strings.NewReader("1\n1\nq\n2\n"), io.Discard, catalog{Existing: []string{"host"}})
+	if err != nil || !reflect.DeepEqual(got, answers{}) {
+		t.Fatal(got, err)
 	}
 }

@@ -1,22 +1,28 @@
 # Encrypted storage setup
 
-New machines get a fresh LUKS2 installation. `devenv shell luxnix` shows the machine setup guide,
-including installed-host commands for verifying storage, managing unlock credentials
-and starting services. You can also open it with `devenv shell luxnix setup`. The
-[current contract](https://github.com/wg-lux/luxnix/blob/main/boot-storage.yml)
-holds the requirements, and the [encrypted storage map](boot-storage-map.md)
-shows how the parts fit together.
+For a fresh LUKS2 installation, use the guided command below from the
+trusted controller's checkout. It prepares the installer and prints the
+exact command for the target console. See the [storage contract](https://github.com/wg-lux/luxnix/blob/main/boot-storage.yml)
+and [encrypted storage map](boot-storage-map.md) for the underlying requirements.
 
 | Machine | Command | Purpose |
 | --- | --- | --- |
-| New, or explicitly disposable | `devenv shell luxnix install --profile /absolute/host.yml` | Build the fresh installer |
+| New, or explicitly disposable | `devenv shell luxnix install` | Start or resume guided preparation |
 | Already encrypted | `devenv shell luxnix inspect <host>` | Verify storage and administrator credentials |
-| Contents must survive | `devenv shell luxnix migrate` | Encrypt the existing installation in place |
+| Contents must survive | `devenv shell luxnix wizard encrypt` | Encrypt the existing installation in place |
 
 An existing machine is treated as disposable only when its profile says so.
 Configuration updates to encrypted hosts use the [deployment workflow](deployment-guide.md).
 
 ## Fresh installation
+
+[Choose + for a new machine](getting-started.md#continue-a-fresh-installation)
+or select a registered name to resume. The guide can use a target report
+to declare one blank system disk. A plain live USB can use the
+[manual record](hardware-setup.md#fresh-installation-without-devenv).
+Once the installer and its full closure are available on the target, go to
+[credential staging and the live preview](#stage-the-required-credentials).
+The profile and build commands below are for manual preparation only.
 
 At the live console, identify the machine and whole disks without writing them.
 Keep the results in the private hardware record.
@@ -96,6 +102,8 @@ and enter the hardware UUID in the standard 8-4-4-4-12 format.
 devenv shell luxnix install --check-profile /absolute/host.yml
 ```
 
+Every disk path must match the evaluated disk declaration exactly, even
+for a single disk. A profile cannot redirect the installer to a different drive.
 Compare the reported host, installation mode and disk count with your inventory.
 This local check reads only the profile. Bundle preparation repeats it and
 checks the release and host configuration. The live installer verifies hardware.
@@ -130,20 +138,25 @@ both machines and verify the media before use.
 
 ### Stage the required credentials
 
-From the prepared bundle, print the sorted, deduplicated paths required by
-this host. This reads the public plan without opening credential files or
+The guide already lists the required paths. To repeat that list from the prepared bundle, use the command below. This reads the public plan without opening credential files or
 probing target disks. Use a newly built bundle for this option.
 
 ```sh
 "$bundle/bin/luxnix-install" --list-credentials
 ```
 
+For a new administrator password, leave both the admin hash and its optional
+source absent. Keep the private encrypted credential directory even if empty.
+The installer prompts twice during `--apply`, verifies the password and saves
+the matching hashes there before erasure approval. Cancelling leaves the hashes
+in place for a retry. See [first password setup](admin-passwords.md#6-install-on-a-new-machine).
+
 Compare the list with the [machine secrets checklist](machine-secrets-checklist.md).
 Place the evaluated account and application credentials on independent encrypted
 media, in a private directory that mirrors their target paths: root-owned files
 with mode 0400 or 0600. Provision application identities through their usual
 workflow. Mirror absolute paths below the credential directory, without
-symlinks. When a persistent boot hash has a separate source, supply identical
+symlinks. When supplying a boot hash with a separate source, supply identical
 validated bytes at both paths. Include the client's hash when enabled.
 The installer reads every declared input, including application directories
 with their contents. An empty directory cannot satisfy a credential requirement.
@@ -209,6 +222,38 @@ profile alone.
 
 ## Preserve an existing installation
 
+### Continue with the wizard
+
+On the installed target, from its clean checkout, run:
+
+```sh
+devenv shell luxnix wizard encrypt
+```
+
+The wizard reads the saved progress and shows one next action. Press Enter to
+accept it, `d` for details, `o` for the [named steps](#choose-an-encryption-step)
+or `q` to stop. Run the same command again after every pause or reboot of the
+installed system. In the RAM environment use `luxnix-migration run --apply`.
+
+| Detected state | Next action |
+| --- | --- |
+| Recovery drive not mounted | Choose a drive, mount it and read its progress |
+| No plan, or an outdated plan that has not started | Prepare recovery, then offer RAM boot |
+| Ready, or encryption interrupted | Schedule the RAM boot |
+| Installed, not accepted | Check the cold-booted system |
+| Accepted, old containers remain | Preview their removal |
+| Complete | Inspect the encrypted storage |
+
+Before conversion the wizard asks whether to save a local application copy. With
+Secure Boot it points to [signed staging](migration-environment.md#3-build)
+instead of offering RAM boot. Every disk change keeps its own typed approval.
+The host must already be [configured for migration](boot-storage-migration.md#selecting-a-host-for-migration).
+
+Progress is stored on the recovery drive. Without it, the wizard reports progress
+as unknown. If you started before, connect that same drive instead of another.
+The drive list shows model, serial and size, and says why other disks cannot be
+used. Press `f` there to [erase and prepare a USB stick](#prepare-a-disposable-usb-stick).
+
 ### Prepare a disposable USB stick
 
 **This optional step destroys every partition on the selected stick.** Use it
@@ -217,8 +262,8 @@ any required rescue installer and existing recovery records on separate media.
 Skip this step if you already have a suitable recovery filesystem.
 
 On the installed target, open **Setup → Encrypt in place → Prepare recovery USB**
-or run the following from the reviewed checkout. The terminal menu also accepts
-`format-usb` (option 7).
+or run the following from the reviewed checkout. You can also press `f` in the
+wizard's drive list.
 
 ```sh
 lsblk -p -o PATH,TRAN,RM,RO,MODEL,SERIAL,SIZE,FSTYPE,MOUNTPOINTS
@@ -226,9 +271,10 @@ ls -l /dev/disk/by-id/usb-*
 devenv shell luxnix wizard encrypt --step format-usb
 ```
 
-1. Match the size and serial. Supply the **whole** `/dev/disk/by-id/usb-…`
-   link without a `-part1` suffix, in the terminal, the Recovery device field
-   or via `--device`. No drive is selected automatically. Use a removable
+1. Match the size and serial, then enter the drive's number from the list. You can
+   also supply the **whole** `/dev/disk/by-id/usb-…` link without a `-part1`
+   suffix, in the terminal, the Recovery device field or via `--device`. A marked
+   drive may hold saved progress. No drive is selected automatically. Use a removable
    stick (`RM=1`) with sufficient space for the migration. Close open files.
 2. Review the host, device, partitions and mount points. Enter the displayed
    `ERASE USB <host> <serial>` phrase exactly to proceed. Enter alone cancels.
@@ -239,7 +285,8 @@ devenv shell luxnix wizard encrypt --step format-usb
 3. The wizard checks the partition table, runs a read-only filesystem check
    and verifies recovery discovery. It stops before migration. If interrupted,
    inspect `lsblk -fp` before retrying. Never reformat a stick holding a journal.
-4. Use the **partition** path printed on success for the next step. For example,
+4. From the wizard's drive list, the new partition is used automatically. Otherwise
+   use the **partition** path printed on success for the next step. For example,
    if the new filesystem is `/dev/sda1`, run
    `devenv shell luxnix wizard encrypt --step start-no-backup --device /dev/sda1 --launch-ram`
    only when you intend to skip the application copy. Recheck the path after
@@ -261,7 +308,7 @@ existing ext4 or Btrfs filesystem. The RAM loader must be able to mount it
 during early boot. Supplying `--device` does not override this requirement.
 
 From the target checkout, use one of these alternatives, replacing `/dev/sdb1`
-with the verified path. The first opens the menu. The second selects the step
+with the verified path. The first continues from the saved progress. The second selects the step
 directly and offers a separately confirmed RAM boot.
 
 ```sh
@@ -270,9 +317,10 @@ devenv shell luxnix wizard encrypt --step start-no-backup --device /dev/sdb1 --l
 ```
 
 In **Setup → Encrypt in place**, enter the same path in **Recovery device**.
-The field and `--device` apply to `check`, `start`, `start-no-backup` and
-`resume`. Leave them empty for `status` and `verify`. Without a path the guide
-selects a single eligible filesystem or reuses the eligible one already mounted
+The field and `--device` apply to `continue`, `check`, `start`,
+`start-no-backup` and `resume`. Leave them empty for `status` and `verify`. Without a path, `continue`
+asks you to choose a drive. The other steps
+select a single eligible filesystem or reuse the eligible one already mounted
 at `/recovery`. If selection is ambiguous, review the candidates and specify one.
 Keep the same drive connected through reboot and acceptance.
 
@@ -293,8 +341,8 @@ vault prompts now wait for input. Press Ctrl+C to pause.
 
 ### Choose an encryption step
 
-On the installed machine, run `devenv shell luxnix wizard encrypt` to review
-the configured host, disk serials and sizes. Use `--host <host>` if local detection
+[Continue](#continue-with-the-wizard) covers the usual path. To run one step
+yourself, press `o` in the wizard, which hides steps that no longer apply. Use `--host <host>` if local detection
 fails. Choose one step by name or number. At either confirmation, use
 `b` to return to the menu or `:q` to cancel. Enter at the final prompt cancels.
 The [desktop wizard](getting-started.md#desktop-wizard) passes the selected

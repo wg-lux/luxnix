@@ -71,7 +71,7 @@ def execution(monkeypatch, tmp_path):
     }
     monkeypatch.setattr(migration, "installer_lock", unlocked)
     monkeypatch.setattr(migration, "locked_state", unlocked)
-    monkeypatch.setattr(fresh, "preflight", lambda *a: ({1}, {"/admin": b"hash"}))
+    monkeypatch.setattr(fresh, "preflight", lambda *a, **kw: ({1}, {"/admin": b"hash"}))
     monkeypatch.setattr(secret_preflight, "verify_admin_password", lambda *a: None)
     monkeypatch.setattr(fresh, "confirm", lambda *a: None)
     calls = []
@@ -98,7 +98,7 @@ def test_cancel_never_runs_disko(execution, monkeypatch):
 def test_changed_disk_after_prompt_never_runs_disko(execution, monkeypatch):
     plan, state, calls = execution
     probes = iter([({1}, {"/admin": b"hash"}), ({2}, {"/admin": b"hash"})])
-    monkeypatch.setattr(fresh, "preflight", lambda *a: next(probes))
+    monkeypatch.setattr(fresh, "preflight", lambda *a, **kw: next(probes))
     with pytest.raises(fresh.Error, match="changed"):
         fresh.install(plan, state, state, apply=True)
     assert not calls
@@ -477,7 +477,8 @@ def test_gc10_both_installation_workflows_evaluate():
     fresh.validate_config(config)
 
 
-def test_multidisk_preparation_requires_exact_selection(monkeypatch, tmp_path):
+@pytest.mark.parametrize("disks", [{"system": "/dev/disk/by-id/other"}, {"system": "/dev/system", "data": "/dev/data"}])
+def test_preparation_requires_exact_selection(monkeypatch, tmp_path, disks):
     import yaml
 
     value = spec("disposable")
@@ -487,7 +488,7 @@ def test_multidisk_preparation_requires_exact_selection(monkeypatch, tmp_path):
     monkeypatch.setattr(
         migration,
         "evaluate",
-        lambda *a: {"disks": {"system": "/dev/system", "data": "/dev/data"}},
+        lambda *a: {"disks": disks},
     )
     monkeypatch.setattr(fresh, "validate_config", lambda c: None)
     monkeypatch.setattr(migration, "run", lambda *a, **k: pytest.fail("no build"))
@@ -701,7 +702,9 @@ def test_bundle_lists_only_required_paths(monkeypatch, capsys):
     monkeypatch.setattr(fresh, "credential_files", lambda *a: pytest.fail("credential access"))
     args = ["--plan", "/bundle", "--list-credentials"]
     fresh.main(args)
-    assert capsys.readouterr().out.splitlines() == ["/app/key", "/boot-copy", "/source"]
+    output = capsys.readouterr()
+    assert output.out.splitlines() == ["/app/key", "/boot-copy", "/source"]
+    assert "--apply" in output.err and output.err.endswith("/boot-copy /source\n")
     with pytest.raises(SystemExit) as stopped:
         fresh.main([*args, "--apply"])
     assert stopped.value.code == 2
@@ -716,8 +719,8 @@ def test_profile_refuses_checkout_output_before_probing(tmp_path, monkeypatch):
 
 
 def test_console_access_without_ssh_preserves_remote_and_migration_checks(monkeypatch, tmp_path):
-    admin = dict(normal=True, wheel=True, hash_file="/hash", keys=[])
-    config = dict(admin=admin, disks={}, remote_unlock={"enable": False}, secure_boot=False,
+    admin: dict = dict(normal=True, wheel=True, hash_file="/hash", keys=[])
+    config: dict = dict(admin=admin, disks={}, remote_unlock={"enable": False}, secure_boot=False,
                   in_place=dict(root_fs_type="btrfs", arrays=[], other_encrypted=[]),
                   mounts={}, secret_contract=dict(vault_server=False, openbao=False))
     fresh.validate_config(config)
@@ -736,3 +739,85 @@ def test_console_access_without_ssh_preserves_remote_and_migration_checks(monkey
     admin["hash_file"] = None
     with pytest.raises(fresh.Error, match="password"):
         fresh.validate_config(config)
+
+
+@pytest.fixture
+def initial_admin(tmp_path, monkeypatch):
+    plan = {
+        "spec": spec(),
+        "config": {
+            "admin": {"name": "admin", "hash_file": "/boot/hash", "source": "/vault/hash"},
+            "secret_contract": {"items": [{"path": "/boot/hash", "kind": "account"}]},
+        },
+    }
+    monkeypatch.setattr(migration, "private_path", lambda *a, **k: None)
+    monkeypatch.setattr(fresh, "encrypted_storage", lambda path: False)
+    monkeypatch.setattr(fresh.sys.stdin, "isatty", lambda: True)
+    return plan, tmp_path
+
+
+@pytest.mark.parametrize("source", [None, "/vault/hash"])
+def test_first_password_before_erase(initial_admin, source, monkeypatch, capsys):
+    plan, media = initial_admin
+    plan["config"]["admin"]["source"] = source
+    password = "test-only initial password"
+    entries = iter([password, password, password])
+    monkeypatch.setattr(fresh.getpass, "getpass", lambda prompt: next(entries))
+    monkeypatch.setattr(migration, "installer_lock", unlocked)
+    monkeypatch.setattr(migration, "locked_state", unlocked)
+    monkeypatch.setattr(
+        fresh, "preflight",
+        lambda plan, state, root, **kw: ({1}, fresh.credential_files(plan, root, **kw)),
+    )
+
+    def cancel(*args):
+        raise fresh.Error("cancelled")
+
+    monkeypatch.setattr(fresh, "confirm", cancel)
+    for _ in range(2):
+        with pytest.raises(fresh.Error, match="cancelled"):
+            fresh.install(plan, media, media, apply=True)
+        values = fresh.credential_files(plan, media)
+        assert len(values) == (2 if source else 1)
+        assert len(set(values.values())) == 1
+        assert values["/boot/hash"].startswith(b"$6$")
+        for name in values:
+            assert (media / name.lstrip("/")).stat().st_mode & 0o777 == 0o600
+    assert next(entries, None) is None
+    assert password not in str(capsys.readouterr())
+
+
+@pytest.mark.parametrize("problem", ["short", "mismatch", "plaintext", "linked", "no-terminal"])
+def test_initial_password_refusal_writes_nothing(initial_admin, monkeypatch, problem):
+    plan, media = initial_admin
+    entries = iter(["short"] if problem == "short" else ["test-only password", "different"])
+    monkeypatch.setattr(fresh.getpass, "getpass", lambda prompt: next(entries))
+    if problem == "plaintext":
+        monkeypatch.setattr(fresh, "encrypted_storage", lambda path: True)
+    if problem == "linked":
+        (media / "vault").symlink_to(media)
+    if problem == "no-terminal":
+        monkeypatch.setattr(fresh.sys.stdin, "isatty", lambda: False)
+    with pytest.raises(fresh.Error):
+        fresh.initialize_admin(plan, media)
+    assert not list(media.rglob("hash"))
+
+
+def test_partial_or_resume_requires_staged_hashes(initial_admin):
+    plan, media = initial_admin
+    with pytest.raises(FileNotFoundError):
+        fresh.credential_files(plan, media)
+    (media / "vault").mkdir()
+    existing = media / "vault/hash"
+    existing.write_bytes(b"existing")
+    with pytest.raises(FileNotFoundError):
+        fresh.credential_files(plan, media, allow_new_admin=True)
+    assert existing.read_bytes() == b"existing"
+
+
+def test_first_password_still_requires_other_credentials(initial_admin):
+    plan, media = initial_admin
+    plan["config"]["secret_contract"]["items"].append({"path": "/client", "kind": "account"})
+    with pytest.raises(FileNotFoundError, match="client"):
+        fresh.credential_files(plan, media, allow_new_admin=True)
+    assert not list(media.iterdir())

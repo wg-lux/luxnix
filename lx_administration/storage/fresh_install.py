@@ -7,12 +7,15 @@ never reformatted on retry. Runtime storage checks remain the final authority.
 from __future__ import annotations
 
 import argparse
+import getpass
+import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 from uuid import UUID
+import warnings
 
 import yaml
 
@@ -86,15 +89,21 @@ def profile_main(argv: list[str]) -> None:
         if args.output.resolve().is_relative_to(checkout):
             parser.error("Keep hardware profiles outside the release checkout")
         spec = observe(checkout, args.host, *args.selection, hardware_uuid=args.hardware_uuid)
-        validate_profile(spec)
-        atomic_create_file(
-            destination=args.output,
-            content=[yaml.safe_dump(spec, sort_keys=False).encode()],
-            file_mode=0o600,
-        )
-        print(f"Review {args.output} for {args.host} ({len(spec['disks'])} disks). No installer built.")
+        write_profile(args.output, spec)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Profile creation stopped: {error}\n")
+
+
+def write_profile(output: Path, spec: dict) -> None:
+    if output.resolve().is_relative_to(Path.cwd()):
+        raise Error("Keep hardware profiles outside the release checkout")
+    validate_profile(spec)
+    atomic_create_file(
+        destination=output,
+        content=[yaml.safe_dump(spec, sort_keys=False).encode()],
+        file_mode=0o600,
+    )
+    print(f"Review {output} for {spec['host']} ({len(spec['disks'])} disks). No installer built.")
 
 
 def declared_arrays(config: dict) -> dict:
@@ -153,24 +162,13 @@ def prepare(profile: Path) -> str:
     config = migration.evaluate(checkout, spec["host"])
     validate_config(config)
     selected = {d["path"] for d in spec["disks"]}
-    if len(config["disks"]) == len(selected) == 1:
-        disk_name = next(iter(config["disks"]))
-        config["disks"] = {disk_name: spec["disks"][0]["path"]}
-    elif selected != set(config["disks"].values()):
+    if selected != set(config["disks"].values()) or len(selected) != len(config["disks"]):
         raise Error("Select every evaluated installation disk by its exact path")
-    overrides = "\n".join(
-        f"disko.devices.disk.${{{nix_string(name)}}}.device = "
-        f"lib.mkForce {nix_string(path)};"
-        for name, path in config["disks"].items()
-    )
     plan = {"spec": spec, "source": source, "config": config}
     # Nix owns the closure, Disko script and Python runtime in one retained bundle.
     expression = f"""let
       f = builtins.getFlake {nix_string("git+file://" + str(checkout))};
-      base = f.nixosConfigurations.{spec["host"]};
-      h = base.extendModules {{ modules = [({{ lib, ... }}: {{
-        {overrides}
-      }})]; }};
+      h = f.nixosConfigurations.{spec["host"]};
     in import (f.outPath + "/lx_administration/storage/fresh-installer.nix") {{
       pkgs = h.pkgs; source = f.outPath;
       inherit (h.config.system.build) diskoScript;
@@ -240,9 +238,7 @@ def credential_paths(plan: dict) -> list[str]:
     """The public input list shared by the installer and its staging checklist."""
     required = {item["path"] for item in plan["config"]["secret_contract"]["items"]}
     admin = plan["config"]["admin"]
-    required.add(admin["hash_file"])
-    if admin["source"]:
-        required.add(admin["source"])
+    required.update(admin_paths(admin))
     for name in required:
         path = Path(name)
         if (
@@ -257,13 +253,73 @@ def credential_paths(plan: dict) -> list[str]:
     return sorted(required)
 
 
-def credential_files(plan: dict, credentials: Path) -> dict[str, bytes]:
+def admin_paths(admin: dict) -> set[str]:
+    return {admin["hash_file"], admin["source"] or admin["hash_file"]}
+
+
+def initialize_admin(plan: dict, credentials: Path) -> dict[str, bytes]:
+    """Stage only a new account hash, never a password or a replacement."""
+    from lx_administration.storage.operator_migration import RETIRED_ACCOUNT_HASH_DIGESTS
+    from lx_administration.storage.secret_preflight import verify_admin_password
+
+    admin = plan["config"]["admin"]
+    targets = {name: credentials / name.lstrip("/") for name in admin_paths(admin)}
+    for path in targets.values():
+        require_encrypted(path)
+        parent = next(directory for directory in path.parents if directory.exists())
+        if parent.stat().st_uid != os.geteuid():
+            raise Error("Use operator-owned credential directories")
+        migration.private_path(parent, directory=True)
+        if path.resolve() != path or path.exists():
+            raise Error("Administrator credential path is occupied or linked")
+    if not sys.stdin.isatty():
+        raise Error("Setting an administrator password requires a private terminal")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        import crypt
+
+        print(
+            f"Set the initial password for {admin['name']} on {plan['spec']['host']}. "
+            "Enter it twice. The hash stays on encrypted media if you cancel."
+        )
+        password = getpass.getpass("New administrator password (at least 12 bytes): ")
+        if len(password.encode()) < 12:
+            raise Error("Administrator password must be at least 12 bytes")
+        # Same public legacy salt as the installed luxnix-admin-password command.
+        legacy = crypt.crypt(password, "$6$yC9hyVoZEYLlzjbZ$")
+        if (
+            not legacy or not legacy.startswith("$6$")
+            or hashlib.sha256(legacy.encode()).hexdigest() in RETIRED_ACCOUNT_HASH_DIGESTS
+        ):
+            raise Error("Choose a unique administrator password")
+        hashed = crypt.crypt(password, crypt.METHOD_SHA512)
+        del password
+        if not hashed or not hashed.startswith("$6$"):
+            raise Error("Could not hash the administrator password")
+        value = hashed.encode()
+        verify_admin_password(value)
+
+    for target in targets.values():
+        require_encrypted(target)
+        atomic_create_file(destination=target, content=[value], file_mode=0o600)
+    return dict.fromkeys(targets, value)
+
+
+def credential_files(
+    plan: dict, credentials: Path, *, allow_new_admin: bool = False
+) -> dict[str, bytes]:
     """Read only explicitly declared inputs; never discover secrets on the old root."""
     migration.private_path(credentials, directory=True)
     require_encrypted(credentials)
     admin = plan["config"]["admin"]
     values = {}
-    for name in credential_paths(plan):
+    names = credential_paths(plan)
+    if allow_new_admin and all(
+        not os.path.lexists(credentials / name.lstrip("/")) for name in admin_paths(admin)
+    ):
+        names = [name for name in names if name not in admin_paths(admin)]
+    for name in names:
         source = credentials / name.lstrip("/")
         migration.private_path(source, directory=source.is_dir())
         sources = sorted(source.rglob("*")) if source.is_dir() else [source]
@@ -285,9 +341,9 @@ def credential_files(plan: dict, credentials: Path) -> dict[str, bytes]:
         for item in plan["config"]["secret_contract"]["items"]
         if item.get("kind") == "account"
     } | {admin["hash_file"]}
-    for name in account_paths:
+    for name in account_paths.intersection(names):
         migration.account_hash(credentials / name.lstrip("/"))
-    if admin["source"] and values[admin["source"]] != values[admin["hash_file"]]:
+    if admin["source"] and values.get(admin["source"]) != values.get(admin["hash_file"]):
         raise Error("Administrator source and boot hash differ")
     return values
 
@@ -395,7 +451,7 @@ def verify_created_arrays(plan: dict, sysfs: Path = Path("/sys/block")) -> None:
 
 
 def preflight(
-    plan: dict, state: Path, credentials: Path
+    plan: dict, state: Path, credentials: Path, *, allow_new_admin: bool = False
 ) -> tuple[set[int], dict[str, bytes]]:
     disks = migration.probe_disks(plan)
     migration.verify_installer(disks)
@@ -406,7 +462,7 @@ def preflight(
     verify_named_devices(plan, disks)
     if Path("/mnt").is_symlink() or os.path.ismount("/mnt"):
         raise Error("/mnt must be an unused installer mountpoint")
-    return disks, credential_files(plan, credentials)
+    return disks, credential_files(plan, credentials, allow_new_admin=allow_new_admin)
 
 
 def recovery_check(
@@ -487,6 +543,10 @@ def install(
                 "Attempt already started. Use this bundle with --resume to inspect "
                 "recovery; never rerun formatting"
             )
+        from lx_administration.storage.secret_preflight import verify_admin_password
+
+        admin_hash = plan["config"]["admin"]["hash_file"]
+        record: dict
         if resume:
             record, disks, values = recovery_check(plan, state, credentials)
             if record["status"] == "installed-awaiting-cold-boot":
@@ -501,22 +561,21 @@ def install(
                     "cold-boot acceptance is still pending."
                 )
                 return
-        else:
-            disks, values = preflight(plan, state, credentials)
-        from lx_administration.storage.secret_preflight import verify_admin_password
-
-        verify_admin_password(values[plan["config"]["admin"]["hash_file"]])
-        if resume:
+            verify_admin_password(values[admin_hash])
             confirm(plan, True)
             if recovery_check(plan, state, credentials) != (record, disks, values):
                 raise Error(
                     "Recovery target or credentials changed during confirmation"
                 )
         else:
+            disks, values = preflight(plan, state, credentials, allow_new_admin=True)
+            if admin_hash in values:
+                verify_admin_password(values[admin_hash])
+            else:
+                values.update(initialize_admin(plan, credentials))
             confirm(plan)
-        if not resume and preflight(plan, state, credentials) != (disks, values):
-            raise Error("Target or credentials changed during confirmation")
-        if not resume:
+            if preflight(plan, state, credentials) != (disks, values):
+                raise Error("Target or credentials changed during confirmation")
             record = {"plan_id": migration.digest(plan), "status": "formatting"}
             atomic_json(journal, record)
         # Pass the lock to each mutating child. A crash never authorizes a new erase.
@@ -621,9 +680,8 @@ def main(argv: list[str] | None = None) -> None:
     if not argv:
         print(
             "Fresh encrypted installation (default):\n"
-            "  On the target: devenv shell luxnix profile HOST --new-disks --output /absolute/host.yml\n"
-            "  devenv shell luxnix install --check-profile /absolute/host.yml\n"
-            "  devenv shell luxnix --profile /absolute/host.yml\n"
+            "  Start or resume in a terminal: devenv shell luxnix install\n"
+            "  The guide prepares the installer. Only the live installer can erase disks.\n"
             "Existing encrypted machine: luxnix inspect HOST\n"
             "Preserve existing contents: luxnix migrate\n"
             "No disks changed. Installation requires explicit target approval."
@@ -664,7 +722,13 @@ def main(argv: list[str] | None = None) -> None:
         if args.list_credentials:
             if not args.plan or any(v for k, v in vars(args).items() if k not in {"plan", "list_credentials"}):
                 parser.error("Run the prepared bundle with --list-credentials alone")
-            print(*credential_paths(load_plan(args.plan)), sep="\n")
+            plan = load_plan(args.plan)
+            print(*credential_paths(plan), sep="\n")
+            print(
+                "To set the first administrator password during --apply, leave "
+                "these paths absent on encrypted credential media:",
+                *sorted(admin_paths(plan["config"]["admin"])), file=sys.stderr,
+            )
         elif args.check_profile:
             if args.inspect or args.profile or args.checkout or installer_options:
                 parser.error("--check-profile must run separately")
@@ -710,7 +774,7 @@ def main(argv: list[str] | None = None) -> None:
                 apply=args.apply,
                 resume=args.resume,
             )
-    except (Error, ValueError, OSError, subprocess.SubprocessError) as error:
+    except (ValueError, OSError, EOFError, getpass.GetPassWarning, subprocess.SubprocessError) as error:
         print(
             f"STOPPED: {error}. Preserve the journal and provisioning media.",
             file=sys.stderr,

@@ -111,6 +111,19 @@ let
       || lib.any (s: s.device == "/dev/mapper/${v.name}") config.swapDevices
     )
   ) luks;
+  # Optional paging is independent of root and application data. Keep its
+  # crypttab entry and key checks on activation, even when it is offline.
+  requiredSecondary = builtins.filter (
+    v:
+    !(
+      v.name == "cryptswap"
+      && (v.content.type or null) == "swap"
+      && config.boot.resumeDevice != "/dev/mapper/cryptswap"
+      && lib.any (
+        s: s.device == "/dev/mapper/cryptswap" && builtins.elem "nofail" s.options
+      ) config.swapDevices
+    )
+  ) secondary;
   keyFile = v: "/etc/luks-keys/${v.name}.key";
   # Use the evaluated filesystem graph, including host bind mounts and subvolumes.
   app = lib.attrByPath [ "services" "luxnix" "lxAnnotateLocal" ] { } config;
@@ -178,7 +191,7 @@ let
         paths = requiredPaths;
       }
     );
-  spec = storageSpec paths allMounts secondary;
+  spec = storageSpec paths allMounts requiredSecondary;
   checker = pkgs.runCommand "boot-storage-checker" { } ''
     mkdir -p "$out"
     cp ${../../../../lx_administration/storage/boot.py} "$out/boot.py"
@@ -219,10 +232,10 @@ let
             # A running system already unlocked root. Verify its actual backing
             # before allowing secondary keys or protected consumers to be used.
             python3 ${checker}/boot.py ${storageSpec [ "/" ] [ "/" ] [ ]}
-            ${lib.optionalString (secondary != [ ]) ''
+            ${lib.optionalString (requiredSecondary != [ ]) ''
               systemctl --no-ask-password start ${
                 lib.escapeShellArgs (
-                  map (v: "systemd-cryptsetup@${utils.escapeSystemdPath v.name}.service") secondary
+                  map (v: "systemd-cryptsetup@${utils.escapeSystemdPath v.name}.service") requiredSecondary
                 )
               }
             ''}
@@ -237,7 +250,7 @@ let
                 }
               fi
             ''}
-            echo 'Encrypted root and secondary storage verified.'
+            echo 'Encrypted root and required secondary storage verified.'
             ;;
           *) echo 'Usage: luxnix-operator-storage start|open|status' >&2; exit 2 ;;
         esac

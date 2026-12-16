@@ -56,16 +56,40 @@ def inspect(link: Path, excluded: set[int], *, prepared: bool = False) -> tuple[
     return Drive(name, serial, disk["size"], disk["disk-seq"]), rows
 
 
-def prepare(spec: dict, device: str | None) -> None:
+def pick(spec: dict) -> str | None:
+    """List removable USB disks by identity; the operator selects one to erase."""
+    drives = {drive.name: drive for drive in media.survey(spec)}
+    links: dict[str, Path] = {}
+    for path in sorted(Path("/dev/disk/by-id").glob("usb-*")):
+        name = str(path.resolve())
+        if "-part" not in path.name and name in drives and drives[name].reason != "encryption target":
+            links.setdefault(name, path)
+    choices = list(links.items())
+    print("\nUSB drives that could be erased:")
+    for number, (name, path) in enumerate(choices, 1):
+        drive = drives[name]
+        note = " · has a usable filesystem and may hold saved progress" if drive.media else ""
+        print(f"  {number}  {name}  {drive.describe()}{note}\n     {path}")
+    if not choices:
+        print("  none connected")
+        return None
+    while True:
+        answer = input("Number or whole USB by-id path to erase (Enter cancels): ").strip()
+        if not answer.isascii() or not answer.isdigit():
+            return answer or None
+        if 1 <= int(answer) <= len(choices):
+            return str(choices[int(answer) - 1][1])
+        print("Choose a listed number. USB unchanged.")
+
+
+def prepare(spec: dict, device: str | None) -> str | None:
+    """Return the verified partition, or None when the operator cancels."""
     if not sys.stdin.isatty():
         raise ValueError("USB erasure requires an interactive terminal.")
     if device is None:
-        for path in sorted(Path("/dev/disk/by-id").glob("usb-*")):
-            if "-part" not in path.name:
-                print(f"{path} → {path.resolve()}")
-        device = input("Whole USB by-id path (Enter cancels): ").strip()
-        if not device:
-            return
+        device = pick(spec)
+        if device is None:
+            return None
     link = Path(usb_path(device))
     for tool in TOOLS:
         if not os.access(Path("/run/current-system/sw/bin") / tool, os.X_OK):
@@ -80,7 +104,7 @@ def prepare(spec: dict, device: str | None) -> None:
     phrase = f"ERASE USB {spec['host']} {drive.serial}"
     if input(f"Type {phrase} to continue: ") != phrase:
         print("Cancelled. USB unchanged.")
-        return
+        return None
 
     def recheck(*, mounted: bool = False, prepared: bool = False) -> list[dict]:
         current, observed = inspect(link, excluded, prepared=prepared)
@@ -128,3 +152,4 @@ def prepare(spec: dict, device: str | None) -> None:
     print(
         f"Verified {LABEL} on {result.device}. Use --device {result.device} for migration. Encryption has not started."
     )
+    return result.device

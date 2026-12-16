@@ -29,6 +29,9 @@ entrypoints:
   - name: storage-arrays
     file: test_storage_arrays.py
     purpose: Verify array admission, disk boundaries, completeness checks and the shared encrypted layout.
+  - name: setup-guide
+    file: test_setup_guide.py
+    purpose: Check that fresh setup resumes only from matching evidence and never erases or overwrites.
   - name: install-wizard
     file: test_install_wizard.py
     purpose: Verify machine purpose, inventory, study receiver drafts and encryption step routing.
@@ -58,7 +61,7 @@ entrypoints:
     purpose: Evaluate independent native services, runtime separation, activation defaults and invalid configuration.
   - name: protected-apps
     file: protected-apps.nix
-    purpose: Evaluate container identity, mount dependencies and refusal of unguarded workloads.
+    purpose: Evaluate container identity, mount dependencies, loopback ports, Nginx routing and rejection of duplicate listeners.
   - name: image-staging-evaluation
     file: lx-annotate/test_image_staging_contract.py
     purpose: Evaluate standalone image staging defaults, unit ordering and refusal of unsupported profiles and overlapping mounts.
@@ -88,7 +91,7 @@ entrypoints:
     purpose: Verify hash-free RAM staging, source and host admission, artifact integrity, quoted remote arguments and explicit apply boundaries.
   - name: fresh-install
     file: test_fresh_install.py
-    purpose: Refuse unsafe erasure, resume verified fresh installation without formatting or credential replacement and inspect root-only encrypted systems.
+    purpose: Verify initial administrator setup, refuse unsafe erasure, resume verified fresh installation without formatting or credential replacement and inspect root-only encrypted systems.
   - name: fresh-install-vm
     file: nixtest/fresh_install_vm_test.nix
     purpose: Exercise single and multidisk packaged installers, interruption recovery without repeated Disko, secondary key enrollment, encrypted boot and administrator PAM authentication.
@@ -119,6 +122,9 @@ entrypoints:
   - name: secret-preflight-safety
     file: test_secret_preflight.py
     purpose: Verify required secret selection, custody independence, admin password proof and the receipt gate on recovery review.
+  - name: encryption-guide
+    file: test_encryption_guide.py
+    purpose: Check that each saved encryption state offers one safe action and that no drive is selected without an answer.
   - name: recovery-media-safety
     file: test_recovery_media.py
     purpose: Verify external selection, filesystem rejection diagnostics, mount identity, capacity checks, non-destructive setup and separately confirmed disposable USB preparation.
@@ -339,6 +345,9 @@ entrypoints:
   - name: package-selection
     file: test_package_selection.py
     purpose: Evaluate package merging, deduplication, role gating and invalid selections.
+  - name: vpn-enrollment
+    file: test_wizard_vpn.py
+    purpose: Exercise local OpenVPN enrollment, certificate lifecycle and isolation from production credentials.
   - name: vpn-source-of-truth
     file: test_aglnet_ssot.py
     purpose: Evaluate shared VPN route, DNS and domain inputs with explicit client overrides.

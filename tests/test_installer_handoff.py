@@ -110,7 +110,7 @@ def test_launcher_names_the_missing_source(ram):
     assert calls == []
 
 
-def test_launcher_hands_back_after_a_failed_workflow(ram, monkeypatch):
+def test_launcher_hands_back_after_a_failed_workflow(ram, monkeypatch, capsys):
     _, _, calls = ram
     monkeypatch.setattr(
         handoff.subprocess,
@@ -121,6 +121,7 @@ def test_launcher_hands_back_after_a_failed_workflow(ram, monkeypatch):
         handoff.main(["run", "--apply"])
     assert done.value.code == 1
     assert calls == ["workflow", "hand back"]
+    assert "Console only" in capsys.readouterr().err
 
 
 def test_hand_back_returns_only_root_created_files_and_directories(

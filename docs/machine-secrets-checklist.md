@@ -19,7 +19,7 @@ Paths in the first table are relative to `/etc/secrets/vault/`.
 | File | Required by | Provisioning responsibility |
 | --- | --- | --- |
 | `keycloak.env` | LX-Annotate OIDC login | Supply the client secret registered with Keycloak, or set `django.keycloakSecretViaVault` to fetch the shared secret from Vault on `gs-02` (see [shared Keycloak client secret](vault-hub-machine-enrollment.md#shared-keycloak-client-secret)). |
-| `SCRT_local_password_admin_password_hash` | Admin account | Deliver the validated hash through the admin-password workflow. |
+| `SCRT_local_password_admin_password_hash` | Admin account | On a fresh target [let the installer create the hash](admin-passwords.md#6-install-on-a-new-machine) or stage the validated hash at every listed admin path. |
 | `SCRT_client_user_password_hash` | Enabled client-user account | Supply the account hash; automatic human-password generation is disabled by default. |
 | `hub-pki/approle_role_id` and `hub-pki/approle_secret_id` | Vault AppRole authentication | Deliver the machine-specific enrollment credentials. |
 | `hub-pki/vault-server-ca.pem` | Vault TLS and the configured outbound hub HTTPS trust | Deliver and independently verify the CA certificate. This is public trust material. |
@@ -36,6 +36,11 @@ and database-password copies. The file environment variables reference those
 copies; source values and permissions stay unchanged. Missing, empty or symlinked
 sources stop setup. A Keycloak **server admin password** is a different credential and
 cannot substitute for this file.
+
+Use the prepared installer's `--list-credentials` output for exact staging paths.
+If a server needs to boot before VPN enrollment, choose **Defer VPN enrollment**
+when registering it. This keeps the address reserved and disables the client.
+Follow [enrollment](network-architecture.md#enroll-a-vpn-client) to enable it later.
 
 OpenVPN clients also require these files outside the vault directory:
 

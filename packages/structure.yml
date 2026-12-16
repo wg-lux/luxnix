@@ -12,10 +12,10 @@ boundaries:
 entrypoints:
   - name: install-wizard
     file: lux-wizard/default.nix
-    purpose: Build and test the Go machine, networking and encryption interviews offline.
+    purpose: Build and test machine setup, container menu selection, networking and encryption interviews offline.
   - name: network-wizard
     file: lux-wizard/network.go
-    purpose: Plan wired IPv4 profiles, open fleet setup or activate temporary Ethernet with a NetworkManager checkpoint.
+    purpose: Plan wired IPv4 profiles, open fleet setup, SSH trust or VPN management, or activate temporary Ethernet with a NetworkManager checkpoint.
   - name: lux-assets
     file: lux-assets/default.nix
     purpose: Build and test the offline Go helper for browsing weights, generating model pins, snapshots and registration.

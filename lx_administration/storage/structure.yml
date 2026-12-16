@@ -15,7 +15,7 @@ entrypoints:
     purpose: Push a verified operator helper and settings, build the host-bound RAM bundle under normal target Nix trust, and start through the existing typed kexec workflow without manually entered store paths.
   - name: fresh-install
     file: fresh_install.py
-    purpose: Build an immutable single or multidisk fresh installer, admit explicit disk erasure, resume verified installation without formatting and inspect existing encrypted storage without migration state.
+    purpose: Build an immutable single or multidisk fresh installer, stage a first administrator hash on encrypted media, admit explicit disk erasure, resume verified installation without formatting and inspect existing encrypted storage without migration state.
   - name: fresh-installer-bundle
     file: fresh-installer.nix
     purpose: Package pinned closure, Disko script, public hardware plan and Python runtime without credentials.
@@ -37,6 +37,9 @@ entrypoints:
   - name: boot-guide
     file: boot_guide.py
     purpose: One resumable command for the current host that measures what it can, prepares custody and optional application backups, then offers attended one-shot RAM startup.
+  - name: encryption-guide
+    file: encryption_guide.py
+    purpose: Detect the saved in-place encryption state, offer its one next command and let the operator pick a recovery drive. Never changes a disk itself; the selected command keeps its approvals.
   - name: in-place-encryption
     file: in_place.py
     purpose: Encrypt independent Btrfs root and data partitions in place with LUKS2, resume interruptions, enroll secondary keys on encrypted root, move container data onto its destination filesystem and retire containers after acceptance.
@@ -63,10 +66,10 @@ entrypoints:
     purpose: Prepare dedicated age identities and verify independently decryptable recovery envelopes without replacing originals.
   - name: recovery-usb
     file: recovery_usb.py
-    purpose: Prepare one explicitly selected removable USB stick with typed erase approval, identity checks and ext4 verification. Never start conversion.
+    purpose: Prepare one removable USB stick selected by number or by-id path with typed erase approval, identity checks and ext4 verification. Never start conversion.
   - name: recovery-media
     file: recovery_media.py
-    purpose: Discover external filesystems, diagnose unsupported selections, verify independent writable recovery media and prepare private setup state without formatting.
+    purpose: Discover external filesystems, describe why other disks are unusable, diagnose unsupported selections, verify independent writable recovery media and prepare private setup state without formatting.
   - name: boot-setup-guidance
     file: boot-setup-guidance.yml
     purpose: Explain each required human recovery and acceptance assessment without automatically approving evidence.

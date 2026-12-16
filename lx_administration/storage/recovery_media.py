@@ -27,6 +27,21 @@ class Medium(BaseModel):
     size_bytes: int
 
 
+class Drive(BaseModel):
+    """One connected disk with its usable filesystems, or why it has none."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    name: str
+    model: str
+    serial: str
+    size_bytes: int
+    media: list[Medium]
+    reason: str
+
+    def describe(self) -> str:
+        return f"{self.model}, serial {self.serial}, {self.size_bytes / 1024**3:.1f} GiB"
+
+
 def block_tree() -> list[dict]:
     return json.loads(
         migration.run(
@@ -41,8 +56,10 @@ def block_tree() -> list[dict]:
     )["blockdevices"]
 
 
-def discover(spec: dict, device: str | None = None) -> list[Medium]:
-    tree = block_tree()
+def discover(
+    spec: dict, device: str | None = None, *, tree: list[dict] | None = None
+) -> list[Medium]:
+    tree = block_tree() if tree is None else tree
     excluded = {d["serial"] for d in spec["disks"]}
     rows = list(migration.walk(tree))
     media = []
@@ -88,6 +105,50 @@ def discover(spec: dict, device: str | None = None) -> list[Medium]:
                 )
             )
     return media
+
+
+def unusable_reason(spec: dict, disk: dict) -> str:
+    """Explain why discover() found no usable filesystem on a disk."""
+    rows = list(migration.walk([disk]))
+    mounted = {mount for row in rows for mount in row["mountpoints"] if mount}
+    if disk["serial"] in {d["serial"] for d in spec["disks"]}:
+        return "encryption target"
+    if mounted & {"/", "/boot", "/nix", "/nix/store", "/home", "[SWAP]"}:
+        return "used by the running system"
+    if not (disk["tran"] == "usb" or disk["rm"]):
+        return "internal disk"
+    if disk["ro"]:
+        return "read-only"
+    if not disk["serial"]:
+        return "no serial number, cannot be identified"
+    if any(row["fstype"] in FILESYSTEMS for row in rows):
+        return "its filesystem is read-only or has no unique UUID"
+    found = sorted({row["fstype"] for row in rows if row["fstype"]})
+    return f"needs ext4 or Btrfs, found {', '.join(found) or 'no filesystem'}"
+
+
+def survey(spec: dict) -> list[Drive]:
+    """Describe every connected disk; discover() alone decides eligibility."""
+    tree = block_tree()
+    usable = discover(spec, tree=tree)
+    drives = []
+    for disk in tree:
+        # Virtual disks such as zram report type disk without any transport.
+        if disk["type"] != "disk" or not (disk["tran"] or disk["serial"]):
+            continue
+        names = {row["name"] for row in migration.walk([disk])}
+        media = [medium for medium in usable if medium.device in names]
+        drives.append(
+            Drive(
+                name=disk["name"],
+                model=(disk.get("model") or "unknown model").strip(),
+                serial=disk["serial"] or "missing",
+                size_bytes=disk["size"],
+                media=media,
+                reason="" if media else unusable_reason(spec, disk),
+            )
+        )
+    return drives
 
 
 def select(media: list[Medium], device: str | None) -> Medium:

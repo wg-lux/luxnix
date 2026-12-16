@@ -207,6 +207,8 @@ def main(argv: list[str] | None = None) -> None:
                 f"Returned {len(changed)} new state files to the plan's operator.",
                 file=sys.stderr,
             )
+    if result.returncode:
+        print(migration_boot.recovery_access(image), file=sys.stderr)
     sys.exit(result.returncode)
 
 

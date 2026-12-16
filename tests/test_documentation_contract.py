@@ -444,7 +444,12 @@ def test_superseded_root_guides_do_not_compete_with_canonical_documentation() ->
     assert development.count("```") % 2 == 0
     assert "TODO" not in development
 
+    readme = (REPO_ROOT / "README.md").read_text()
+    assert "[BRANCHING.md](BRANCHING.md)" in readme
+    assert "devenv shell luxnix install" in readme
+    assert "docs/getting-started.md#continue-a-fresh-installation" in readme
     allowed_root_markdown = {
+        "BRANCHING.md",
         "AGENTS.md",
         "CLAUDE.md",
         "CommonErrors.md",

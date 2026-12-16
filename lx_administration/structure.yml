@@ -37,9 +37,15 @@ entrypoints:
   - name: wizard-transfer
     file: wizard_transfer.py
     purpose: Reconcile named local vault records with an approved KV v2 server via the Go transfer workflow.
+  - name: setup-guide
+    file: setup_guide.py
+    purpose: Register or resume fresh machine setup, review a target disk and private profile, and stop before live installation.
+  - name: vpn-wizard
+    file: wizard_vpn.py
+    purpose: Guide local AGLNet enrollment, EasyRSA signing, client checks and revocation publication.
   - name: install-wizard
     file: wizard.py
-    purpose: Create or edit inventory using machine-purposes.yml, offer Autoconf regeneration and route setup to the networking and local encryption wizards.
+    purpose: Draft machines and Podman applications with optional HTTPS, offer Autoconf regeneration and route setup to networking, SSH trust and encryption.
   - name: credential-generation
     file: password/generator.py
     purpose: Generate OS-random passwords and passphrases with pinned vocabulary and an enforced entropy floor.
@@ -69,7 +75,7 @@ entrypoints:
     purpose: Enforce encrypted persistence and atomic private file publication.
   - name: operator-command
     file: cli.py
-    purpose: The luxnix command defaults to fresh installation guidance and routes installation and read-only inspection to storage/fresh_install.py, preservation actions to storage/boot_setup.py, local backup management to storage/migration_data.py, and RAM preparation/start to storage/ram_boot.py.
+    purpose: The luxnix command defaults to fresh installation guidance and routes interactive install to setup_guide.py and profile builds and inspection to storage/fresh_install.py, preservation actions to storage/boot_setup.py, local backup management to storage/migration_data.py, and RAM preparation/start to storage/ram_boot.py.
   - name: package
     file: __init__.py
     purpose: Inspect package ownership and interfaces.

@@ -1,5 +1,24 @@
 { pkgs, ... }:
 let
+  vpnSources = pkgs.linkFarm "luxnix-vpn-sources" {
+    "lx_administration/wizard_vpn.py" = ../lx_administration/wizard_vpn.py;
+    "lx_administration/utils/file_operations.py" = ../lx_administration/utils/file_operations.py;
+  };
+  vpnPython = pkgs.python3.withPackages (ps: [ ps.cryptography ]);
+  vpnHelper = pkgs.writeShellScript "luxnix-vpn" ''
+    export PATH=${
+      pkgs.lib.makeBinPath [
+        pkgs.systemd
+        pkgs.iproute2
+      ]
+    }:/run/wrappers/bin:/run/current-system/sw/bin
+    exec ${vpnPython}/bin/python3 -I -c '
+    import sys
+    sys.path.insert(0, "${vpnSources}")
+    from lx_administration.wizard_vpn import privileged
+    privileged(*sys.argv[1:])
+    ' "$@"
+  '';
   migrationPath = ''
     export PATH=${
       pkgs.lib.makeBinPath [
@@ -68,9 +87,13 @@ in
   '';
 
   luxnix.package = pkgs.zsh;
-  luxnix.exec = ''${migrationPath}LUXNIX_EDITOR=${pkgs.nano}/bin/nano LUXNIX_WIZARD=${
-    pkgs.callPackage ../packages/lux-wizard { }
-  }/bin/lux-wizard ${pkgs.uv}/bin/uv run python -m lx_administration.cli "$@"'';
+  luxnix.exec = ''
+    ${migrationPath}
+    export PATH=${pkgs.easyrsa}/bin:$PATH
+    LUXNIX_VPN_HELPER=${vpnHelper} LUXNIX_EDITOR=${pkgs.nano}/bin/nano LUXNIX_WIZARD=${
+      pkgs.callPackage ../packages/lux-wizard { }
+    }/bin/lux-wizard ${pkgs.uv}/bin/uv run python -m lx_administration.cli "$@"
+  '';
   boot-storage-setup.package = pkgs.zsh;
   boot-storage-migration.package = pkgs.zsh;
   boot-storage-setup.exec = ''${migrationPath}${pkgs.uv}/bin/uv run python -m lx_administration.storage.boot_setup "$@"'';

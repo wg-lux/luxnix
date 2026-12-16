@@ -150,6 +150,10 @@ let
           null
         else
           fs
+          # Only stage two uses disk swap. Its fstab entry must tolerate a missing mapper.
+          // lib.optionalAttrs (fs.type == "swap" && !(fs.resumeDevice or false)) {
+            mountOptions = lib.unique ((fs.mountOptions or [ ]) ++ [ "nofail" ]);
+          }
           // lib.optionalAttrs (fs ? extraArgs) {
             extraArgs = map (arg: lib.replaceStrings rawMembers cryptMembers arg) fs.extraArgs;
           };

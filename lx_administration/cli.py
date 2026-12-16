@@ -19,7 +19,7 @@ Usage: luxnix [--profile <file.yml>] | <command> [options]
   status             Show migration stage and evidence (read-only; safe to repeat)
   inspect            Verify existing encrypted storage (HOST)
   profile HOST       Draft installer YAML from the configured disks on this machine
-  install            Prepare a fresh encrypted installer (--profile <file.yml>)
+  install            Start or resume guided fresh installation (--profile builds directly)
   migrate            Encrypt root in place, step by step (resumes; safe to rerun)
   migrate --launch-ram  Guide recovery, then offer one-shot RAM boot and reboot
   ram push HOST      Prepare the RAM image on HOST without typing a store path
@@ -81,7 +81,6 @@ def main(argv: list[str] | None = None) -> None:
 
         catalog_path = Path(__file__).resolve().parents[1] / "devenv/commands.yml"
         catalog = cast(dict, load_unique_yaml_file(catalog_path))
-        print("New machine inventory draft: devenv shell luxnix wizard")
         print("Machine setup and inventory: docs/getting-started.md")
         print("Credential preparation: docs/machine-secrets-checklist.md")
         print("Installation and recovery: docs/boot-storage-quickstart.md\n")
@@ -110,6 +109,11 @@ def main(argv: list[str] | None = None) -> None:
         from lx_administration.storage import ram_boot
 
         ram_boot.main(rest)
+        return
+    if command == "install" and not rest and sys.stdin.isatty():
+        from lx_administration import setup_guide
+
+        setup_guide.main([])
         return
     if command in {"install", "inspect"}:
         from lx_administration.storage import fresh_install

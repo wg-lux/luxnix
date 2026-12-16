@@ -85,6 +85,10 @@
 
           transferApi = {
             clientCaFile = "/etc/secrets/vault/lx_annotate_hub_transfer_client_ca.pem";
+            crlTlsCaFile = "${config.luxnix.vault.client.hubSite.credentialDirectory}/vault-server-ca.pem";
+            crlUrls = [
+              "${config.luxnix.vault.client.hubSite.address}/v1/${config.luxnix.vault.client.hubPki.mountPath}/crl/pem"
+            ];
             enable = true;
             requireMtls = true;
             requireSecureTransport = true;
@@ -265,6 +269,14 @@
             syncthing-id = "XSAKTSB-36K6OY4-NEPJ2K4-WHGZF2D-EMDOMFQ-Q5DEVO6-2BYD2MS-JWPFVQ4";
           };
 
+          h-01 = {
+            domains = [
+              "h-01.intern"
+            ];
+            ip-vpn = "172.16.255.1";
+            network-cluster = "hetzner";
+          };
+
           s-01 = {
             domains = [
               "s-01.intern"
@@ -319,10 +331,10 @@
 
         serviceHosts = {
           glm52 = "gs-02";
-          keycloak = "s-02";
+          keycloak = "h-01";
           nextcloud = "s-03";
-          nginx = "s-02";
-          openvpn = "s-01";
+          nginx = "h-01";
+          openvpn = "h-01";
           psqlMain = "gs-02";
           psqlTest = "s-04";
           redis = "s-04";

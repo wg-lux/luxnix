@@ -198,9 +198,8 @@ Each step names where it runs.
 
    This saves the plan, verifies credential custody and records recovery review.
    It offers a [local safety copy](boot-storage-migration.md#local-application-copies)
-   before building the image. For a first run without this copy, choose
-   [`start-no-backup`](boot-storage-quickstart.md#preserve-an-existing-installation)
-   in `devenv shell luxnix wizard encrypt` and accept the RAM boot offer.
+   before building the image. `devenv shell luxnix wizard encrypt` detects this
+   stage, asks whether to make the copy and offers the same RAM boot.
    Omit `--backup` when repeating only the launch.
    Check the controller CIDR. Specify `--controller-cidr <wired-ip>/32` when
    necessary. A first local console run without saved settings restricts the
@@ -219,6 +218,12 @@ Each step names where it runs.
    [staging](#4-stage-then-arm) instead.
 
 5. **Controller: connect to the RAM environment**, or continue at its console.
+   Before leaving the site, check the wired address, port and allowed controller
+   printed during the build. The installed host's VPN is unavailable in RAM.
+   If you need remote access, test the connection from the intended controller
+   while someone can still verify the fingerprint at the console. A console-only
+   image requires physical or trusted remote console access.
+
    For SSH, collect the public key on port 2222 and compare its SHA256 fingerprint
    with the one shown on the target's screen before trusting it:
 

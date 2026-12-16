@@ -263,7 +263,7 @@ class Handler(BaseHTTPRequestHandler):
                 "<p>Keep a tested independent backup. Verify disks and approve changes in the terminal.</p>"
             )
         if task.ssh:
-            body += "Use a known SSH host key and absolute paths on the selected Linux machine."
+            body += escape(gui.SSH_HINT)
         self.page(escape(task.title), body, 2, "review", "Review")
 
 
