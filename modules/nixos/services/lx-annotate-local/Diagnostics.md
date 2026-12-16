@@ -800,6 +800,16 @@ sudo systemctl restart \
   lx-annotate-celery-ffmpeg-worker.service
 ```
 
+## Identify the failed service after a reboot
+
+- For `vault-unreachable`, check the VPN route and configured listener. A TCP
+  refusal occurs before AppRole authentication. Follow the
+  [gs-02 storage, unseal and nginx checks](../../../../docs/vault-maintainer-operations.md#after-a-host-or-service-restart).
+- For `lx-annotate-identity-salt-migration.service`, use the
+  [aggregate report and review workflow](../../../../docs/center-identity-salt-activation.md#diagnose-the-latest-attempt).
+  Check the application journal namespace even when the web service is healthy.
+- For `lx-annotate-identity-salts.service`, check provisioning below.
+
 ## Center identity salt enrollment fails
 
 On hosts with `django.centerIdentitySalt = true`,

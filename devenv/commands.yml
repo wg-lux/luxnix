@@ -217,10 +217,10 @@ commands:
     documentation: docs/admin-passwords.md
 
   - id: vault-site-preflight
-    summary: Validate non-secret prerequisites for one Vault site enrollment.
+    summary: Validate one site and receiver configuration or inspect both running hosts over pinned SSH.
     risk: read-only
     operator_confirmation_required: false
-    usage: devenv shell vault-site-preflight <host> [--json]
+    usage: devenv shell vault-site-preflight <host> [--controller | --status] [--json]
     implementation: scripts/vault/site_enrollment_preflight.py
     documentation: docs/vault-hub-machine-enrollment.md
 
