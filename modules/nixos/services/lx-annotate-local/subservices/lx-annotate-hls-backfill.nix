@@ -30,7 +30,9 @@ in
   systemd.services.lx-annotate-hls-backfill = mkIf cfg.hlsBackfill.enable (mkLxAnnotateAppService {
     background = true;
     description = "Dispatch local encrypted HLS backfill for LX-Annotate videos";
-    wantedBy = [ "multi-user.target" ];
+    # Let the boot and hourly timer own dispatch. A missing historical source
+    # must fail this job independently of a schema-changing system switch.
+    wantedBy = [ ];
     # Start corpus reconciliation after the application and queue consumer.
     # Comprehensive diagnostics are explicitly invoked through acceptance.
     after = [
