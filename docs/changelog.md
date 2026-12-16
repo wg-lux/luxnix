@@ -1,5 +1,41 @@
 # Operator change notes
 
+## 2026-12-16 — Fresh-install boot fix, h-01 VPN server, git and Claude Code
+
+- **Fresh-install layout boots without waiting for a swap disk.** Machines
+  installed from `systems/x86_64-linux/fresh-layout.nix` have no disk swap and
+  no `nixos` label, but inherited `resumeDevice = "/dev/disk/by-label/nixos"`.
+  The first boot then stopped at "A start job is running for
+  /dev/disk/by-label/nixos". The layout now forces an empty resume device and
+  enables compressed RAM swap (`zramSwap`, 20 % of memory). A machine that hangs
+  this way needs a system built from this revision; hibernation needs
+  host-specific disk swap. Details: [hardware setup](hardware-setup.md).
+- **s-01 was reinstalled** over SSH from gc-06 with the fresh installer and is
+  being prepared for new duties. It is no longer the OpenVPN server; see
+  [the deployment log](guides/s-01-ssh-deployment-log.md) for the procedure and
+  the open follow-up tasks.
+- **h-01 is the AGLNet OpenVPN server** at `172.16.255.1`; s-01 is a client at
+  `172.16.255.11`. Do not deploy s-02 yet: it still enables Keycloak and nginx,
+  but Keycloak binds the VPN service address owned by h-01.
+- **Keycloak (8443) and the shared PostgreSQL (5432) are VPN-only.** The
+  `keycloakHost` and `postgres.main` roles open their ports only on the VPN
+  interface; on s-02 the global firewall now allows only 80 and 443. Confirm no
+  client reaches these ports over the LAN before activating s-02.
+- **`run-ansible` (`ansible/site.yml`) no longer switches hosts.** Its `managed`
+  play still updates the production checkout, but no longer runs
+  `nixos-rebuild switch` and `nh home switch` afterwards, which bypassed the
+  rollback watchdog. Activate each host with `devenv shell safe-switch <host>`.
+- **git is installed on every host** through the common role, so root, Ansible
+  `become` and deployment checkouts have it. **GitHub CLI** (`cli.programs.gh`)
+  is enabled for admin homes in `group_home_cli` and acts as git's credential
+  helper; run `gh auth login` once per user.
+- **Claude Code** is available per user through `cli.programs.claude-code`,
+  enabled for admin on s-01, s-02 and gc-06. Only the package is managed;
+  `~/.claude` stays writable. See [package management](package-management.md).
+- The setup wizard handles cancellation, rolls back failed provisioning and
+  verifies recovery handoffs; the bare-metal getting-started guide covers setup
+  from reviewed hardware through live recovery.
+
 ## 2026-11-13 — RAM conversion: earlier checks, fewer commands
 
 - `luxnix-migration run` mounts the plan's recovery drive itself and runs the

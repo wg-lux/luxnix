@@ -15,6 +15,8 @@
     force: false
   register: managed_git_update
   no_log: true
-  notify:
-    - Run nho
-    - Run nhh
+  # Activation is disabled on purpose: the "Run nho" and "Run nhh" handlers run a
+  # plain nixos-rebuild switch / nh home switch on every managed host without the
+  # safe-switch rollback watchdog. Activate hosts one at a time with
+  # `devenv shell safe-switch <host>` until a guarded replacement exists.
+  # tests/test_managed_role_activation.py keeps this from returning silently.
