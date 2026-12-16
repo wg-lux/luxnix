@@ -4,6 +4,7 @@
   disko,
   repoRoot,
   multidisk ? false,
+  isoNixpkgs ? null,
   # Two mirrored data disks declared through luxnix.storage.arrays.
   array ? false,
 }:
@@ -209,7 +210,7 @@ let
     };
   };
   bundle = import ../../lx_administration/storage/fresh-installer.nix {
-    inherit pkgs plan;
+    inherit pkgs plan isoNixpkgs;
     source = repoRoot;
     inherit (c.system.build) diskoScript;
     closure = c.system.build.toplevel;
@@ -295,8 +296,10 @@ let
     assert (before.st_ino, before.st_mtime_ns) == (after.st_ino, after.st_mtime_ns)
     assert record()["mounts"] == original_mounts
   '';
+  # Allow a standalone image build with the same disposable device identities.
+  finish = if isoNixpkgs == null then pkgs.testers.runNixOSTest else _: bundle;
 in
-pkgs.testers.runNixOSTest {
+finish {
   name = "fresh-encrypted-install${lib.optionalString multidisk "-multidisk"}${lib.optionalString array "-array"}";
   nodes.machine = {
     documentation.enable = false;

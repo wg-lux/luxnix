@@ -31,7 +31,7 @@ entrypoints:
     purpose: Verify array admission, disk boundaries, completeness checks and the shared encrypted layout.
   - name: setup-guide
     file: test_setup_guide.py
-    purpose: Check that fresh setup resumes only from matching evidence and never erases or overwrites.
+    purpose: Check read-only progress, reviewed disk selection, media choices and resumption from matching controller evidence.
   - name: install-wizard
     file: test_install_wizard.py
     purpose: Verify machine purpose, inventory, study receiver drafts and encryption step routing.
@@ -94,7 +94,7 @@ entrypoints:
     purpose: Verify initial administrator setup, refuse unsafe erasure, resume verified fresh installation without formatting or credential replacement and inspect root-only encrypted systems.
   - name: fresh-install-vm
     file: nixtest/fresh_install_vm_test.nix
-    purpose: Exercise single and multidisk packaged installers, interruption recovery without repeated Disko, secondary key enrollment, encrypted boot and administrator PAM authentication.
+    purpose: Supply a disposable ISO fixture and exercise single and multidisk packaged installers, interruption recovery without repeated Disko, secondary key enrollment, encrypted boot and administrator PAM authentication.
   - name: migration-loader-vm
     file: test_migration_loader_vm.py
     purpose: Opt-in disposable QEMU boot of the signed-loader initrd and rejection of corrupted external payloads; no production firmware or root disks.

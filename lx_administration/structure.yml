@@ -39,7 +39,7 @@ entrypoints:
     purpose: Reconcile named local vault records with an approved KV v2 server via the Go transfer workflow.
   - name: setup-guide
     file: setup_guide.py
-    purpose: Register or resume fresh machine setup, review a target disk and private profile, and stop before live installation.
+    purpose: Report controller progress, register or resume fresh setup, review a measured or manually recorded disk and offer ISO or cache preparation.
   - name: vpn-wizard
     file: wizard_vpn.py
     purpose: Guide local AGLNet enrollment, EasyRSA signing, client checks and revocation publication.

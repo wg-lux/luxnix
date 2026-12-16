@@ -155,7 +155,7 @@ def nix_string(value: str) -> str:
     return json.dumps(value).replace("${", "\\${")
 
 
-def prepare(profile: Path) -> str:
+def prepare(profile: Path, *, iso: bool = False) -> str:
     spec = read_profile(profile)
     checkout = Path(spec["checkout"])
     source = migration.source_identity(checkout)
@@ -171,15 +171,18 @@ def prepare(profile: Path) -> str:
       h = f.nixosConfigurations.{spec["host"]};
     in import (f.outPath + "/lx_administration/storage/fresh-installer.nix") {{
       pkgs = h.pkgs; source = f.outPath;
+      {"isoNixpkgs = f.inputs.nixpkgs;" if iso else ""}
       inherit (h.config.system.build) diskoScript;
       disks = h.config.disko.devices.disk;
       arrays = h.config.disko.devices.mdadm;
       closure = h.config.system.build.toplevel;
       plan = builtins.fromJSON {nix_string(json.dumps(plan))};
     }}"""
+    limits = ("--max-jobs", "1", "--cores", "1", "--option", "max-substitution-jobs", "1")
     result = migration.run(
         "nix",
         "build",
+        *(limits if iso else ()),
         "--impure",
         "--no-update-lock-file",
         "--no-link",
@@ -193,6 +196,21 @@ def prepare(profile: Path) -> str:
             "Release changed while preparing the installer; discard this result"
         )
     return result
+
+
+def prepare_iso(profile: Path) -> Path:
+    output = Path(prepare(profile, iso=True)) / "iso"
+    images = list(output.glob("*.iso"))
+    if len(images) != 1 or not images[0].is_file() or not images[0].stat().st_size:
+        raise Error("Expected one nonempty bootable ISO in the build output")
+    return images[0]
+
+
+def describe_iso(image: Path) -> None:
+    print(f"Installer ISO: {image} ({image.stat().st_size} bytes)")
+    print(f"SHA256: {migration.file_digest(image)}")
+    print("No USB written. Verify the image and write it to a disposable USB with an image writer.")
+    print("Boot in UEFI mode. Keep the journal and encrypted credentials on separate persistent media.")
 
 
 def load_plan(path: Path) -> dict:
@@ -310,8 +328,8 @@ def credential_files(
     plan: dict, credentials: Path, *, allow_new_admin: bool = False
 ) -> dict[str, bytes]:
     """Read only explicitly declared inputs; never discover secrets on the old root."""
-    migration.private_path(credentials, directory=True)
     require_encrypted(credentials)
+    migration.private_path(credentials, directory=True)
     admin = plan["config"]["admin"]
     values = {}
     names = credential_paths(plan)
@@ -321,6 +339,9 @@ def credential_files(
         names = [name for name in names if name not in admin_paths(admin)]
     for name in names:
         source = credentials / name.lstrip("/")
+        if not os.path.lexists(source):
+            missing = [n for n in names if not os.path.lexists(credentials / n.lstrip("/"))]
+            raise FileNotFoundError(f"Missing staged credentials under {credentials}: {', '.join(missing)}")
         migration.private_path(source, directory=source.is_dir())
         sources = sorted(source.rglob("*")) if source.is_dir() else [source]
         found = False
@@ -375,12 +396,9 @@ def publish_credentials(values: dict[str, bytes]) -> None:
     verify_credential_copies(values)
 
 
-def confirm(plan: dict, resume: bool = False) -> None:
-    if not sys.stdin.isatty() or not sys.stdout.isatty():
-        raise Error("Installation requires a private interactive terminal")
+def show_target(plan: dict, operation: str) -> None:
     spec = plan["spec"]
     print(f"Install {spec['host']} from revision {plan['source']['revision']}")
-    operation = "RESUME" if resume else "ERASE"
     for disk in spec["disks"]:
         print(
             f"{operation} {disk['path']} — serial {disk['serial']} "
@@ -391,6 +409,14 @@ def confirm(plan: dict, resume: bool = False) -> None:
             f"Array {name}: RAID{array['level']} over {len(array['members'])} disks: "
             + ", ".join(array["members"])
         )
+
+
+def confirm(plan: dict, resume: bool = False) -> None:
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise Error("Installation requires a private interactive terminal")
+    spec = plan["spec"]
+    operation = "RESUME" if resume else "ERASE"
+    show_target(plan, operation)
     if resume:
         print("Continue installation on the verified existing layout; no formatting.")
     else:
@@ -450,18 +476,32 @@ def verify_created_arrays(plan: dict, sysfs: Path = Path("/sys/block")) -> None:
             raise Error(f"Array {name} differs from its declaration or is degraded")
 
 
-def preflight(
-    plan: dict, state: Path, credentials: Path, *, allow_new_admin: bool = False
-) -> tuple[set[int], dict[str, bytes]]:
+def live_disks(plan: dict) -> set[int]:
     disks = migration.probe_disks(plan)
     migration.verify_installer(disks)
-    independent(state, disks)
-    independent(credentials, disks)
+    return disks
+
+
+def check_target(plan: dict) -> set[int]:
+    """Shared by the read-only preview and both checks around erase approval."""
+    disks = live_disks(plan)
     migration.verify_unmounted_targets(plan)
     verify_existing_arrays(plan, disks)
     verify_named_devices(plan, disks)
-    if Path("/mnt").is_symlink() or os.path.ismount("/mnt"):
+    root = Path("/mnt")
+    if root.is_symlink() or root.is_mount() or (
+        root.exists() and (not root.is_dir() or any(root.iterdir()))
+    ):
         raise Error("/mnt must be an unused installer mountpoint")
+    return disks
+
+
+def preflight(
+    plan: dict, state: Path, credentials: Path, *, allow_new_admin: bool = False
+) -> tuple[set[int], dict[str, bytes]]:
+    disks = check_target(plan)
+    independent(state, disks)
+    independent(credentials, disks)
     return disks, credential_files(plan, credentials, allow_new_admin=allow_new_admin)
 
 
@@ -494,8 +534,7 @@ def recovery_check(
             "Keep this journal and have an administrator inspect the selected disk "
             "from trusted media; --resume never reruns Disko"
         )
-    disks = migration.probe_disks(plan)
-    migration.verify_installer(disks)
+    disks = live_disks(plan)
     independent(state, disks)
     independent(credentials, disks)
     verify_named_devices(plan, disks)
@@ -509,24 +548,106 @@ def recovery_check(
     return record, disks, values
 
 
+def preview_recovery(plan: dict, state: Path, credentials: Path) -> bool:
+    with migration.locked_state(state):
+        record, _, _ = recovery_check(plan, state, credentials)
+    complete = record["status"] == "installed-awaiting-cold-boot"
+    if complete:
+        print("Installation recorded as complete. Verify the installed system before cold boot.")
+    else:
+        print("Recovery checkpoint verified. Continue without formatting or replacing credentials.")
+    return complete
+
+
+def guided_install(plan: dict) -> None:
+    """The live console selects media and previews exactly one guarded operation."""
+    if not sys.stdin.isatty() or not sys.stdout.isatty() or os.geteuid() != 0:
+        raise Error("Run sudo luxnix-install --guide at the live console")
+    if not Path("/sys/firmware/efi").is_dir():
+        raise Error("Boot this installer in UEFI mode before continuing")
+    show_target(plan, "PLANNED")
+    live_disks(plan)
+    print("Live session and disk identities verified. Compare the serials above with your record.")
+    print("Required paths under the credential directory:")
+    for name in credential_paths(plan):
+        print(f"  {name}")
+    print("For a new administrator password, leave all of these absent:", *sorted(admin_paths(plan["config"]["admin"])))
+    print("Use the original media after an interruption. Keep the installation disks separate.")
+    print("Mount the journal drive and unlock the encrypted credential drive before checking.")
+    state, credentials = Path("/recovery/install-state"), Path("/custody/credentials")
+    resume = False
+    while True:
+        print(f"\nJournal directory   {state}\nCredentials         {credentials}")
+        print("Checks may restrict file permissions on these media. No formatting during checks.")
+        choice = input("[Enter] check   [p] change paths   [q] quit  ").strip().lower()
+        if choice == "q":
+            return
+        if choice == "p":
+            if not resume:
+                state = Path(input("Absolute journal directory [Enter keeps current]: ").strip() or state)
+            credentials = Path(input("Absolute credential directory [Enter keeps current]: ").strip() or credentials)
+            continue
+        if choice:
+            print("Choose a listed option.")
+            continue
+        try:
+            for path in (state, credentials):
+                if not path.is_absolute() or path.resolve() != path or path == Path("/"):
+                    raise Error("Use absolute directories without symbolic links")
+            if state == credentials or state in credentials.parents or credentials in state.parents:
+                raise Error("Use separate directories for the journal and credentials")
+            resume = resume or os.path.lexists(state / "fresh-install.json")
+            if os.path.lexists(state / "plan.json"):
+                raise Error("This is migration state. Use the original migration workflow")
+            if not state.parent.is_dir():
+                raise Error(f"Mount the journal drive and prepare its private directory at {state.parent}")
+            if not credentials.is_dir():
+                raise Error(f"Unlock the credential drive and prepare the private directory at {credentials}")
+            if resume:
+                print("Existing journal selected. Only recovery is available. Formatting is disabled.")
+                if not (state / "fresh-install.json").is_file():
+                    raise Error("Reconnect the original journal media. Recovery cannot start without it")
+                complete = preview_recovery(plan, state, credentials)
+                action = "verify the completed installation" if complete else "resume without formatting"
+            else:
+                print("No journal found here. Stop if this is a retry of an interrupted installation.")
+                if state.exists() and not state.is_dir():
+                    raise Error("The journal path must be a directory")
+                _, values = preflight(
+                    plan, state if state.exists() else state.parent, credentials, allow_new_admin=True
+                )
+                print("Hardware, independent media and staged credentials checked.")
+                if plan["config"]["admin"]["hash_file"] in values:
+                    print("Administrator hash staged. Your password will be verified.")
+                else:
+                    print("You will set the first administrator password on encrypted media.")
+                del values
+                show_target(plan, "WOULD ERASE")
+                action = "prepare installation and review the erase confirmation"
+        except (ValueError, OSError) as error:
+            print(f"Check stopped. {error}")
+            if resume:
+                print("Keep the original media and verify the existing mounts under /mnt. Do not format.")
+            continue
+        answer = input(f"[c] {action}   [Enter] back   [q] quit  ").strip().lower()
+        if answer == "q":
+            return
+        if answer == "c":
+            # Never loop back into a new attempt after a mutating operation.
+            install(plan, state, credentials, apply=True, resume=resume)
+            return
+
+
 def install(
     plan: dict, state: Path, credentials: Path, *, apply: bool, resume: bool = False
 ) -> None:
     if not apply:
         if resume:
-            with migration.locked_state(state):
-                recovery_check(plan, state, credentials)
-            print(
-                "Recovery target verified. No changes made; add --apply to resume "
-                "installation without formatting."
-            )
+            preview_recovery(plan, state, credentials)
             return
-        disks = migration.probe_disks(plan)
-        migration.verify_installer(disks)
-        migration.verify_unmounted_targets(plan)
-        verify_existing_arrays(plan, disks)
-        verify_named_devices(plan, disks)
-        print("Target verified. No changes made; add --apply to install.")
+        check_target(plan)
+        show_target(plan, "WOULD ERASE")
+        print("No changes made. State and credential media have not been checked.")
         return
     with (
         migration.installer_lock() as lock,
@@ -696,6 +817,9 @@ def main(argv: list[str] | None = None) -> None:
         help="Prepare a release bundle from an administrator YAML profile",
     )
     parser.add_argument(
+        "--iso", action="store_true", help="With --profile, build a bootable installer ISO without writing a USB"
+    )
+    parser.add_argument(
         "--check-profile",
         type=Path,
         help="Validate profile YAML offline without building or inspecting disks",
@@ -705,6 +829,7 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="List required paths from this installer bundle without reading credentials",
     )
+    parser.add_argument("--guide", action="store_true", help="Check media and guide a live install or recovery")
     parser.add_argument("--plan", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--state", type=Path)
     parser.add_argument("--credentials", type=Path)
@@ -715,11 +840,17 @@ def main(argv: list[str] | None = None) -> None:
         help="Continue a journaled installation without formatting existing storage",
     )
     args = parser.parse_args(argv)
+    if args.iso and (not args.profile or args.checkout):
+        parser.error("Use --iso with --profile alone")
     installer_options = any(
         (args.plan, args.apply, args.state, args.credentials, args.resume)
     )
     try:
-        if args.list_credentials:
+        if args.guide:
+            if not args.plan or any(v for k, v in vars(args).items() if k not in {"plan", "guide"}):
+                parser.error("Run the prepared bundle with --guide alone")
+            guided_install(load_plan(args.plan))
+        elif args.list_credentials:
             if not args.plan or any(v for k, v in vars(args).items() if k not in {"plan", "list_credentials"}):
                 parser.error("Run the prepared bundle with --list-credentials alone")
             plan = load_plan(args.plan)
@@ -761,7 +892,10 @@ def main(argv: list[str] | None = None) -> None:
                 parser.error(
                     "--profile prepares a bundle; run that installer separately"
                 )
-            print(prepare(args.profile) + "/bin/luxnix-install")
+            if args.iso:
+                describe_iso(prepare_iso(args.profile))
+            else:
+                print(prepare(args.profile) + "/bin/luxnix-install")
         else:
             if not args.plan or not args.state or not args.credentials:
                 parser.error(

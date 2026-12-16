@@ -123,9 +123,27 @@ def run_disks(context: Context) -> None:
     print(f"Target: {context.host}. This computer: {socket.gethostname()}. Check the serial on the target.")
     print('On a separate target, run: devenv shell luxnix wizard --probe "$HOME/target.json"')
     print("Transfer that report privately. For arrays see docs/storage-arrays.md.")
-    answer = ask("Absolute target report path, or 'here' only on the target [b = back]: ")
+    answer = ask("Report path, 'here' on the target, or 'manual' for a plain live USB [b = back]: ")
     if answer == "here":
         report = wizard.hw.probe()
+    elif answer == "manual":
+        print("""On the target console, run:
+  test -d /sys/firmware/efi && echo UEFI
+  lsblk -b -o PATH,TYPE,TRAN,RM,RO,SERIAL,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS
+  ls -l /dev/disk/by-id/
+  sudo cat /sys/class/dmi/id/product_uuid
+Choose one blank internal disk with no partitions, mounts or signatures. Exclude all USB media.""")
+        if ask("Boot mode printed on the target [b = back]: ").upper() != "UEFI":
+            raise ValueError("Boot the target in UEFI mode first")
+        path = ask("Whole /dev/disk/by-id/ path: ")
+        if path.startswith("/dev/disk/by-id/usb-"):
+            raise ValueError("Exclude the installer and other USB media")
+        serial = ask("Exact disk serial: ")
+        size = ask("Disk size in bytes: ")
+        try:
+            report = wizard.hw.DiskReport(uefi=True, disks=[dict(path=path, serial=serial, size=int(size))])
+        except ValueError:
+            raise ValueError("Check the whole-disk by-id path, serial and positive byte count") from None
     else:
         path = Path(answer).expanduser()
         if not path.is_absolute():
@@ -138,7 +156,7 @@ def run_disks(context: Context) -> None:
         raise ValueError("No blank UEFI disk candidates. Check target boot mode and docs/hardware-setup.md")
     for number, disk in enumerate(report.disks, 1):
         print(f"  {number}  {disk.label()}")
-    choice = ask("System disk number [b = back]: ")
+    choice = "1" if answer == "manual" else ask("System disk number [b = back]: ")
     if not choice.isascii() or not choice.isdigit() or not 1 <= int(choice) <= len(report.disks):
         raise ValueError("Choose a listed disk number")
 
@@ -147,10 +165,15 @@ def run_disks(context: Context) -> None:
 
     patch = draft()
     spec = None
+    if answer == "manual" and os.path.lexists(context.profile):
+        raise ValueError(f"Existing profile at {context.profile}. Review it before declaring disks.")
     if answer != "here" and not (context.profile.exists() or context.profile.is_symlink()):
         print(f"Use this disk and the target's DMI UUID to create a private profile at {context.profile}.")
-        uuid = ask("Target /sys/class/dmi/id/product_uuid [Enter to measure later]: ")
-        if uuid:
+        hint = "required" if answer == "manual" else "Enter to measure later"
+        uuid = ask(f"Target /sys/class/dmi/id/product_uuid [{hint}]: ")
+        if uuid or answer == "manual":
+            if context.profile.resolve().is_relative_to(context.checkout):
+                raise ValueError("Keep hardware profiles outside the release checkout")
             disk = report.disks[int(choice) - 1]
             spec = {
                 "schema_version": 1, "host": context.host, "checkout": str(context.checkout),
@@ -308,34 +331,62 @@ def run_bundle(context: Context) -> None:
     context.record(bundle=bundle, build_input=build_input)
 
 
+def current_export(context: Context, bundle: Path | None) -> dict:
+    saved = context.load().get("export")
+    if bundle is None or not isinstance(saved, dict) or saved.get("bundle") != str(bundle):
+        return {}
+    if "iso" in saved:
+        image = saved["iso"]
+        if not isinstance(image, str) or not re.fullmatch(r"/nix/store/[\w.-]+/iso/[\w.-]+\.iso", image):
+            return {}
+        if not Path(image).is_file():
+            return {}
+    return saved
+
+
 def check_export(context: Context) -> Status:
-    saved = context.load().get("export") or {}
-    if saved.get("bundle") == str(current_bundle(context)):
-        return Status(True, f"Copied to {saved.get('cache')}. Compare the path list on the installer.")
-    return Status(False, "Copy the installer to separate media, or skip if it runs on this computer.")
+    saved = current_export(context, current_bundle(context))
+    if "iso" in saved:
+        return Status(True, f"Installer ISO: {saved['iso']}")
+    if "cache" in saved:
+        return Status(True, f"Copied to {saved['cache']}. Compare the path list on the installer.")
+    return Status(False, "Build a bootable ISO, export a cache for a separate NixOS USB, or skip if already on target.")
 
 
 def closure(*store: str, bundle: Path) -> set[str]:
     return set(migration.run("nix", "path-info", *store, "--recursive", str(bundle), timeout=600).splitlines())
 
 
+def run_iso(context: Context) -> None:
+    bundle = require_bundle(context)
+    image = fresh_install.prepare_iso(context.profile)
+    if require_bundle(context) != bundle:
+        raise migration.MigrationError("Release or profile changed during the ISO build")
+    context.record(export={"bundle": str(bundle), "iso": str(image)})
+
+
 def run_export(context: Context) -> None:
     bundle = require_bundle(context)
-    mount = Path(ask("Mounted installer media, absolute path [b = back]: "))
+    mount = Path(ask("Mounted cache media, absolute path [b = back]: "))
     if not mount.is_absolute() or mount.resolve() != mount or not mount.is_mount() or mount == Path("/"):
         raise ValueError("Choose the mount point of separate media, as shown by findmnt")
     if not re.fullmatch(r"(/[A-Za-z0-9._-]+)+", str(mount)):
         raise ValueError("Mount the media at a path without spaces or special characters")
     if mount.stat().st_dev in {Path("/").stat().st_dev, Path("/nix/store").stat().st_dev}:
         raise ValueError("Choose media separate from this system")
-    cache = f"file://{mount / CACHE}"
+    destination = mount / CACHE
+    if destination.is_symlink() or destination.is_mount():
+        raise ValueError("The cache must be a directory on the selected media")
+    cache = f"file://{destination}"
     subprocess.run(["nix", "copy", "--to", cache, str(bundle)], check=True)
     if closure("--store", cache, bundle=bundle) != closure(bundle=bundle):
         raise migration.MigrationError("The copied path list differs from this installer. Do not use this media")
     subprocess.run(["sync", "-f", str(mount)], check=True)
-    context.record(export={"bundle": str(bundle), "cache": str(mount / CACHE)})
-    print(f"On the installer, with the media mounted: nix copy --from file://<mount>/{CACHE} {bundle}")
-    print("Stop on any trust error and use the approved signing process. Never disable signature checks.")
+    context.record(export={"bundle": str(bundle), "cache": str(destination)})
+
+
+ISO_STEP = Step("iso", "Build bootable ISO", check_export, run_iso)
+EXPORT_STEP = Step("export", "Export the installer cache", check_export, run_export, optional=True)
 
 
 STEPS = (
@@ -346,13 +397,13 @@ STEPS = (
     Step("evaluate", "Evaluate the host", check_evaluated, run_evaluated),
     Step("profile", "Measure the target hardware", check_profile, run_profile),
     Step("build", "Build the installer", check_bundle, run_bundle),
-    Step("export", "Copy the installer to media", check_export, run_export, optional=True),
+    EXPORT_STEP,
 )
 
 
-def survey(context: Context) -> tuple[Step | None, Status]:
+def survey(context: Context, *, details: bool = False) -> tuple[Step | None, Status]:
     """Show progress up to the first open step; later steps depend on it."""
-    print(f"\n{context.host} · fresh installation")
+    print(f"\n{context.host} · controller preparation · {context.checkout}")
     current, found = None, Status(True, "")
     for step in STEPS:
         if current is not None:
@@ -361,8 +412,12 @@ def survey(context: Context) -> tuple[Step | None, Status]:
         status = step.check(context)
         if status.done:
             print(f"  ✓  {step.label}")
-        elif step.optional and step.key in context.skipped:
-            print(f"  -  {step.label} (skipped for now)")
+            if details:
+                print(f"     {status.note}")
+        elif step.optional and (step.key in context.skipped or (details and step.key == "credentials")):
+            print(f"  -  {step.label} (optional)")
+            if details:
+                print("     You can set the administrator password in the live installer.")
         else:
             current, found = step, status
             print(f"  →  {step.label}")
@@ -373,22 +428,35 @@ def handoff(context: Context) -> None:
     """Everything left happens in the installer, which alone may erase disks."""
     bundle = require_bundle(context)
     installer = f"{bundle}/bin/luxnix-install"
-    print("\nInstaller ready. Stage these files on independent encrypted media, under /custody/credentials:")
+    export = current_export(context, bundle)
+    if "iso" in export:
+        fresh_install.describe_iso(Path(export["iso"]))
+    elif "cache" in export:
+        print(f"""
+The exported cache is data. Boot the target from a trusted NixOS USB in UEFI mode.
+In a live root shell, set media to the cache drive's absolute mount point outside /mnt.
+  nix --extra-experimental-features nix-command copy --from "file://${{media:?Set media}}/{CACHE}" {bundle}
+  nix-store -qR {bundle} | LC_ALL=C sort
+Compare the sorted paths with the same query on the controller.
+Stop on any trust error or mismatch. Never disable signature checks.""")
+    print("\nController build complete. The target has not been installed by this guide.")
+    print("Stage these files on independent encrypted media under /custody/credentials.")
     subprocess.run([installer, "--list-credentials"], check=True)
-    command = f"{installer} --state /recovery/install-state --credentials /custody/credentials"
+    live = "luxnix-install" if "iso" in export else installer
     print(f"""
 For a new admin password, leave all identified admin hash paths absent. Stage every other required file.
 Import the password you choose into the controller vault before syncing secrets. See docs/admin-passwords.md.
 
-On {context.host}, from a root terminal in the live installer:
-  {command}
-Check both media paths before running this preview. It changes no disks.
-Repeat with --apply to set or verify the admin password. Typed approval then ERASES the listed disks.
-If it is interrupted, keep the state directory and add --resume instead of starting over.
-Details: docs/boot-storage-quickstart.md#stage-the-required-credentials
+On {context.host}, start the live console wizard:
+  sudo {live} --guide
+It checks hardware and media. Typed approval then ERASES the listed disks.
+After an interruption, supply the original journal. The wizard detects recovery automatically.
+For manual recovery, use --resume alone before --resume --apply. Never repeat formatting.
+Details: docs/boot-storage-quickstart.md#live-installation-wizard
 
 After the first cold boot, on {context.host}: devenv shell luxnix inspect {context.host}
-Then register its SSH host key: devenv shell luxnix wizard --guide {context.host}""")
+For remote access, read the SSH registration steps on the controller:
+  devenv shell luxnix wizard --guide {context.host}""")
 
 
 def perform(context: Context, step: Step) -> None:
@@ -435,15 +503,28 @@ def drive(context: Context) -> None:
         step, status = survey(context)
         if step is None:
             handoff(context)
-            return
+            answer = input("[Enter] finish   [i] build ISO   [e] export cache   [o] review steps  ").strip().lower()
+            if not answer or answer in QUIT:
+                return
+            if answer == "o":
+                show_all(context, None)
+                continue
+            if answer not in {"i", "e"}:
+                print("Choose a listed option.")
+                continue
+            perform(context, ISO_STEP if answer == "i" else EXPORT_STEP)
+            continue
         print(f"\n{status.note}")
         enter = "[Enter] check again" if step.run is None else f"[Enter] {step.label.lower()}"
         skip = "   [s] skip for now" if step.optional else ""
-        answer = input(f"{enter}{skip}   [o] all steps   [q] quit: ").strip().lower()
+        image = "   [i] build bootable ISO" if step.key == "export" else ""
+        answer = input(f"{enter}{image}{skip}   [o] all steps   [q] quit: ").strip().lower()
         if answer in QUIT:
             return
         if answer == "o":
             show_all(context, step)
+        elif answer == "i" and step.key == "export":
+            perform(context, ISO_STEP)
         elif answer == "s" and step.optional:
             context.skipped.add(step.key)
         elif answer:
@@ -477,9 +558,12 @@ def main(argv: list[str]) -> None:
     )
     parser.add_argument("host", nargs="?", help="Inventory hostname (default: choose from a list)")
     parser.add_argument("--profile", type=Path, help="Hardware profile (default: last used, then $HOME/HOST.yml)")
+    parser.add_argument("--status", action="store_true", help="Report saved preparation evidence for HOST")
     args = parser.parse_args(argv)
-    if not sys.stdin.isatty():
-        parser.error("Use an interactive terminal. For a printed checklist use luxnix wizard --guide HOST")
+    if args.status and not args.host:
+        parser.error("--status requires a registered host")
+    if not args.status and not sys.stdin.isatty():
+        parser.error("Use an interactive terminal or run luxnix wizard continue HOST --status")
     try:
         addresses, _ = wizard.parse_inventory(wizard.HOSTS)
         hosts = sorted(h for h in addresses if wizard.HOST_PATTERN.fullmatch(h))
@@ -495,6 +579,14 @@ def main(argv: list[str]) -> None:
         profile = args.profile or context.load().get("profile")
         if profile:
             context.profile = Path(profile).expanduser().absolute()
+        if args.status:
+            step, status = survey(context, details=True)
+            if step:
+                print(f"Next: {status.note}")
+            else:
+                print("Controller preparation complete. Verify media and run the live installer on the target.")
+            print(f"Continue in a terminal: devenv shell luxnix wizard continue {host}")
+            return
         if is_target(host) and boot_setup.live_root_is_luks2():
             print(f"{host} is this computer and its root is already encrypted. A fresh installation would erase it.")
             if wizard.confirm("Inspect the encrypted storage instead?"):

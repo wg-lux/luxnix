@@ -20,6 +20,7 @@ Usage: luxnix [--profile <file.yml>] | <command> [options]
   inspect            Verify existing encrypted storage (HOST)
   profile HOST       Draft installer YAML from the configured disks on this machine
   install            Start or resume guided fresh installation (--profile builds directly)
+  install --profile FILE --iso  Build a bootable host ISO without writing a USB
   migrate            Encrypt root in place, step by step (resumes; safe to rerun)
   migrate --launch-ram  Guide recovery, then offer one-shot RAM boot and reboot
   ram push HOST      Prepare the RAM image on HOST without typing a store path

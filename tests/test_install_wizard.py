@@ -233,12 +233,15 @@ def test_server_can_defer_vpn(machine):
 
 
 @pytest.mark.parametrize("approve", [True, False])
-def test_guided_disk_review(machine, tmp_path, monkeypatch, approve):
+@pytest.mark.parametrize("manual", [True, False])
+def test_guided_disk_review(machine, tmp_path, monkeypatch, approve, manual):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     context = setup_guide.Context(machine["Host"], Path.cwd(), tmp_path / "host.yml")
     report = tmp_path / "report.json"
     report.write_text(hardware().model_dump_json())
-    answers = iter([str(report), "1", "12345678-1234-1234-1234-123456789abc"])
+    disk = hardware().disks[0]
+    source = ["manual", "UEFI", disk.path, disk.serial, str(disk.size)] if manual else [str(report), "1"]
+    answers = iter([*source, "12345678-1234-1234-1234-123456789abc"])
     monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
     monkeypatch.setattr(wizard, "confirm", lambda prompt: approve)
     setup_guide.run_disks(context)
@@ -249,6 +252,22 @@ def test_guided_disk_review(machine, tmp_path, monkeypatch, approve):
         assert setup_guide.read_profile(context, context.profile)["disks"][0]["path"] == hardware().disks[0].path
         with pytest.raises(ValueError, match="existing"):
             setup_guide.run_disks(context)
+
+
+@pytest.mark.parametrize("record", [
+    ["BIOS"],
+    ["UEFI", "/dev/disk/by-id/usb-stick"],
+    ["UEFI", "/dev/disk/by-id/ata-disk-part1", "disk", "4096"],
+    ["UEFI", "/dev/disk/by-id/ata-disk", "disk", "4096", ""],
+])
+def test_manual_record_stops_before_a_patch(machine, tmp_path, monkeypatch, record):
+    context = setup_guide.Context(machine["Host"], Path.cwd(), tmp_path / "host.yml")
+    answers = iter(["manual", *record])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    monkeypatch.setattr(wizard, "apply_reviewed", lambda *a: pytest.fail("unexpected patch"))
+    with pytest.raises(ValueError):
+        setup_guide.run_disks(context)
+    assert not context.profile.exists()
 
 
 def hardware():
