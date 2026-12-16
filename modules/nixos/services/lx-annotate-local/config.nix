@@ -1021,10 +1021,10 @@ let
       local current_size=""
 
       for _ in $(${pkgs.coreutils}/bin/seq 1 6); do
-        if [ ! -f "$file_path" ]; then
+        if [ ! -f "$file_path" ] || [ -L "$file_path" ]; then
           return 1
         fi
-        current_size="$(${pkgs.coreutils}/bin/stat -c %s "$file_path" 2>/dev/null || echo -1)"
+        current_size="$(${pkgs.coreutils}/bin/stat -c %s "$file_path" 2>/dev/null)" || return 1
         if [ "$current_size" = "$previous_size" ]; then
           stable_checks=$((stable_checks + 1))
           if [ "$stable_checks" -ge 2 ]; then
@@ -1039,21 +1039,24 @@ let
       return 1
     }
 
+    failed=0
     shopt -s nullglob
     for zip_path in "$sap_drop_dir"/*.zip; do
       zip_name="$(${pkgs.coreutils}/bin/basename "$zip_path")"
       if ! wait_for_stable_zip "$zip_path"; then
-        echo "SAP import zip did not become stable in time: $zip_path" >&2
+        echo "SAP archive unavailable or unsettled. Leaving it for review or retry." >&2
         continue
       fi
 
       if ${effectiveRuntimePackage}/bin/lx-annotate-import-sap "$zip_path" --output_dir "$sap_output_dir"; then
         ${pkgs.coreutils}/bin/mv "$zip_path" "$sap_processed_dir/$zip_name"
       else
-        echo "SAP import failed for $zip_path" >&2
+        failed=1
+        echo "SAP conversion failed. Check the protected failure directory." >&2
         ${pkgs.coreutils}/bin/mv "$zip_path" "$sap_failed_dir/$zip_name"
       fi
     done
+    exit "$failed"
   '';
   # Worker policy, service rendering and schedules.
   maintenanceWorkerPool = cfg.runtime.workerPools.maintenance // {

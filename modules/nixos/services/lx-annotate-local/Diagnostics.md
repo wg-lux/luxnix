@@ -541,34 +541,35 @@ sudo journalctl -u lx-annotate-acceptance.service -n 200 --no-pager
 
 ## Intake and file triggers
 
+On the selected host, check the encrypted mount and master-key gate first.
+Inspect service results without printing intake filenames or patient data.
+
 ```bash
-sudo systemctl status lx-annotate-filewatcher.path lx-annotate-filewatcher.service
-sudo systemctl status lx-annotate-sap-import.path lx-annotate-sap-import.service
-sudo journalctl -u lx-annotate-filewatcher.service -n 200 --no-pager
-sudo journalctl -u lx-annotate-sap-import.service -n 200 --no-pager
-sudo systemctl start lx-annotate-filewatcher.service
+systemctl show lx-annotate-master-key-check.service lx-annotate-filewatcher.service lx-annotate-sap-import.service -p Id -p Result -p ExecMainExitTimestamp
+systemctl list-timers lx-annotate-filewatcher.timer lx-annotate-sap-import.timer
+systemctl show lx-annotate-filewatcher.path lx-annotate-sap-import.path -p ActiveState -p Triggers
+```
+
+With approval to process **all pending files**, use the packaged units.
+For SAP ZIP drops run the converter first. Skip that command for ordinary
+video, report and preanonymized intake.
+
+```bash
 sudo systemctl start lx-annotate-sap-import.service
-sudo systemctl show lx-annotate-filewatcher.path -p ActiveState -p SubState -p Triggers -p FragmentPath
-sudo systemctl show lx-annotate-sap-import.path -p ActiveState -p SubState -p Triggers -p FragmentPath
+sudo systemctl start lx-annotate-filewatcher.service
 ```
 
-Default watched paths:
+The converter continues through the batch and fails the unit if any conversion
+failed. Review the protected `sap_import_failed` directory under the configured
+import root before resubmitting. Unsettled files stay in place for the retry
+timer. A completed watcher scan does not establish downstream job completion.
+Inspect individual application logs only in a private session.
 
 ```bash
-sudo find /var/lib/lx-annotate/data/import -maxdepth 3 -type d -print
-sudo find /var/lib/lx-annotate/data/import/video_import -maxdepth 1 -type f -printf '%TY-%Tm-%Td %TH:%TM %s %p\n' 2>/dev/null | sort
-sudo find /var/lib/lx-annotate/data/import/report_import -maxdepth 1 -type f -printf '%TY-%Tm-%Td %TH:%TM %s %p\n' 2>/dev/null | sort
-sudo find /var/lib/lx-annotate/data/import/preanonymized_import -maxdepth 1 -type f -printf '%TY-%Tm-%Td %TH:%TM %s %p\n' 2>/dev/null | sort
-sudo find /var/lib/lx-annotate/data/import/sap_import -maxdepth 1 -type f -printf '%TY-%Tm-%Td %TH:%TM %s %p\n' 2>/dev/null | sort
+sudo journalctl --namespace=lx-annotate -b -u lx-annotate-filewatcher.service -u lx-annotate-sap-import.service -n 50 --no-pager
 ```
 
-If `move-my-files` is enabled:
-
-```bash
-sudo systemctl status move-my-files.service
-sudo journalctl -u move-my-files.service -n 200 --no-pager
-sudo find /var/lib/lx-annotate/data/import/mover-staging -maxdepth 2 -printf '%TY-%Tm-%Td %TH:%TM %m %u:%g %s %p\n' 2>/dev/null | sort
-```
+If the desktop mover is enabled, check `systemctl show move-my-files.service -p Result -p ExecMainExitTimestamp` before retrying the watcher.
 
 ## Storage and encrypted data
 
