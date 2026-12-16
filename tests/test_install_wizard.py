@@ -295,7 +295,7 @@ def test_disk_plan(machine, level, count):
 @pytest.mark.parametrize("level,indices", [(1, [1, 1, 2]), (0, [0]), (10, [1, 2, 3]), (5, [1]), (1, [1, 2, 6])])
 def test_bad_storage(level, indices):
     with pytest.raises(ValueError):
-        wizard.hw.layout(hardware(), indices, level, {})
+        wizard.hw.layout(hardware(), indices, level)
 
 
 def test_exclude_in_use_or_unidentified():
@@ -331,10 +331,12 @@ def test_registration_skips_edit_menu_but_keeps_reservations(machine, monkeypatc
     def interview(cmd, **kwargs):
         catalog = json.loads(cmd[1])
         assert catalog["Existing"] == [] and "gs-02" in catalog["Taken"]
-        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"Purpose": ""}))
+        return subprocess.CompletedProcess(cmd, 3, stdout="")
 
     monkeypatch.setattr(subprocess, "run", interview)
-    wizard.main(["--apply"], registering=True)
+    with pytest.raises(SystemExit) as stopped:
+        wizard.main(["--apply"], registering=True)
+    assert stopped.value.code == 3
 
 
 def test_apply_review(machine, monkeypatch):
@@ -467,7 +469,7 @@ def test_wizard_recovery_device_reaches_guide(monkeypatch, step):
     ("format-usb", "/dev/sdb"), ("format-usb", "/dev/disk/by-id/usb-Demo-0:0-part1"),
     ("format-usb", "/dev/disk/by-id/nvme-demo"),
     ("status", "/dev/sdb1"), ("verify", "/dev/sdb1"), ("start", "/recovery"),
-    ("resume", "/dev/../etc"), ("check", ""), ("start-no-backup", "/dev/sdb1 --apply"),
+    ("resume", "/dev/../etc"), ("start-no-backup", "/dev/sdb1 --apply"),
 ])
 def test_wizard_rejects_invalid_device(monkeypatch, step, device):
     from lx_administration.storage import boot_setup
@@ -731,3 +733,24 @@ def test_container_cancel_and_invalid_key(machine, monkeypatch):
     )
     with pytest.raises(ValueError, match="outside the Nix store"):
         wizard.container_edit("gs-02", "host_services: {}\n")
+
+
+def test_cancel_interview_writes_no_patch(machine, monkeypatch, tmp_path):
+    output = tmp_path / "draft.patch"
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess([], 3, stdout=""))
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["wizard", "--output", str(output)])
+    assert stopped.value.code == 3 and not output.exists()
+
+
+def test_blank_migration_device_discovers(monkeypatch):
+    from lx_administration.encryption_choices import device_args
+    from lx_administration.storage import boot_setup
+
+    assert device_args("check", "") == []
+    monkeypatch.setattr(boot_setup, "target_spec", lambda config, host: (host, None))
+    monkeypatch.setattr(boot_setup, "show_target", lambda spec, stream: None)
+    calls = []
+    monkeypatch.setattr(boot_setup, "main", calls.append)
+    cli.main(["wizard", "encrypt", "--host", "demo", "--step", "check", "--device", ""])
+    assert calls == [["guide", "--preflight-only", "--host", "demo"]]

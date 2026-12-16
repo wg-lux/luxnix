@@ -1,19 +1,20 @@
+import os
 import sys
 from pathlib import Path
-
-import yaml
 
 
 def isolated_source_script(script: Path, *arguments: object) -> list[str]:
     """Run a source-tree script without loading editable-install .pth files."""
-    site_packages = Path(yaml.__file__).parents[1]
+    # Nix and the virtualenv can supply dependencies from separate roots.
+    site_packages = os.pathsep.join(p for p in sys.path if Path(p).name in {"site-packages", "dist-packages"})
     bootstrap = """
+import os
 import runpy
 import sys
 
 site_packages = sys.argv.pop(1)
 script = sys.argv.pop(1)
-sys.path.append(site_packages)
+sys.path.extend(site_packages.split(os.pathsep))
 sys.argv[0] = script
 runpy.run_path(script, run_name="__main__")
 """
@@ -22,7 +23,7 @@ runpy.run_path(script, run_name="__main__")
         "-S",
         "-c",
         bootstrap,
-        str(site_packages),
+        site_packages,
         str(script),
         *(str(argument) for argument in arguments),
     ]

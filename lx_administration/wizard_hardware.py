@@ -100,9 +100,10 @@ def probe():
     )
 
 
-def layout(hardware, selection, level, settings):
+def layout(hardware, selection, level):
+    settings = {}
     if not selection and not level:
-        return ""
+        return "", settings
     if (
         hardware is None
         or not hardware.uefi
@@ -123,4 +124,5 @@ def layout(hardware, selection, level, settings):
                 "storage.arrays.archive.subvolumes.storage": '"/archive"',
             }
         )
-    return f'{{ config, lib, ... }}:\nimport ../fresh-layout.nix {{ inherit config lib; device = "{root}"; }}\n'
+    layout_nix = f'{{ config, lib, ... }}:\nimport ../fresh-layout.nix {{ inherit config lib; device = "{root}"; }}\n'
+    return layout_nix, settings

@@ -233,7 +233,8 @@ def command(task: Task, checkout: str, remote: str, value: str, *, step: str | N
 _RUN = """import subprocess, sys
 try:
     code = subprocess.call(sys.argv[2:], cwd=sys.argv[1] or None)
-    print('\\nLuxNix exited with code', code)
+    print()
+    print('LuxNix exited with code', code)
 except OSError as error:
     print(error)
     code = 1
@@ -438,6 +439,15 @@ def main() -> None:
         chosen = ""
         paths = []
 
+        poll = None
+
+        def close():
+            if poll is not None:
+                dialog.after_cancel(poll)
+            dialog.destroy()
+
+        dialog.protocol("WM_DELETE_WINDOW", close)
+
         def load(directory):
             files.delete(0, "end")
             paths.clear()
@@ -447,8 +457,10 @@ def main() -> None:
             pool.shutdown(wait=False)
 
             def done():
+                nonlocal poll
+                poll = None
                 if not result.done():
-                    dialog.after(60, done)
+                    poll = dialog.after(60, done)
                 elif result.exception():
                     status.configure(text=str(result.exception()))
                     if directory:
@@ -476,12 +488,12 @@ def main() -> None:
                     load(str(path))
                 else:
                     chosen = str(path)
-                    dialog.destroy()
+                    close()
 
         files.bind("<Double-Button-1>", select)
         files.bind("<Return>", select)
         ttk.Button(dialog, text="Open", command=select).pack(side="right", padx=10, pady=10)
-        ttk.Button(dialog, text="Cancel", command=dialog.destroy).pack(side="right")
+        ttk.Button(dialog, text="Cancel", command=close).pack(side="right")
         load("")
         parent.wait_window(dialog)
         return chosen

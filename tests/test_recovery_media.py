@@ -428,3 +428,19 @@ def test_numbered_usb_choice_still_needs_the_typed_phrase(disposable, monkeypatc
     answers = iter([""])
     assert usb.prepare(SPEC, None) is None
     assert not calls
+
+
+def test_partition_link_missing_stops_before_mkfs(disposable, monkeypatch):
+    usb, _, child, calls = disposable
+    privileged = media.privileged
+
+    def partition(*args, **kwargs):
+        result = privileged(*args, **kwargs)
+        if "--verify" in args:
+            usb.Path(child["name"]).unlink()
+        return result
+
+    monkeypatch.setattr(media, "privileged", partition)
+    with pytest.raises(ValueError, match="Unexpected USB partition layout"):
+        usb.prepare(SPEC, "stick")
+    assert "mkfs.ext4" not in calls

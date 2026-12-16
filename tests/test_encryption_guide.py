@@ -141,13 +141,14 @@ def test_prepared_stick_is_used_and_failed_erase_is_not_retried(machine, monkeyp
     assert "Never repeat an erase" in stop.value.fix
 
 
-def test_other_actions_hide_steps_that_do_not_apply(machine, monkeypatch):
+def test_other_actions_hide_steps_that_do_not_apply(machine, monkeypatch, capsys):
     answers(monkeypatch, "what", "o")
     before = guide.choose(SPEC, machine.state).steps
     assert "start" in before and not {"resume", "continue"} & set(before)
     machine.started = True
-    answers(monkeypatch, "o")
+    answers(monkeypatch, "what", "o")
     after = guide.choose(SPEC, machine.state).steps
+    assert "No step has started" not in capsys.readouterr().out
     assert "resume" in after and not {"start", "start-no-backup"} & set(after)
 
 

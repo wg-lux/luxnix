@@ -621,11 +621,15 @@ def prepare_swap(device: str, root: Path, *, approved_kind: str = "crypto_LUKS")
         run("blkdiscard", "--zeroout", device, timeout=7200)
         run("cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--key-file", key, device)
     run("cryptsetup", "open", "--type", "luks2", "--key-file", key, device, "cryptswap")
-    boot.verify_unlock({"device": device, "mapping": "cryptswap", "path": key})
-    if fresh:
-        run("mkswap", mapping)
-    if run("blkid", "-p", "-o", "value", "-s", "TYPE", mapping) != "swap":
-        raise InPlaceError("The unlocked cryptswap mapping has no swap signature")
+    try:
+        boot.verify_unlock({"device": device, "mapping": "cryptswap", "path": key})
+        if fresh:
+            run("mkswap", mapping)
+        if run("blkid", "-p", "-o", "value", "-s", "TYPE", mapping) != "swap":
+            raise InPlaceError("The unlocked cryptswap mapping has no swap signature")
+    except BaseException:
+        run("cryptsetup", "close", "cryptswap")
+        raise
 
 
 def enroll_secondary_keys(

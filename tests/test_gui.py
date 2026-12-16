@@ -214,6 +214,9 @@ def test_browser_review(browser):
     assert status == 200 and "Open terminal" in page
     token = re.search(r'name="review" value="([^"]+)"', page)[1]
     launch.assert_not_called()
+    assert request("launch", review="stale")[0] == 409
+    assert request("shortcut", review=token)[0] == 409
+    assert request("unknown")[0] == 400
     assert request("launch", review=token, checkout="/other")[0] == 200
     assert server.done and request("launch", review=token)[0] == 409
     launch.assert_called_once()
@@ -523,3 +526,10 @@ def test_browser_progress_continues_only_the_reviewed_host(browser, monkeypatch)
     assert checkout == "/repo"
     assert args[-2:] == ["admin@hub", "cd /repo && exec devenv shell luxnix wizard continue demo"]
     assert request("launch", review=second)[0] == 409
+
+
+def test_console_exit_starts_on_a_new_line():
+    output = subprocess.check_output(
+        [sys.executable, "-c", gui._RUN, "", sys.executable, "-c", "print('done')"], input="\n", text=True
+    )
+    assert output.startswith("done\n\nLuxNix exited with code 0\n")
