@@ -61,6 +61,13 @@ import ../fresh-layout.nix {
 from the same record. Save it as `$HOME/<host>.yml` on the controller.
 Resume the guide by name. Never substitute a controller disk or a partition.
 
+`fresh-layout.nix` creates no disk swap and no `nixos` filesystem label. It
+enables zram swap (20% of RAM) and forces
+`luxnix.generic-settings.linux.resumeDevice` to `""`, so the inventory default
+`/dev/disk/by-label/nixos` cannot make boot wait for a device that never
+appears. A host that needs hibernation must declare encrypted disk swap and its
+resume device in its own `disks.nix`.
+
 ## Hardware-configuration workflow
 
 Use this workflow only when the selected host imports

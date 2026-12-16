@@ -50,4 +50,13 @@
   };
   fileSystems."/persist".neededForBoot = true;
   fileSystems."/var/log".neededForBoot = true;
+
+  # This layout has no disk swap and no "nixos" label: compressed RAM swap only,
+  # and no hibernation resume device (a stale one blocks boot waiting for it).
+  zramSwap = {
+    enable = true;
+    memoryPercent = 20;
+    priority = 100;
+  };
+  luxnix.generic-settings.linux.resumeDevice = lib.mkForce "";
 }

@@ -78,6 +78,7 @@
 - **Diagnostics and Reviews**
   - [Historical gc-02 Boot Repair (2026-11-04)](docs/guides/gc-02-boot-repair.md)
   - [Historical gc-10 Boot Review (2026-11-05)](docs/guides/gc-10-boot-applicability.md)
+  - [s-01 Fresh Installation Log (2026-12-16)](docs/guides/s-01-installation-steps.md)
   - [gc-02 Memory Protection](docs/guides/gc-02-memory-protection.md)
   - [CUDA Source Builds](docs/guides/cuda-source-builds.md)
   - [Configuration Ownership Audit](docs/guides/lx-annotate-configuration-ownership-audit.md)

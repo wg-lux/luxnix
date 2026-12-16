@@ -37,6 +37,9 @@ entrypoints:
 - name: gc10-boot-applicability
   file: guides/gc-10-boot-applicability.md
   purpose: Historical read-only gc-10 boot staging assessment against live storage, generation and activation evidence.
+- name: s01-installation-steps
+  file: guides/s-01-installation-steps.md
+  purpose: Dated s-01 fresh installation log, signed offline cache, live-installer credential generation and remaining custody steps.
 - name: gc02-boot-repair
   file: guides/gc-02-boot-repair.md
   purpose: Historical evidence, credential flow and operator acceptance/recovery for the recovered gc-02 generation.

@@ -72,7 +72,7 @@
         kernelModulesBlacklist = [ ];
         kernelPackages = pkgs.linuxPackages_6_12;
         kernelParams = [ ];
-        resumeDevice = "/dev/disk/by-label/nixos";
+        resumeDevice = "";
         rmemMax = 7500000;
         supportedFilesystems = [
           "btrfs"
