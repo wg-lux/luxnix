@@ -811,7 +811,7 @@ receipts are SHA-256 pins:
 sudo systemctl status vault-auth-setup.service managed-secrets-setup.service lx-annotate-identity-salts.service
 sudo journalctl -u managed-secrets-setup.service -u lx-annotate-identity-salts.service -b --no-pager
 luxnix-vault-enrollment-status
-sudo cat /etc/secrets/vault/lx_annotate_identity_keyring.yml
+sudo stat -c '%a %U:%G %F %n' /etc/secrets/vault/lx_annotate_identity_keyring.yml
 sudo ls -l /var/lib/lx-annotate-identity-salts/
 ```
 

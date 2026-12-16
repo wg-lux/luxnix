@@ -957,6 +957,43 @@ let
       // serviceConfig;
     }
     // optionalAttrs (restartIfChanged != null) { inherit restartIfChanged; };
+  mkIdentitySaltService =
+    { apply }:
+    let
+      command =
+        "${effectiveRuntimePackage}/bin/lx-annotate-manage rotate_identity_salt"
+        + lib.optionalString apply " --apply --allow-partial";
+    in
+    mkLxAnnotateAppService {
+      description =
+        if apply then
+          "Migrate verified LX-Annotate identities to the active salt"
+        else
+          "Preview LX-Annotate identity salt migration";
+      wantedBy = [ ];
+      after = [
+        "lx-annotate.service"
+        "lx-annotate-master-key-check.service"
+      ];
+      requires = [
+        "lx-annotate-master-key-check.service"
+      ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart =
+          if cfg.django.identitySaltMigrationReviewFile == null then
+            command
+          else
+            pkgs.writeShellScript "lx-annotate-reviewed-identity-migration" ''
+              exec ${command} --review-file ${lib.escapeShellArg cfg.django.identitySaltMigrationReviewFile}
+            '';
+        TimeoutStartSec = "15m";
+        Nice = 10;
+        IOWeight = 10;
+        UMask = "0077";
+      };
+    };
+
   # Application setup and intake commands.
   loadBaseDataServiceScript = pkgs.writeShellScript "lx-annotate-load-base-data-service" ''
     set -euo pipefail
@@ -1568,6 +1605,7 @@ let
       mkForce
       mkIf
       mkLxAnnotateAppService
+      mkIdentitySaltService
       packageStaticRoot
       pkgs
       publicSslCertificatePath
@@ -1618,6 +1656,7 @@ let
       ./subservices/lx-annotate-hub-transfer-verify.nix
       ./subservices/lx-annotate-identity-salts.nix
       ./subservices/lx-annotate-identity-salt-migration.nix
+      ./subservices/lx-annotate-identity-salt-preview.nix
       ./subservices/lx-annotate-sap-import.nix
       ./subservices/lx-annotate-export-frames.nix
       ./subservices/lx-annotate.nix

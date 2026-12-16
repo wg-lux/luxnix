@@ -33,6 +33,9 @@ entrypoints:
 - name: wheel-python-repair
   file: scripts/wheel-python-repair.py
   purpose: Rebind configured Python or repair collected certifi CA links using system trust while preserving downgrade evidence.
+- name: identity-salt-preview
+  file: subservices/lx-annotate-identity-salt-preview.nix
+  purpose: Check identity migration evidence on demand without applying changes.
 - name: identity-salt-enrollment
   file: subservices/lx-annotate-identity-salts.nix
   purpose: Package the shared storage verifier, preserve local generations and enroll managed center salts.
