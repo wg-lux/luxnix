@@ -19,7 +19,7 @@ import (
 type purpose struct {
 	ID, Label     string
 	Groups, Roles []string
-	Study         bool
+	Study, VPN    bool
 }
 type route struct {
 	Host, Label string
@@ -45,7 +45,7 @@ type catalog struct {
 type answers struct {
 	Action                               string
 	Purpose, Host, Address, Repo, Center string
-	English, HubAdmin                    bool
+	English, HubAdmin, DeferVPN          bool
 	Server, Offload                      string
 	Selection                            []int
 	Level                                int
@@ -88,7 +88,12 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 					cancelled = true
 					return
 				}
-				if accept(strings.TrimSpace(scanner.Text())) {
+				answer := strings.TrimSpace(scanner.Text())
+				if accept(answer) {
+					return
+				}
+				if answer == "q" {
+					cancelled = true
 					return
 				}
 				fmt.Fprintln(out, "Invalid or already reserved. Try again.")
@@ -159,7 +164,10 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 				return answers{}, scanner.Err()
 			}
 			fmt.Fprintln(out, "  1  Edit host YAML in a private copy\n  2  Change the inventory address\n  3  Validate and regenerate with Autoconf\n  4  Continue its fresh installation")
-			ask("Settings, address, generate or continue", func(s string) bool {
+			if !c.InventoryOnly {
+				fmt.Fprintln(out, "  5  Add a container application · optional Nginx HTTPS")
+			}
+			ask("Choose an action", func(s string) bool {
 				switch s {
 				case "1", "settings":
 					return true
@@ -168,6 +176,12 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 					return true
 				case "3", "generate":
 					a.Action = "generate"
+					return true
+				case "5", "app":
+					if c.InventoryOnly {
+						return false
+					}
+					a.Action = "app"
 					return true
 				case "4", "continue":
 					a.Action = "continue"
@@ -186,7 +200,7 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 				fmt.Fprintln(out, "\nFirst installation  /  docs/getting-started.md#start-on-bare-metal")
 				fmt.Fprintln(out, "Nix runs tools. NixOS is the installed system. Devenv provides this project’s commands.")
 				fmt.Fprintln(out, "Choose a purpose to inherit settings. A laptop can start with encrypted local custody.")
-				fmt.Fprintln(out, "Use a permanent checkout on the target. You can defer disks, networking and server enrollment.")
+				fmt.Fprintln(out, "Enter the permanent checkout path for the target. You can defer disks and server enrollment.")
 				fmt.Fprintln(out, "After review, Autoconf renders NixOS files. The installer asks separately before erasure.")
 			}
 			for _, tip := range c.Advice {
@@ -300,6 +314,10 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 			})
 			return selected
 		}
+		if p.VPN && !cancelled {
+			fmt.Fprintln(out, "This role enables OpenVPN. Keeping it requires the client certificate, key, CA and TLS-auth key before installation.")
+			a.DeferVPN = yes("Defer VPN enrollment and install without the VPN client?")
+		}
 		var servers []route
 		for _, v := range c.Servers {
 			if !p.Study || v.Study {
@@ -409,6 +427,9 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 			fmt.Fprintln(out, "  Secrets   local Ansible Vault")
 		} else {
 			fmt.Fprintln(out, "  Secrets  ", a.Server)
+		}
+		if a.DeferVPN {
+			fmt.Fprintln(out, "  VPN       deferred · inventory address reserved, OpenVPN client disabled")
 		}
 		if a.Offload != "" {
 			fmt.Fprintln(out, "  Remote inference  ", a.Offload)

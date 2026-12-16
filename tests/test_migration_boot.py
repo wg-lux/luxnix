@@ -634,6 +634,15 @@ def test_unverified_admission_requires_exact_physical_approval(
             boot.admit(args)
 
 
+def test_recovery_access_uses_reviewed_settings_and_handles_console_only(spec):
+    spec["policy"]["ssh_port"] = 2223
+    hint = boot.recovery_access(spec)
+    assert "root@192.0.2.10 on port 2223 from 192.0.2.1/32" in hint
+    assert "fingerprint" in hint
+    assert "Console only" in boot.recovery_access(spec | {"authorized_keys": []})
+    assert "Console only" in boot.recovery_access(spec | {"controller_cidr": "127.0.0.1/32"})
+
+
 def test_console_mode_still_checks_hardware_and_ram(spec, monkeypatch):
     spec["boot_trust"] = "local-console"
     monkeypatch.setattr(

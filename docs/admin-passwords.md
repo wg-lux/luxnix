@@ -14,8 +14,11 @@ the trusted controller, start or resume with one command.
 devenv shell luxnix install
 ```
 
-Select the machine or press `+` to register it. At **Prepare administrator
-credentials**, press **s** to set the password later in the live installer.
+[Press **+** and register the new host](getting-started.md#continue-a-fresh-installation).
+If you already applied the inventory changes, select its name to resume.
+If **Prepare administrator credentials** appears, press **s** to set the
+password later in the live installer. The guide skips this prompt if it
+finds both controller files. Their presence alone does not stage a hash.
 The guide builds the installer and prints the exact command to run on the
 target. [Set the first password there](#6-install-on-a-new-machine) before
 approving disk erasure. No running Vault service is needed.

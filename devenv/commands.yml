@@ -324,7 +324,7 @@ commands:
     ram_implementation: lx_administration/storage/ram_boot.py
     effects:
       - wizard network offers local SSH trust and AGLNet enrollment. Options 5–8 use local sudo for OpenVPN files, service control or checks, and run signing and revocation as the existing EasyRSA PKI owner. No remote deployment.
-      - Interactive install opens the same preparation guide as wizard continue. Choose a host to resume or + to review a new inventory entry. Builds and media copies are recorded under ~/.local/state/luxnix/setup. It never erases disks or runs the installer with --apply.
+      - Interactive install opens the same preparation guide as wizard continue. Choose a host to resume or + to register one. Review inventory and disk changes separately. A target report and UUID can create a private hardware profile. Builds and media copies are recorded under ~/.local/state/luxnix/setup. It never erases disks or runs the installer with --apply.
       - wizard encrypt detects the saved state and offers one next action. Reading progress may mount the selected recovery drive at /recovery with sudo. Other actions lists the named steps.
       - wizard encrypt --step format-usb requires an explicitly selected whole USB drive, by listed number or by-id path, and typed approval to erase and verify one ext4 partition. Never starts migration.
       - migrate --backup streams PostgreSQL then application files to local space with a separate custody key. Backup free previews one ID and requires --apply and typed confirmation to delete it.

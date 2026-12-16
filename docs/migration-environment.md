@@ -218,6 +218,12 @@ Each step names where it runs.
    [staging](#4-stage-then-arm) instead.
 
 5. **Controller: connect to the RAM environment**, or continue at its console.
+   Before leaving the site, check the wired address, port and allowed controller
+   printed during the build. The installed host's VPN is unavailable in RAM.
+   If you need remote access, test the connection from the intended controller
+   while someone can still verify the fingerprint at the console. A console-only
+   image requires physical or trusted remote console access.
+
    For SSH, collect the public key on port 2222 and compare its SHA256 fingerprint
    with the one shown on the target's screen before trusting it:
 

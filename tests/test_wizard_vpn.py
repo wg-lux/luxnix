@@ -45,6 +45,16 @@ def test_request_cancel_repeat_and_permissions(local, monkeypatch):
 
 
 def test_menu_boundaries(monkeypatch):
+    from lx_administration import yaml
+
+    original = yaml.load_unique_yaml_file
+
+    def settings(path):
+        if path.name == "30-nix.yml":
+            return {"group_luxnix": {"generic_settings.network.serviceHosts.openvpn": '"s-01"'}}
+        return original(path)
+
+    monkeypatch.setattr(yaml, "load_unique_yaml_file", settings)
     addresses = {"s-01": "172.16.255.1", "gc-02": "172.16.255.102"}
     groups = {"openvpn_host": {"s-01"}}
     monkeypatch.setattr(vpn.socket, "gethostname", lambda: "gc-02")
@@ -64,6 +74,16 @@ def test_menu_boundaries(monkeypatch):
     monkeypatch.setattr(subprocess, "run", run)
     wizard.main(["network"])
     assert calls[-1] == ["sudo", "/store/helper", "request", "gc-02", "172.16.255.102", "s-01", "172.16.255.0/24"]
+    addresses["second"] = addresses["s-01"]
+    groups["openvpn_host"].add("second")
+    answers(monkeypatch, "connect", "request")
+    with pytest.raises(ValueError, match="Resolve duplicate"):
+        vpn.menu("vpn-register", addresses, groups)
+    with pytest.raises(ValueError, match="Unknown VPN action"):
+        vpn.menu("vpn-join", addresses, groups)
+    assert len(calls) == 2
+    vpn.menu("vpn-join", addresses, groups)
+    assert calls[-1] == calls[-2]
 
 
 def test_check_requires_correct_tunnel_and_ping(monkeypatch):

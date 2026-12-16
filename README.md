@@ -7,6 +7,7 @@ LuxNix is a NixOS configuration framework for reproducible multi-host deployment
 | Goal | Entry point |
 | --- | --- |
 | Launch graphical setup on Windows, Linux or macOS | [Desktop wizard](docs/getting-started.md#desktop-wizard) |
+| Set up LX-Annotate or a Podman app with optional Nginx | [Application setup](docs/deploying-services-lx-annotate-style.md#choose-an-application) |
 | Set up or deploy a host | [Getting Started](docs/getting-started.md) |
 | Browse operator and contributor guides | [Documentation Home](docs/index.md) · [Documentation Map](TABLE_OF_CONTENTS.md) |
 | Inspect paths, workflows, commands, and risks as data | [Project Map](luxnix.yml) · [Developer Command Catalog](devenv/commands.yml) |
@@ -15,9 +16,19 @@ Branch roles and pull request targets are described in [BRANCHING.md](BRANCHING.
 
 ## New machines
 
-Start with the [study client checklist](docs/getting-started.md#study-client)
-or the [laptop checklist](docs/getting-started.md#laptop). For machine roles
-and project terms, see the [Glossary](docs/glossary.md).
+[Prepare a checkout](docs/getting-started.md#start-on-bare-metal) on the trusted
+computer that will build the installer. From its root run
+
+```bash
+devenv shell luxnix install
+```
+
+Choose **+ Register a new machine** for a laptop, server or study workstation.
+To resume, run the same command and select its name. Follow the
+[guided steps](docs/getting-started.md#continue-a-fresh-installation).
+Only the separate live installer can erase the selected disks.
+[Preserve an existing system](docs/boot-storage-quickstart.md#preserve-an-existing-installation)
+if you need to keep its data.
 
 ## Inspect the repository
 

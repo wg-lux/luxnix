@@ -17,6 +17,9 @@ class Disk(BaseModel):
     serial: str = Field(pattern=r"^[ -~]{1,128}$")
     size: int = Field(gt=0)
 
+    def label(self):
+        return f"{self.path}  serial {self.serial}  {self.size} bytes"
+
 
 class Hardware(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)

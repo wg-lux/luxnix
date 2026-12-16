@@ -160,9 +160,18 @@ before using it. Each write shows its scope and requires a typed phrase.
 Use trusted local consoles and an authenticated, encrypted channel for file
 handoffs. The wizard never copies credentials between hosts.
 
-1. **Inventory**. Use option 2 to reserve a unique address. Confirm the
+During a server migration, check that exactly one `openvpn_host` matches
+the configured service host and has a unique address. With duplicate servers
+or server addresses, only **5 → request** is available on clients. Resolve
+the inventory before continuing.
+
+1. **Inventory**. Keep the address reserved during installation or use
+   option 2 to reserve a unique address. Confirm the
    machine has `aglnet.client.enable` through its inventory groups or set
-   `aglnet.client.enable: "true"` under `host_roles`. Follow the usual
+   `aglnet.client.enable: "true"` under `host_roles`. For a deferred server,
+   remove the host's `aglnet.client.enable: lib.mkForce false` override
+   once the four client files are ready. Complete steps 2 through 5 up to
+   credential installation before enabling the service. Follow the usual
    [generation and deployment workflow](deployment-guide.md). The installed
    hostname must match inventory. Verify the destination subnet and address
    are free of competing static assignments and dynamic pool leases.

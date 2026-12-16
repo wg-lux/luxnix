@@ -77,12 +77,11 @@ def menu(mode, addresses, groups):
     from scripts.vault.site_enrollment_preflight import HOST_PATTERN
 
     servers = groups.get("openvpn_host", set())
-    require(len(servers) == 1, "Expected one openvpn_host in inventory")
-    server = next(iter(servers))
     shared = Path("ansible/inventory/group_vars/all")
     settings = load_unique_yaml_file(shared / "30-nix.yml")["group_luxnix"]
     service = settings["generic_settings.network.serviceHosts.openvpn"]
-    require(server == json.loads(service), "VPN service host and openvpn_host inventory disagree")
+    server = json.loads(service)
+    require(server in servers and server in addresses, "VPN service host and openvpn_host inventory disagree")
     config = load_unique_yaml_file(shared / "20-network.yml")["aglnet_conf"]
     expected = {
         "caPath": "ca.pem",
@@ -94,9 +93,13 @@ def menu(mode, addresses, groups):
     require(all(Path(config[k]) == VPN / name for k, name in expected.items()), "Review custom OpenVPN paths")
     subnet = ipaddress.IPv4Network((config["subnet"], config["subnetIntern"]))
     require(addresses[server] == str(subnet[1]), "Review the AGLNet subnet and server address")
+    ambiguous = len(servers) != 1 or list(addresses.values()).count(addresses[server]) != 1
+    if ambiguous:
+        require(mode == "vpn-join", "Resolve duplicate VPN servers or reservations in inventory first")
+        print("Ambiguous VPN server inventory. Only local key and signing request creation is available.")
     local = socket.gethostname().split(".")[0]
     print(f"Local machine: {local}   VPN server: {server}   Network: {subnet}   :q cancels")
-    if mode in ("vpn-join", "vpn-register"):
+    if not ambiguous and mode in ("vpn-join", "vpn-register"):
         print("First enrollment: 5 request → 6 sign at CA → 6 reserve on server → 5 install and connect → 7 check")
     choices = {
         "vpn-join": ("request", "install", "connect"),
@@ -104,7 +107,10 @@ def menu(mode, addresses, groups):
         "vpn-check": ("check",),
         "vpn-manage": ("renew", "revoke", "retire", "generate-crl", "publish"),
     }[mode]
-    if len(choices) == 1:
+    if ambiguous:
+        require(local not in servers, "Use a client machine for key creation")
+        choices = ("request",)
+    if len(choices) == 1 and not ambiguous:
         action = choices[0]
     else:
         for i, choice in enumerate(choices, 1):

@@ -1,21 +1,128 @@
 # Deploying A LuxNix Service `lx-annotate`-Style
 
-LuxNix can run a long-lived container using the same host-owned storage gate
-as lx-annotate. Use `services.luxnix.protectedApps` for an application that runs
-in the foreground and keeps its durable files in `/data`.
+## Choose an application
 
-## Run an application on encrypted RAID storage
+| Goal | Where to start |
+| --- | --- |
+| Install LX-Annotate at a study site | Choose **study-client** in the [installation guide](getting-started.md#continue-a-fresh-installation). This role includes Nginx. |
+| Add a foreground container to a registered machine | [Use the container wizard](#add-a-container-application). Choose local access, HTTPS or no published port. |
+| Put Nginx in front of an HTTP service that already runs on the host | [Proxy an existing HTTP listener](#proxy-an-existing-http-listener). |
+| Test a packaged LX-Annotate image on an isolated machine | Use [CPU image staging](#lx-annotate-image-staging). |
 
-1. Select the application’s dedicated mount on the host. For boot LUKS, declare
-   an encrypted filesystem, Btrfs subvolume, or bind mount in the host storage
-   configuration. For the legacy layout, select a dedicated mount or bind from
-   `luxnix.storage.operatorUnlocked`. Give the application UID/GID access to
-   the mounted directory and keep its parent under administrator control.
-   The host owns RAID assembly, member replacement, scrubs, unlock and mounts.
-2. Add the following entries to the selected host’s inventory. Substitute the
-   reviewed image reference including its registry manifest digest, the real
-   data mount, and the numeric service identity. The image entrypoint must
-   write persistent state to `/data`.
+### LX-Annotate on a study workstation
+
+Select the approved receiver and center in the [study checklist](getting-started.md#study-client).
+The role configures Django and its Nginx virtual host together. Avoid creating
+another proxy or container for that name. The default browser URL is
+`https://lx-annotate.local/`. Nginx connects to the [local application port](#application-listener-port).
+
+Before deployment, verify the site hostname, certificate trust, allowed hosts,
+CSRF origins and Keycloak redirect URI agree. Complete the
+[credential checklist](machine-secrets-checklist.md) and
+[check the executables](#verify-lx-annotate-service-executables).
+After activation, check `systemctl is-active lx-annotate-boot.service nginx.service`
+for wheel deployments. Open the configured HTTPS URL and verify personal login.
+For remote access use the [scoped SSH tunnel](lx-annotate-remote-tunnel.md).
+
+## Add a container application
+
+From the controller checkout run
+
+```bash
+devenv shell luxnix wizard
+```
+
+Choose **1 Edit an existing machine → hostname → 5 Add a container application**.
+A newly registered host is available once you apply its inventory draft.
+In the desktop wizard, start with **Edit inventory**. Type `:q` to cancel.
+If the host has no dedicated application mount yet, [prepare storage](#prepare-application-storage)
+before adding the app.
+
+1. Choose a short name such as `records`. Supply the reviewed registry image
+   as `registry/repository@sha256:…` using its full 64-character manifest
+   digest. Remove any tag. Keep registry credentials out of the image name.
+2. Enter a dedicated mount
+   and the numeric UID and GID that can write there. The image must run in
+   the foreground with a read-only root and keep durable files in `/data`.
+   The wizard neither creates the mount nor changes ownership.
+3. Choose how to reach the app.
+
+   | Choice | What to enter | Result |
+   | --- | --- | --- |
+   | **1 No published port** | Press Enter | Background jobs or workers with no published listener |
+   | **2 Local HTTP** | Container port and free host port | A loopback listener for local clients or a separate host proxy |
+   | **3 Nginx HTTPS** | Same ports, DNS name, certificate chain path and private key path | A host Nginx site with HTTPS redirect and WebSockets |
+
+   For example, if the app listens on `0.0.0.0:8080` **inside** the container,
+   choose `8080` then `8100`. Podman publishes `127.0.0.1:8100` on the host.
+   The wizard uses that same port for the Nginx upstream. Local users can
+   reach the backend directly. Retain application authentication.
+
+4. For HTTPS, provision the certificate and key on the target before activation.
+   Enter paths only. Confirm DNS, access policy, firewall rules and any existing
+   sites on ports 80 and 443. Enabling Nginx can expose the app through already
+   open ports. The wizard adds no firewall rule, login policy or certificate issuer.
+5. Review the diff for `ansible/inventory/host_vars/<host>.yml`. Approve the local
+   edit, then the separate Autoconf prompt. Review all generated changes.
+   [Evaluate and build the host](getting-started.md#manual-preflight) and follow
+   the [deployment guide](deployment-guide.md#safe-remote-activation).
+   For a fresh host, resume installation by name. To change an existing app,
+   choose **Edit host YAML**.
+
+### Verify the application
+
+After activation, substitute your name, mount, ports and hostname in these
+checks on the target. For a worker, skip HTTP and Nginx. For local HTTP,
+skip the final two commands.
+
+```bash
+findmnt --mountpoint /srv/records
+systemctl status luxnix-storage-check-podman-records.service podman-records.service
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8100/
+systemctl is-active nginx.service
+curl --resolve records.test:443:127.0.0.1 -sS -o /dev/null -w '%{http_code}\n' https://records.test/
+```
+
+Check for the expected response, such as a login redirect. If local HTTP fails,
+check the service journal, image pull, mount permissions and in-container bind
+address. For a 502, compare the Nginx upstream with the published host port.
+For a TLS error, verify the hostname, certificate chain and trusted CA.
+The build checks Nginx syntax using temporary certificates. Check the real
+certificate separately. Verify intended access from an authorized client.
+
+## Prepare application storage
+
+A single encrypted system disk also works. Use a dedicated filesystem,
+Btrfs subvolume or bind mount declared in the host's `fileSystems`.
+For a new array, see [Storage arrays](storage-arrays.md). The storage policy
+must be enabled. Check ownership on the mounted filesystem and keep its parent
+under administrator control.
+
+### Fresh single-disk installation
+
+For a **new** host using the wizard's standard `fresh-layout.nix`, first
+register it and declare the system disk. Before installation, use **Edit host YAML**
+to merge the following under `host_nixos`. The installer creates a separate
+Btrfs subvolume on `cryptroot`. The tmpfiles rule sets its owner and permissions
+on boot. Use an unused subvolume name and mountpoint. Replace both numeric
+IDs with the approved application IDs and reuse those IDs in the wizard.
+
+```yaml
+host_nixos:
+  disko.devices.disk.system.content.partitions.root.content.content.subvolumes.records: >-
+    { mountpoint = "/srv/records"; mountOptions = [ "compress=zstd" "noatime" ]; }
+  systemd.tmpfiles.rules: '[ "d /srv/records 0750 901 902 -" ]'
+```
+
+This example changes ownership of the mount directory. Keep it off existing
+data. On an installed machine, use a previously provisioned dedicated mount.
+Editing a Disko declaration does not create a subvolume on an installed disk.
+
+### Manual alternative to the container wizard
+
+For manual setup, merge the relevant lines into the existing `host_services`
+mapping. Replace all example values. Omit the final three lines for local HTTP,
+or omit both HTTP and proxy settings for a worker.
 
 ```yaml
 host_services:
@@ -23,24 +130,24 @@ host_services:
   luxnix.protectedApps.records.dataMount: '"/srv/records"'
   luxnix.protectedApps.records.uid: 901
   luxnix.protectedApps.records.gid: 902
+  luxnix.protectedApps.records.http.containerPort: 8080
+  luxnix.protectedApps.records.http.hostPort: 8100
+  'luxnix.nginxProxies."records.test".port': 8100
+  'luxnix.nginxProxies."records.test".sslCertificate': '"/run/tls/chain.pem"'
+  'luxnix.nginxProxies."records.test".sslCertificateKey': '"/run/tls/key.pem"'
 ```
 
-3. Use the normal Autoconf and host evaluation workflow. With the example name,
-   NixOS generates `podman-records.service`. The host storage policy must be
-   enabled. The service binds to its declared mount and requires a successful
-   storage check before Podman starts. The container receives a nonrecursive
-   writable bind at `/data`, runs with the specified UID/GID and a read-only
-   root filesystem, and restarts on failure. Configure command arguments,
-   environment file handles and loopback port publications through NixOS
-   `virtualisation.oci-containers.containers.records` as needed. If secret
-   files come from managed-secrets, order the service after their delivery
-   and require that unit.
-4. On a staging host, inspect `findmnt --mountpoint /srv/records` and
-   `systemctl show podman-records -p Requires -p After -p BindsTo`. Verify
-   that a record written through the application survives a service restart.
-   In a maintenance window, exercise the storage-unavailable case and confirm
-   that the application stays stopped. If the host uses operator-controlled
-   startup, include the generated unit basename in its `startupServices` list.
+`podman-records.service` depends on the mount and receives a nonrecursive
+writable bind at `/data`. On boot LUKS, the independent storage check is
+**advisory**. A failed check can coexist with a running application. Verify
+encryption and mount identity before storing sensitive data. Test persistence
+across a restart on a staging machine. If startup is operator-controlled,
+include the unit basename in `startupServices`.
+
+For extra command arguments or environment file paths, use NixOS
+`virtualisation.oci-containers.containers.records`. If files come from
+managed-secrets, order the application after their delivery and require the
+delivery unit. Keep secret values outside inventory and the Nix store.
 
 For a multi-device Btrfs filesystem the existing storage verifier inspects
 every member and rejects missing members or plaintext backing. The directory
@@ -54,6 +161,21 @@ background units, back up its data and any external database at a consistent
 point, and verify a restore using the same numeric ownership and application
 keys. Start the writer only after its new mount passes the storage gate.
 See the [encrypted storage contract](lx-annotate-encrypted-data.md).
+
+## LX-Annotate image staging
+
+The [staging module](https://github.com/wg-lux/luxnix/blob/main/modules/nixos/services/lx-annotate-local/image-staging.nix)
+is an explicit opt-in for standalone CPU tests on x86_64 Linux.
+It cannot coexist with the regular LX-Annotate service. Review the
+[evaluation example](https://github.com/wg-lux/luxnix/blob/main/tests/lx-annotate/image-staging.nix)
+for the option names. Its test archive and preflight cannot run a real deployment.
+
+Supply a verified image archive, existing service identities, isolated encrypted
+data, a separate public static directory, a real storage preflight and runtime
+secret file handles. The staging web service uses host networking and listens on
+`127.0.0.1:8118` by default. If using a [host proxy](#proxy-an-existing-http-listener),
+use the staging port and serve only the separate public static directory.
+Keep patient data out of staging.
 
 Native systemd services and lx-annotate image staging can consume the same
 storage boundary directly. Add each writer’s unit basename to

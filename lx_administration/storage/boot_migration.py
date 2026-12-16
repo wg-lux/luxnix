@@ -433,6 +433,9 @@ def evaluate(checkout: Path, host: str) -> dict:
             !(builtins.elem "noauto" v.options && builtins.elem "nofail" v.options))
             (builtins.attrNames c.fileSystems))));
       crypttab = c.environment.etc.crypttab.text or "";
+      optional_swap = c.boot.resumeDevice != "/dev/mapper/cryptswap"
+        && builtins.any (s: s.device == "/dev/mapper/cryptswap"
+          && builtins.elem "nofail" s.options) c.swapDevices;
       deferred_protected =
         !c.luxnix.storage.operatorUnlocked.autoStartProtectedServices;
       protected_mounts = (map (v: v.mountPoint)
@@ -1312,15 +1315,19 @@ def verify_layout(plan: dict, disks: set[int]) -> dict:
 
 
 def verify_target(plan: dict, disks: set[int]) -> dict:
-    from lx_administration.storage import boot
+    from lx_administration.storage import boot, in_place
 
     identities = verify_layout(plan, disks)
+    optional = in_place.planned_swap(plan["config"], optional_only=True)
     for line in plan["config"]["crypttab"].splitlines():
         if not line.strip():
             continue
         fields = line.split()
         if len(fields) != 4 or not fields[2].startswith("/etc/luks-keys/"):
             raise MigrationError("Unexpected secondary-key contract")
+        if fields[1] == optional and not os.path.lexists("/dev/mapper/cryptswap"):
+            print("Warning: optional cryptswap is unavailable. Continuing without disk swap.", file=sys.stderr)
+            continue
         key = "/mnt" + fields[2]
         boot.verify_unlock({"path": key, "device": fields[1], "mapping": fields[0]})
         if not device_disks(fields[1]) <= disks:

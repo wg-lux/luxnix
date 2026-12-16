@@ -27,7 +27,7 @@ entrypoints:
   purpose: Share runtime identities across named Celery workers, Beat and install jobs, with independent nginx TLS proxies.
 - name: protected-apps
   file: services/protected-apps/default.nix
-  purpose: Run digest-pinned Podman workloads on dedicated host-guarded encrypted data mounts.
+  purpose: Run digest-pinned Podman workloads on guarded mounts with optional loopback HTTP for host proxies.
 - name: local-account-password-guard
   file: user/password-check.nix
   purpose: Share admin/client hash validation and reject automatic changes to existing local account passwords before activation.

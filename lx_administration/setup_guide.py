@@ -109,11 +109,58 @@ def check_disks(context: Context) -> Status:
     path = SYSTEMS / context.host / "disks.nix"
     if path.is_file() and "/dev/disk/by-id/" in path.read_text():
         return Status(True, str(path))
-    return Status(
-        False,
-        f"Declare the target's whole disks by /dev/disk/by-id path in {path}. Read them on the target with "
-        '`luxnix wizard --probe "$HOME/target.json"`. Follow docs/getting-started.md#hardware-and-raid.',
-    )
+    if path.exists() or path.is_symlink():
+        return Status(False, f"Review {path} by hand. The guide never overwrites an existing disk declaration.")
+    return Status(False, f"Declare one fresh UEFI system disk for {context.host} in {path}. No disk writes.")
+
+
+def run_disks(context: Context) -> None:
+    from lx_administration import wizard
+
+    target = SYSTEMS / context.host / "disks.nix"
+    if target.exists() or target.is_symlink():
+        raise ValueError(f"Review the existing {target} instead of replacing it")
+    print(f"Target: {context.host}. This computer: {socket.gethostname()}. Check the serial on the target.")
+    print('On a separate target, run: devenv shell luxnix wizard --probe "$HOME/target.json"')
+    print("Transfer that report privately. For arrays see docs/storage-arrays.md.")
+    answer = ask("Absolute target report path, or 'here' only on the target [b = back]: ")
+    if answer == "here":
+        report = wizard.hw.probe()
+    else:
+        path = Path(answer).expanduser()
+        if not path.is_absolute():
+            raise ValueError("Choose an absolute path to the target JSON report")
+        try:
+            report = wizard.hw.Hardware.model_validate_json(path.read_bytes())
+        except wizard.ValidationError:
+            raise ValueError("Invalid or ambiguous target hardware report") from None
+    if not report.uefi or not report.disks:
+        raise ValueError("No blank UEFI disk candidates. Check target boot mode and docs/hardware-setup.md")
+    for number, disk in enumerate(report.disks, 1):
+        print(f"  {number}  {disk.label()}")
+    choice = ask("System disk number [b = back]: ")
+    if not choice.isascii() or not choice.isdigit() or not 1 <= int(choice) <= len(report.disks):
+        raise ValueError("Choose a listed disk number")
+
+    def draft():
+        return wizard.plan_disks(context.host, report, [int(choice)], 0, {})
+
+    patch = draft()
+    spec = None
+    if answer != "here" and not (context.profile.exists() or context.profile.is_symlink()):
+        print(f"Use this disk and the target's DMI UUID to create a private profile at {context.profile}.")
+        uuid = ask("Target /sys/class/dmi/id/product_uuid [Enter to measure later]: ")
+        if uuid:
+            disk = report.disks[int(choice) - 1]
+            spec = {
+                "schema_version": 1, "host": context.host, "checkout": str(context.checkout),
+                "hardware_uuid": uuid, "installation": "fresh", "source_retention": "new-disks",
+                "disks": [{"path": disk.path, "serial": disk.serial, "size_bytes": disk.size}],
+            }
+            fresh_install.validate_profile(spec)
+    if wizard.apply_reviewed(patch, lambda: patch == draft()) and spec:
+        fresh_install.write_profile(context.profile, spec)
+        context.record(profile=str(context.profile))
 
 
 def check_credentials(context: Context) -> Status:
@@ -146,7 +193,7 @@ def check_release(context: Context) -> Status:
         source = context.release()
     except migration.MigrationError as error:
         fix = f" {error.fix}" if error.fix else ""
-        return Status(False, f"{error}.{fix}")
+        return Status(False, f"{error}.{fix} Review git status --short and commit the new host and generated files.")
     return Status(True, f"clean at {source['revision'][:12]}")
 
 
@@ -293,7 +340,7 @@ def run_export(context: Context) -> None:
 
 STEPS = (
     Step("generate", "Render the system with Autoconf", check_generated, run_generated),
-    Step("disks", "Declare the target disks", check_disks),
+    Step("disks", "Declare the target disks", check_disks, run_disks),
     Step("credentials", "Prepare administrator credentials", check_credentials, run_credentials, optional=True),
     Step("release", "Review and commit the release", check_release),
     Step("evaluate", "Evaluate the host", check_evaluated, run_evaluated),
@@ -440,9 +487,7 @@ def main(argv: list[str]) -> None:
         if host is None:
             if args.profile:
                 parser.error("Register the machine before specifying a profile")
-            if hosts:
-                print("Choose Define a new machine. Review the inventory diff before applying it.")
-            wizard.main(["--apply"])
+            wizard.main(["--apply"], registering=True)
             return
         if host not in hosts:
             parser.error(f"{host} is not in the inventory. Define it first with luxnix wizard --apply")

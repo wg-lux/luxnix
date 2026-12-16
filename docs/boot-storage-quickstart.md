@@ -16,7 +16,10 @@ Configuration updates to encrypted hosts use the [deployment workflow](deploymen
 
 ## Fresh installation
 
-[Select the machine in the guide](getting-started.md#continue-a-fresh-installation).
+[Choose + for a new machine](getting-started.md#continue-a-fresh-installation)
+or select a registered name to resume. The guide can use a target report
+to declare one blank system disk. A plain live USB can use the
+[manual record](hardware-setup.md#fresh-installation-without-devenv).
 Once the installer and its full closure are available on the target, go to
 [credential staging and the live preview](#stage-the-required-credentials).
 The profile and build commands below are for manual preparation only.
@@ -99,6 +102,8 @@ and enter the hardware UUID in the standard 8-4-4-4-12 format.
 devenv shell luxnix install --check-profile /absolute/host.yml
 ```
 
+Every disk path must match the evaluated disk declaration exactly, even
+for a single disk. A profile cannot redirect the installer to a different drive.
 Compare the reported host, installation mode and disk count with your inventory.
 This local check reads only the profile. Bundle preparation repeats it and
 checks the release and host configuration. The live installer verifies hardware.

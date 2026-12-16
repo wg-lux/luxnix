@@ -534,12 +534,23 @@ def build_attribute(root: Path, spec: dict, attribute: str) -> Path:
     )
 
 
+def recovery_access(spec: dict) -> str:
+    """Show the reviewed RAM endpoint without assuming a live SSH service."""
+    if not spec.get("authorized_keys") or ipaddress.IPv4Network(spec["controller_cidr"]).is_loopback:
+        return "Console only. Remote SSH is disabled for this RAM image."
+    address = ipaddress.IPv4Interface(spec["address"]).ip
+    return (
+        f"RAM SSH configured for root@{address} on port {spec['policy']['ssh_port']} "
+        f"from {spec['controller_cidr']} only. Verify this boot's host key "
+        "fingerprint at the console before connecting."
+    )
+
+
 def build(args) -> None:
     root = args.flake.resolve()
     spec = reviewed_spec(args, root, args.boot_trust, args.console)
     revision = spec["revision"]
-    if not spec["authorized_keys"]:
-        print("No SSH keys: local-console image will have SSH disabled.")
+    print(recovery_access(spec))
     output = build_attribute(root, spec, "migrationBundle")
     images = list(output.glob("*.efi"))
     manifest = json.loads((output / "manifest.json").read_text())

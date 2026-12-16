@@ -193,6 +193,8 @@ def test_fleet_boot_contract():
       }) c.disko.devices.mdadm;
       swraid = c.boot.swraid.enable;
       swap = map (s: s.device) c.swapDevices;
+      optionalSwap = builtins.any (s: s.device == "/dev/mapper/cryptswap"
+        && builtins.elem "nofail" s.options) c.swapDevices;
       initrd = builtins.attrNames c.boot.initrd.luks.devices;
       crypttab = c.environment.etc.crypttab.text;
       mounts = builtins.attrNames c.fileSystems;
@@ -224,6 +226,7 @@ def test_fleet_boot_contract():
         for device in cfg["swap"]:
             if device.startswith("/dev/mapper/"):
                 assert device == "/dev/mapper/cryptswap", host
+                assert cfg["optionalSwap"], host
         for line in cfg["crypttab"].splitlines():
             if line:
                 name = line.split()[0]
@@ -1059,3 +1062,31 @@ def test_packaged_root_setup_help_and_argument_safety():
         result = subprocess.run([str(tool)], capture_output=True, text=True)
         assert result.returncode == 1
         assert "Run with sudo" in result.stderr
+
+
+def test_gc06_root_unlock_without_disk_swap():
+    expression = r'''
+    let
+      f = builtins.getFlake ("git+file://" + builtins.toString ./.);
+      c = (f.nixosConfigurations.gc-06.extendModules { modules = [{
+        luxnix.storage.operatorUnlocked.layout = f.inputs.nixpkgs.lib.mkForce "boot-luks";
+        swapDevices = f.inputs.nixpkgs.lib.mkForce [];
+      }]; }).config;
+    in {
+      root = c.fileSystems."/".device;
+      initrd = builtins.attrNames c.boot.initrd.luks.devices;
+      rootKeyFile = c.boot.initrd.luks.devices.cryptroot.keyFile;
+      crypttab = c.environment.etc.crypttab.text;
+      resume = c.boot.resumeDevice;
+      failures = map (a: a.message) (builtins.filter (a: !a.assertion) c.assertions);
+    }
+    '''
+    cfg = json.loads(subprocess.check_output(
+        ["nix", "eval", "--impure", "--json", "--expr", expression], cwd=ROOT, timeout=300
+    ))
+    assert not cfg["failures"]
+    assert cfg["root"] == "/dev/mapper/cryptroot"
+    assert cfg["initrd"] == ["cryptroot"]
+    assert cfg["rootKeyFile"] is None
+    assert "cryptswap" not in cfg["crypttab"]
+    assert cfg["resume"] != "/dev/mapper/cryptswap"

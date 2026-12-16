@@ -328,6 +328,11 @@ image, see [update a scheduled boot](migration-environment.md#update-a-scheduled
 
 ### In-place root encryption
 
+The initrd unlocks `cryptroot` before NixOS opens secondary devices. Disk swap
+is unnecessary for root unlock. New plans record whether encrypted swap is
+optional. An in-progress plan still uses its saved source and system closure.
+Keep its recovery drive attached until the installer verifies the boot default.
+
 The converter handles the plaintext Btrfs root and independent Btrfs data
 partitions; MD arrays, multi-member Btrfs and other filesystems are not converted
 (see [selecting a host](#selecting-a-host-for-migration)). In the
@@ -340,10 +345,16 @@ entry, and then:
 1. Tests the container credentials and checks that their data fits on root.
 2. Shrinks Btrfs by 32 MiB and runs `cryptsetup reencrypt --encrypt`.
 3. Verifies the filesystem UUID and Btrfs consistency, then mounts the encrypted root.
-4. Erases the obsolete plaintext swap signature, or reports what to complete by hand.
-5. Copies each container's contents onto the encrypted root, compares them, and
+4. Copies each container's contents onto the encrypted root, compares them, and
    publishes the result; earlier data at those paths stays as
    `<path>.pre-consolidation`.
+5. Provisions `cryptswap` on confirmed inactive plaintext swap under the same
+   approval. It stores the key on encrypted root and keeps disk swap inactive
+   throughout installation. When both crypttab and swap options specify
+   `nofail` and swap is not the resume device, a missing partition or key
+   produces a warning. A blank partition stays untouched. An open mapping
+   must still match its device and key. Failures during formatting stop the
+   workflow for inspection.
 6. Records the password check and saves a LUKS header backup in
    `header-after-conversion-*/luks.header` beside the state. Copy it into encrypted
    custody and protect it like the passphrase: with a passphrase valid now it opens
@@ -374,11 +385,11 @@ the first failure:
 
 | Check | Pass criterion |
 | --- | --- |
-| Disk identity and layout | Every planned mount, Btrfs member and LUKS2 device matches the plan; secondary keys unlock their devices |
+| Disk identity and layout | All required mounts, Btrfs members and LUKS2 devices match the plan. Required secondary keys unlock their devices |
 | Boot artifacts | The planned closure is registered, its root-storage contract selects `boot-luks` and the guard reports no findings |
 | Passphrase | The password receipt matches the current LUKS UUID and header |
 | Data | Every declared container is still present and every consolidated target has its consolidation marker |
-| Swap | No disk swap device is active |
+| Swap | Disk swap is inactive. A closed optional `cryptswap` produces a warning. An open mapping must pass key and device checks |
 
 The result is a private report `prepared-automated-<id>.json` in the state
 directory, recorded as an automated assessment. Installation runs the same disk,

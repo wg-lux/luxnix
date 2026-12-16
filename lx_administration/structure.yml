@@ -39,13 +39,13 @@ entrypoints:
     purpose: Reconcile named local vault records with an approved KV v2 server via the Go transfer workflow.
   - name: setup-guide
     file: setup_guide.py
-    purpose: Resume fresh machine setup from existing files and release-bound receipts, offer one next step and stop before the installer can erase a disk.
+    purpose: Register or resume fresh machine setup, review a target disk and private profile, and stop before live installation.
   - name: vpn-wizard
     file: wizard_vpn.py
     purpose: Guide local AGLNet enrollment, EasyRSA signing, client checks and revocation publication.
   - name: install-wizard
     file: wizard.py
-    purpose: Create or edit inventory using machine-purposes.yml, offer Autoconf regeneration and route setup to networking, local SSH host trust and encryption.
+    purpose: Draft machines and Podman applications with optional HTTPS, offer Autoconf regeneration and route setup to networking, SSH trust and encryption.
   - name: credential-generation
     file: password/generator.py
     purpose: Generate OS-random passwords and passphrases with pinned vocabulary and an enforced entropy floor.

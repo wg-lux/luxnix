@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 
-from lx_administration import cli, wizard
+from lx_administration import cli, setup_guide, wizard
 from lx_administration.models.ansible.merged_host_vars import MergedHostVars
 from lx_administration.yaml import load_unique_yaml_file
 
@@ -21,6 +21,9 @@ def machine(tmp_path, monkeypatch):
     root = tmp_path / "checkout"
     for path in (
         wizard.HOSTS,
+        wizard.HOME_HOSTS,
+        Path("flake.lock"),
+        wizard.INVENTORY / "group_vars/base_server.yml",
         HUB,
         Path("autoconf/config.yml"),
         wizard.INVENTORY / "group_vars/all/30-nix.yml",
@@ -64,6 +67,9 @@ def test_apply(machine, purpose, group):
     assert {g for g, v in groups.items() if host in v} == expected
     values = load_unique_yaml_file(wizard.INVENTORY / f"host_vars/{host}.yml")
     assert MergedHostVars(**values).get_host_platform() == "x86_64-linux"
+    assert values["host_luxnix"]["generic_settings.systemStateVersion"] == wizard.initial_state_version()
+    assert (host in load_unique_yaml_file(wizard.HOME_HOSTS)["hosts"]) == study
+    assert (wizard.INVENTORY / f"host_vars/home/{host}.yml").exists() == study
     assert values["host_luxnix"]["storage.operatorUnlocked.layout"] == '"boot-luks"'
     if study:
         assert values["host_roles"]["endoreg-client.defaultCenterKey"] == '"center_a"'
@@ -219,6 +225,32 @@ inference:
         assert "vault.client" not in wizard.plan(machine | {"Purpose": "laptop"}, local=True)
 
 
+def test_server_can_defer_vpn(machine):
+    assert "aglnet.client.enable: lib.mkForce false" in wizard.plan(machine | {"DeferVPN": True})
+    assert "aglnet.client.enable" not in wizard.plan(machine)
+    with pytest.raises(ValueError, match="VPN deferral"):
+        wizard.plan(machine | {"Purpose": "study-client", "DeferVPN": True})
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_guided_disk_review(machine, tmp_path, monkeypatch, approve):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    context = setup_guide.Context(machine["Host"], Path.cwd(), tmp_path / "host.yml")
+    report = tmp_path / "report.json"
+    report.write_text(hardware().model_dump_json())
+    answers = iter([str(report), "1", "12345678-1234-1234-1234-123456789abc"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    monkeypatch.setattr(wizard, "confirm", lambda prompt: approve)
+    setup_guide.run_disks(context)
+    assert setup_guide.check_disks(context).done is approve
+    assert context.profile.exists() is approve
+    if approve:
+        assert stat.S_IMODE(context.profile.stat().st_mode) == 0o600
+        assert setup_guide.read_profile(context, context.profile)["disks"][0]["path"] == hardware().disks[0].path
+        with pytest.raises(ValueError, match="existing"):
+            setup_guide.run_disks(context)
+
+
 def hardware():
     return wizard.hw.Hardware(
         cpu_threads=2,
@@ -274,6 +306,16 @@ def test_exclude_in_use_or_unidentified():
         )
     ]
     assert len(list(wizard.hw.candidates(devices, {disk["path"]: "/dev/disk/by-id/ata-A"}))) == 1
+
+
+def test_registration_skips_edit_menu_but_keeps_reservations(machine, monkeypatch):
+    def interview(cmd, **kwargs):
+        catalog = json.loads(cmd[1])
+        assert catalog["Existing"] == [] and "gs-02" in catalog["Taken"]
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"Purpose": ""}))
+
+    monkeypatch.setattr(subprocess, "run", interview)
+    wizard.main(["--apply"], registering=True)
 
 
 def test_apply_review(machine, monkeypatch):
@@ -629,3 +671,44 @@ def test_encryption_rejects_invalid_steps(args):
     with pytest.raises(SystemExit) as error:
         cli.main(["wizard", "encrypt", *args])
     assert error.value.code == 2
+
+
+def app_answers(monkeypatch, *replies):
+    answers = iter(replies)
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+
+
+@pytest.mark.parametrize("mode", ["", "2", "3"])
+def test_container_review(machine, monkeypatch, mode):
+    target = wizard.INVENTORY / "host_vars/gs-02.yml"
+    original = target.read_text()
+    image = "registry.test/records@sha256:" + "1" * 64
+    app_answers(
+        monkeypatch, "records", "invalid:latest", image, "/srv/records", "901", "902", mode,
+        "8080", "65536", "8100", "records.test", "/run/tls/chain.pem", "/run/tls/key.pem",
+    )
+    _, before, draft = wizard.existing_edit({"Host": "gs-02", "Action": "app"})
+    assert target.read_text() == before == original
+    subprocess.run(["git", "apply", "-"], input=draft, text=True, check=True)
+    services = load_unique_yaml_file(target)["host_services"]
+    assert services[wizard.NODES] == wizard.load_unique_yaml(original)["host_services"][wizard.NODES]
+    assert services["luxnix.protectedApps.records.image"] == json.dumps(image)
+    assert ("luxnix.protectedApps.records.http.hostPort" in services) == bool(mode)
+    key = 'luxnix.nginxProxies."records.test".port'
+    assert (key in services) == (mode == "3")
+    if mode == "3":
+        assert services[key] == services["luxnix.protectedApps.records.http.hostPort"] == 8100
+    app_answers(monkeypatch, "records")
+    with pytest.raises(ValueError, match="already exists"):
+        wizard.container_edit("gs-02", target.read_text())
+
+
+def test_container_cancel_and_invalid_key(machine, monkeypatch):
+    app_answers(monkeypatch, ":q")
+    assert not wizard.existing_edit({"Host": "gs-02", "Action": "app"})[2]
+    app_answers(
+        monkeypatch, "records", "registry.test/records@sha256:" + "1" * 64, "/srv/records",
+        "901", "902", "3", "8080", "8100", "records.test", "/run/chain.pem", "/nix/store/key.pem",
+    )
+    with pytest.raises(ValueError, match="outside the Nix store"):
+        wizard.container_edit("gs-02", "host_services: {}\n")

@@ -31,6 +31,7 @@ from scripts.vault.site_enrollment_preflight import HOST_PATTERN, parse_inventor
 PURPOSES = Path(__file__).with_name("machine-purposes.yml")
 INVENTORY = Path("ansible/inventory")
 HOSTS = INVENTORY / "hosts.ini"
+HOME_HOSTS = INVENTORY / "home-hosts.yml"
 SSH_REGISTRY = Path("conf/ssh-host-keys/known_hosts")
 NETWORK = PURPOSES.with_name("wizard-network.yml")
 NODES = "luxnix.lxAnnotateLocal.hub.nodeProvisioning.nodes"
@@ -148,7 +149,12 @@ def catalog(hardware=None, local=False):
             or "endoreg-client" in roles
         ):
             raise ValueError(f"Invalid groups or roles for {key}")
-        purposes.append(dict(ID=key, Label=spec["label"], Groups=names, Study=SITE.issubset(names), Roles=roles))
+        study = SITE.issubset(names)
+        vpn = not study and any(
+            optional(INVENTORY / f"group_vars/{group}.yml").get("group_roles", {}).get("aglnet.client.enable") == "true"
+            for group in spec["groups"]
+        )
+        purposes.append(dict(ID=key, Label=spec["label"], Groups=names, Study=study, Roles=roles, VPN=vpn))
     servers, inference, hub, nodes = ([], [], "", "") if local else routes(addresses)
     if local:
         purposes = [p for p in purposes if not p["Study"]]
@@ -158,6 +164,8 @@ def catalog(hardware=None, local=False):
     taken.update(re.findall(r'\bnodeKey\s*=\s*"([^"]+)"', nodes))
     taken.update(p.stem for p in (INVENTORY / "host_vars").glob("*"))
     taken.update(p.name for p in Path("systems/x86_64-linux").glob("*"))
+    taken.update(optional(HOME_HOSTS).get("hosts", {}))
+    taken.update(p.stem for p in (INVENTORY / "host_vars/home").glob("*.yml"))
     return dict(
         Checkout=str(Path.cwd())
         if not Path.cwd().is_relative_to("/tmp") and re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", str(Path.cwd()))
@@ -168,7 +176,7 @@ def catalog(hardware=None, local=False):
         Inference=inference,
         Receiver=hub,
         RAID=hw.MINIMUM_MEMBERS,
-        Disks=[f"{d.path}  {d.size // 2**30} GiB" for d in hardware.disks] if hardware and hardware.uefi else [],
+        Disks=[d.label() for d in hardware.disks] if hardware and hardware.uefi else [],
         Advice=list(hardware.advice())
         if hardware
         else ["Use --probe on the target and --hardware on the controller for disk selection."],
@@ -207,6 +215,44 @@ def receiver(host, center, hub):
     return patch(path, before, after)
 
 
+def initial_state_version():
+    """Pin new hosts once to the reviewed NixOS release, independent of future upgrades."""
+    lock = json.loads(Path("flake.lock").read_text())
+    nodes = lock["nodes"]
+    ref = nodes[nodes[lock["root"]]["inputs"]["nixpkgs"]]["original"]["ref"]
+    release = re.fullmatch(r"nixos-([0-9]{2}\.(?:05|11))", ref)
+    if not release:
+        raise ValueError("Expected a stable NixOS release in flake.lock for the initial system state version")
+    return json.dumps(release[1])
+
+
+def study_home(host, platform):
+    """Provide the study admin home without inheriting personal settings."""
+    before = HOME_HOSTS.read_text()
+    after, count = re.subn(r"^hosts:\n", f"hosts:\n  {host}: {{use_default_groups: false}}\n", before, flags=re.M)
+    if count != 1 or load_unique_yaml(after)["hosts"].get(host) != {"use_default_groups": False}:
+        raise ValueError("Cannot safely insert a study admin home in home-hosts.yml")
+    path = INVENTORY / f"host_vars/home/{host}.yml"
+    home = {"host_home_luxnix": {"luxnix.generic-settings.hostPlatform": platform}}
+    return patch(HOME_HOSTS, before, after) + patch(path, "", yaml.safe_dump(home))
+
+
+def plan_disks(host, hardware, selection, level, settings):
+    disk_patch = ""
+    layout = hw.layout(hardware, selection, level, settings)
+    if layout:
+        selected = {hardware.disks[i - 1].path for i in selection}
+        for directory, pattern in ((Path("systems/x86_64-linux"), "*/disks.nix"), (INVENTORY / "host_vars", "*.yml")):
+            for file in directory.glob(pattern):
+                if selected.intersection(re.findall(r"/dev/disk/by-id/[A-Za-z0-9._:+@-]+", file.read_text())):
+                    raise ValueError("Selected disk already appears in host configuration")
+        target = Path(f"systems/x86_64-linux/{host}/disks.nix")
+        if target.exists() or target.is_symlink():
+            raise ValueError(f"Refusing to overwrite {target}")
+        disk_patch = patch(target, "", layout)
+    return disk_patch
+
+
 def plan(a, reviewed=None, hardware=None, local=False):
     data = catalog(hardware, local)
     if reviewed is not None and reviewed != data:
@@ -233,9 +279,14 @@ def plan(a, reviewed=None, hardware=None, local=False):
     if a["English"]:
         groups.append(ENGLISH)
     roles = {f"{role}.enable": "true" for role in purpose["Roles"]}
+    if a.get("DeferVPN"):
+        if not purpose["VPN"] or a["DeferVPN"] is not True:
+            raise ValueError("VPN deferral is only available for optional client roles")
+        roles["aglnet.client.enable"] = "lib.mkForce false"
     storage = "storage.operatorUnlocked."
     settings = {
         "generic-settings.hostPlatform": '"x86_64-linux"',
+        "generic_settings.systemStateVersion": initial_state_version(),
         storage + "layout": '"boot-luks"',
         storage + "volumes": "lib.mkForce { }",
         storage + "bindMounts": "lib.mkForce { }",
@@ -269,18 +320,11 @@ def plan(a, reviewed=None, hardware=None, local=False):
         if not server or not server["Study"]:
             raise ValueError("Study purpose requires the configured site contract")
         hub_patch = receiver(host, center, data["Receiver"])
+        hub_patch += study_home(host, settings["generic-settings.hostPlatform"])
     elif center or a["HubAdmin"]:
         raise ValueError("Study settings require a study client")
 
-    disk_patch = ""
-    layout = hw.layout(hardware, a.get("Selection"), a.get("Level", 0), settings)
-    if layout:
-        selected = {hardware.disks[i - 1].path for i in a["Selection"]}
-        for directory, pattern in ((Path("systems/x86_64-linux"), "*/disks.nix"), (INVENTORY / "host_vars", "*.yml")):
-            for file in directory.glob(pattern):
-                if selected.intersection(re.findall(r"/dev/disk/by-id/[A-Za-z0-9._:+@-]+", file.read_text())):
-                    raise ValueError("Selected disk already appears in host configuration")
-        disk_patch = patch(Path(f"systems/x86_64-linux/{host}/disks.nix"), "", layout)
+    disk_patch = plan_disks(host, hardware, a.get("Selection"), a.get("Level", 0), settings)
     before = after = HOSTS.read_text()
     for group in ["all", *groups]:
         header = f"[{group}]\n"
@@ -588,6 +632,88 @@ def autoconf_offer():
         run_stage(["generate"])
 
 
+def container_edit(host, before):
+    """Add flat service settings while preserving unrelated inventory text and comments."""
+    values = load_unique_yaml(before)
+    if not isinstance(values, dict) or not isinstance(values.get("host_services", {}), dict):
+        raise ValueError("Expected host YAML with a host_services mapping")
+    services = values.get("host_services", {})
+    if not all(isinstance(k, str) for k in services):
+        raise ValueError("Expected text keys in host_services")
+
+    def ask(label, pattern, default=None):
+        while True:
+            answer = input(f"{label} › ").strip()
+            if answer in {"q", ":q"}:
+                raise EOFError
+            answer = answer or default
+            if answer and re.fullmatch(pattern, answer):
+                return answer
+            print("Invalid value. Try again or type :q to cancel.")
+
+    def number(label, maximum):
+        while True:
+            value = int(ask(label, r"[1-9][0-9]{0,9}"))
+            if value <= maximum:
+                return value
+            print(f"Choose a number between 1 and {maximum}.")
+
+    def unused(prefix):
+        if any(key == prefix or key.startswith(prefix + ".") for key in services):
+            raise ValueError(f"{prefix} already exists. Review it in Edit host YAML.")
+
+    print(f"Add a Podman application on {host}. Inventory only. Type :q to cancel.")
+    print("For LX-Annotate use the study-client role with built-in Nginx. See docs/getting-started.md#study-client.")
+    print("Use a foreground image that writes to /data with a read-only root. Never enter credentials.")
+    print("Need a dedicated mount? See docs/deploying-services-lx-annotate-style.md#prepare-application-storage")
+    name = ask("Application name (lowercase letters, digits and hyphens)", r"[a-z0-9][a-z0-9-]*")
+    prefix = f"luxnix.protectedApps.{name}"
+    unused(prefix)
+    path = r"(?:/[a-zA-Z0-9_+-][a-zA-Z0-9_.+-]*)+"
+    image = ask(
+        "Registry/repository@sha256: followed by the 64 lowercase digest characters",
+        r"[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+@sha256:[a-f0-9]{64}",
+    )
+    mount = ask("Dedicated encrypted mount on the host (absolute path)", path)
+    if any(k.endswith(".dataMount") and v == json.dumps(mount) for k, v in services.items()):
+        raise ValueError("Use a separate data mount for this application")
+    additions = {
+        f"{prefix}.image": json.dumps(image),
+        f"{prefix}.dataMount": json.dumps(mount),
+        f"{prefix}.uid": number("Numeric service UID with write access", 4294967294),
+        f"{prefix}.gid": number("Numeric service GID", 4294967294),
+    }
+    mode = ask("1 No published port [default]   2 Local HTTP   3 Nginx HTTPS", "[123]", "1")
+    if mode != "1":
+        additions[f"{prefix}.http.containerPort"] = number("HTTP port inside the container", 65535)
+        port = number("Free host port on 127.0.0.1", 65535)
+        if any(k.endswith(".http.hostPort") and str(v) == str(port) for k, v in services.items()):
+            raise ValueError("A container already uses that host port. Choose another loopback port.")
+        additions[f"{prefix}.http.hostPort"] = port
+    if mode == "3":
+        print("Nginx serves HTTPS and redirects HTTP. Review firewall and authentication before activation.")
+        label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        hostname = ask("DNS hostname covered by the certificate", rf"{label}(?:[.]{label})*")
+        proxy = f'luxnix.nginxProxies."{hostname}"'
+        unused(proxy)
+        cert = ask("Certificate chain file on the host", path)
+        key = ask("Private key file path on the host (never paste the key)", path)
+        if key == cert or key.startswith("/nix/store/") or port in (80, 443):
+            raise ValueError("Use separate TLS files, a runtime key outside the Nix store and a free backend port")
+        additions[f"{proxy}.port"] = port
+        additions[f"{proxy}.sslCertificate"] = json.dumps(cert)
+        additions[f"{proxy}.sslCertificateKey"] = json.dumps(key)
+
+    block = yaml.safe_dump({"host_services": additions}, sort_keys=False, width=4096).rstrip()
+    if "host_services" in values:
+        after = re.sub(r"^host_services:[ \t]*(?:\{\})?[ \t]*$", lambda _: block, before, count=1, flags=re.M)
+    else:
+        after = before.rstrip("\n") + "\n" + block + "\n"
+    if load_unique_yaml(after) != values | {"host_services": services | additions}:
+        raise ValueError("Cannot safely extend host_services. Use Edit host YAML and the service deployment guide.")
+    return after
+
+
 def existing_edit(answers):
     """Keep edits on a private copy and compare the exact input again before application."""
     host = answers["Host"]
@@ -619,6 +745,12 @@ def existing_edit(answers):
         if target.resolve() != target.absolute():
             raise ValueError("Refusing a linked inventory file")
         before = target.read_text() if target.exists() else ""
+        if answers["Action"] == "app":
+            try:
+                after = container_edit(host, before)
+            except (EOFError, KeyboardInterrupt):
+                after = before
+            return target, before, patch(target, before, after)
         editor = shlex.split(
             os.environ.get("VISUAL") or os.environ.get("EDITOR") or os.environ.get("LUXNIX_EDITOR", "nano")
         )
@@ -648,7 +780,20 @@ def existing_edit(answers):
     return target, before, patch(target, before, after)
 
 
-def main(argv):
+def apply_reviewed(draft, current):
+    print(draft, file=sys.stderr)
+    subprocess.run(["git", "apply", "--check", "-"], input=draft, text=True, check=True)
+    if not confirm("Apply this diff locally? No commit, deployment or formatting."):
+        print("Cancelled. No inventory changes.", file=sys.stderr)
+        return False
+    if not current():
+        raise ValueError("Inputs changed during review")
+    subprocess.run(["git", "apply", "-"], input=draft, text=True, check=True)
+    print("Applied locally. Review new and changed files with git status --short.", file=sys.stderr)
+    return True
+
+
+def main(argv, *, registering=False):
     binary = os.environ.get("LUXNIX_WIZARD", "lux-wizard")
     parser = argparse.ArgumentParser(prog="luxnix wizard", description=__doc__)
     if argv and argv[0] == "encrypt":
@@ -733,6 +878,9 @@ def main(argv):
         else:
             reviewed = catalog(hardware, args.local)
             interview = dict(reviewed, InventoryOnly=network or bool(output))
+            if registering:
+                interview["Existing"] = []  # Start at purpose selection. Taken still includes every existing host.
+                interview["Advice"] = ["Choose a purpose. The installation guide will ask about the target disk later."]
             if network:
                 for kind in ("Servers", "Inference"):
                     print(f"{kind} · {len(reviewed[kind])} approved", file=sys.stderr)
@@ -755,7 +903,7 @@ def main(argv):
             if output:
                 parser.error("Choose an edit to write a patch. Regeneration writes directly to the checkout.")
             return autoconf_offer()
-        if action in ("edit", "address"):
+        if action in ("edit", "address", "app"):
             target, before, draft = existing_edit(answers)
             if not draft:
                 print("No changes.", file=sys.stderr)
@@ -767,19 +915,13 @@ def main(argv):
             draft = plan(answers, reviewed, hardware, args.local)
         apply = args.apply or (bool(action) and not output and sys.stdin.isatty())
         if apply:
-            print(draft, file=sys.stderr)
-            subprocess.run(["git", "apply", "--check", "-"], input=draft, text=True, check=True)
-            if not confirm("Apply this diff locally? No commit, deployment or formatting."):
-                print("Cancelled. No inventory changes.", file=sys.stderr)
+            def current():
+                if action:
+                    return (target.read_text() if target.exists() else "") == before
+                return draft == plan(answers, reviewed, hardware, args.local)
+
+            if not apply_reviewed(draft, current):
                 return
-            if action:
-                changed = (target.read_text() if target.exists() else "") != before
-            else:
-                changed = draft != plan(answers, reviewed, hardware, args.local)
-            if changed:
-                raise ValueError("Inputs changed during review")
-            subprocess.run(["git", "apply", "-"], input=draft, text=True, check=True)
-            print("Applied locally. Review changes with git diff.", file=sys.stderr)
             if action:
                 return autoconf_offer()
         elif output:
@@ -789,6 +931,11 @@ def main(argv):
             print(draft, end="")
         if action:
             print("After applying the patch, run devenv shell luxnix wizard run generate.", file=sys.stderr)
+            return
+        if registering:
+            if confirm("Continue preparing this machine now?"):
+                return main(["continue", answers["Host"]])
+            print("Resume with devenv shell luxnix install and select " + answers["Host"])
             return
         guide(
             answers["Host"], answers["Address"], answers["Center"], answers.get("Server"), answers.get("Level"),

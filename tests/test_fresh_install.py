@@ -477,7 +477,8 @@ def test_gc10_both_installation_workflows_evaluate():
     fresh.validate_config(config)
 
 
-def test_multidisk_preparation_requires_exact_selection(monkeypatch, tmp_path):
+@pytest.mark.parametrize("disks", [{"system": "/dev/disk/by-id/other"}, {"system": "/dev/system", "data": "/dev/data"}])
+def test_preparation_requires_exact_selection(monkeypatch, tmp_path, disks):
     import yaml
 
     value = spec("disposable")
@@ -487,7 +488,7 @@ def test_multidisk_preparation_requires_exact_selection(monkeypatch, tmp_path):
     monkeypatch.setattr(
         migration,
         "evaluate",
-        lambda *a: {"disks": {"system": "/dev/system", "data": "/dev/data"}},
+        lambda *a: {"disks": disks},
     )
     monkeypatch.setattr(fresh, "validate_config", lambda c: None)
     monkeypatch.setattr(migration, "run", lambda *a, **k: pytest.fail("no build"))

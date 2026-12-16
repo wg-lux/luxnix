@@ -630,6 +630,7 @@ def test_native_host_commands_have_separate_validated_catalog() -> None:
         "rebuild-host-switch",
         "rebuild-host-boot",
         "install-prepared-encrypted-system",
+        "local-account-password",
         "setup-boot-password",
         "setup-remote-unlock",
         "setup-usb-unlock",
@@ -639,7 +640,7 @@ def test_native_host_commands_have_separate_validated_catalog() -> None:
         "luxnix-normalize-storage",
     }
     assert len(native) == len({entry["id"] for entry in native})
-    for name in ("setup-boot-password", "luxnix-normalize-storage"):
+    for name in ("setup-boot-password", "luxnix-normalize-storage", "local-account-password"):
         entry = next(item for item in native if item["id"] == name)
         assert entry["operator_confirmation_required"] is True
         assert entry["usage"].startswith("sudo luxnix-")

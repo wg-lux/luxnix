@@ -237,9 +237,9 @@ def test_register_from_install_or_cancel(context, monkeypatch, hosts):
     monkeypatch.setattr(guide.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(wizard, "parse_inventory", lambda path: (hosts, {}))
     calls = []
-    monkeypatch.setattr(wizard, "main", calls.append)
+    monkeypatch.setattr(wizard, "main", lambda args, **kw: calls.append((args, kw)))
     answers(monkeypatch, "q", "+")
     guide.main([])
     assert not calls
     guide.main([])
-    assert calls == [["--apply"]]
+    assert calls == [(["--apply"], {"registering": True})]

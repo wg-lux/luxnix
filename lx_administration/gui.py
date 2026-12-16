@@ -40,13 +40,8 @@ SSH_HINT = (
 )
 RECOVERY_DEVICE = "Recovery device (--device, optional)"
 TASKS = (
-    Task("Set up a machine", "Create or edit inventory, review changes and choose services.", ("wizard",)),
-    Task(
-        "Continue a machine setup",
-        "Resume a fresh installation at its next open step.",
-        ("wizard", "continue"),
-        HOST,
-    ),
+    Task("Install a new machine", "Register a machine or resume preparation. Disk erasure is separate.", ("install",)),
+    Task("Edit inventory", "Review machine settings and choose services.", ("wizard",)),
     Task("Configure networking", "Plan addresses or configure the installer connection.", ("wizard", "network")),
     Task(
         "Check an installer profile",
@@ -55,7 +50,7 @@ TASKS = (
         PROFILE,
     ),
     Task(
-        "Prepare a fresh installation",
+        "Build from an existing profile",
         "Build an installer for new or disposable disks. Erasure is a separate step.",
         ("install", "--profile"),
         PROFILE,

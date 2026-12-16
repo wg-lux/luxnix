@@ -89,15 +89,21 @@ def profile_main(argv: list[str]) -> None:
         if args.output.resolve().is_relative_to(checkout):
             parser.error("Keep hardware profiles outside the release checkout")
         spec = observe(checkout, args.host, *args.selection, hardware_uuid=args.hardware_uuid)
-        validate_profile(spec)
-        atomic_create_file(
-            destination=args.output,
-            content=[yaml.safe_dump(spec, sort_keys=False).encode()],
-            file_mode=0o600,
-        )
-        print(f"Review {args.output} for {args.host} ({len(spec['disks'])} disks). No installer built.")
+        write_profile(args.output, spec)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Profile creation stopped: {error}\n")
+
+
+def write_profile(output: Path, spec: dict) -> None:
+    if output.resolve().is_relative_to(Path.cwd()):
+        raise Error("Keep hardware profiles outside the release checkout")
+    validate_profile(spec)
+    atomic_create_file(
+        destination=output,
+        content=[yaml.safe_dump(spec, sort_keys=False).encode()],
+        file_mode=0o600,
+    )
+    print(f"Review {output} for {spec['host']} ({len(spec['disks'])} disks). No installer built.")
 
 
 def declared_arrays(config: dict) -> dict:
@@ -156,24 +162,13 @@ def prepare(profile: Path) -> str:
     config = migration.evaluate(checkout, spec["host"])
     validate_config(config)
     selected = {d["path"] for d in spec["disks"]}
-    if len(config["disks"]) == len(selected) == 1:
-        disk_name = next(iter(config["disks"]))
-        config["disks"] = {disk_name: spec["disks"][0]["path"]}
-    elif selected != set(config["disks"].values()):
+    if selected != set(config["disks"].values()) or len(selected) != len(config["disks"]):
         raise Error("Select every evaluated installation disk by its exact path")
-    overrides = "\n".join(
-        f"disko.devices.disk.${{{nix_string(name)}}}.device = "
-        f"lib.mkForce {nix_string(path)};"
-        for name, path in config["disks"].items()
-    )
     plan = {"spec": spec, "source": source, "config": config}
     # Nix owns the closure, Disko script and Python runtime in one retained bundle.
     expression = f"""let
       f = builtins.getFlake {nix_string("git+file://" + str(checkout))};
-      base = f.nixosConfigurations.{spec["host"]};
-      h = base.extendModules {{ modules = [({{ lib, ... }}: {{
-        {overrides}
-      }})]; }};
+      h = f.nixosConfigurations.{spec["host"]};
     in import (f.outPath + "/lx_administration/storage/fresh-installer.nix") {{
       pkgs = h.pkgs; source = f.outPath;
       inherit (h.config.system.build) diskoScript;

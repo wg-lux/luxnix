@@ -61,7 +61,7 @@ entrypoints:
     purpose: Evaluate independent native services, runtime separation, activation defaults and invalid configuration.
   - name: protected-apps
     file: protected-apps.nix
-    purpose: Evaluate container identity, mount dependencies and refusal of unguarded workloads.
+    purpose: Evaluate container identity, mount dependencies, loopback ports, Nginx routing and rejection of duplicate listeners.
   - name: image-staging-evaluation
     file: lx-annotate/test_image_staging_contract.py
     purpose: Evaluate standalone image staging defaults, unit ordering and refusal of unsupported profiles and overlapping mounts.

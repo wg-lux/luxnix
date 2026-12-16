@@ -5,7 +5,7 @@ This document covers hardware prerequisites and host-specific files required bef
 ## Prerequisites
 
 - An `x86_64-linux` target supported by the selected host configuration
-- A firmware mode supported by that configuration (UEFI or BIOS)
+- UEFI for fresh installations
 - At least one storage device (NVMe or SATA)
 - Optional USB stick for boot decryption
 - Optional FIDO2 key
@@ -40,6 +40,26 @@ system entry point:
 Inspect the imports in the generated `default.nix` before creating either
 adjacent file. An unused hardware file makes ownership less clear and does not
 affect evaluation.
+
+## Fresh installation without Devenv
+
+On a plain live USB, collect the [hardware record](boot-storage-quickstart.md#fresh-installation)
+at the target console. On the controller, create
+`systems/x86_64-linux/<host>/disks.nix` only if absent. For a single new
+system disk use this template. Replace the entire device string with the
+verified whole-disk link from the target.
+
+```nix
+{ config, lib, ... }:
+import ../fresh-layout.nix {
+  inherit config lib;
+  device = "/dev/disk/by-id/<confirmed-whole-disk>";
+}
+```
+
+[Prepare the private profile](boot-storage-quickstart.md#prepare-a-profile-manually)
+from the same record. Save it as `$HOME/<host>.yml` on the controller.
+Resume the guide by name. Never substitute a controller disk or a partition.
 
 ## Hardware-configuration workflow
 
