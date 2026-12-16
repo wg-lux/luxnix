@@ -55,6 +55,15 @@ Order matters: make the checks trustworthy first, then require them.
 
 ## Releases
 
+- [ ] **Blocker before running Ansible after the first `main` release:**
+  `ansible/site.yml` → role `managed` pulls `luxnix_branch` (`main`) into
+  `luxnix_dest` on all 12 `managed` hosts and its `Run nho` handler runs a plain
+  `sudo nixos-rebuild switch`, without the `safe-switch` rollback watchdog.
+  `main` is from 2025-09-11, so the first run after the release would switch
+  every managed host across about 870 commits at once. Until the handler is
+  removed or replaced, do not run `site.yml` (or its `managed` play) after
+  merging `prototype` into `main`; activate hosts one at a time with
+  `devenv shell safe-switch <host>`.
 - [ ] Copy the changed luxnix paragraph of BRANCHING.md to the other eight
   wg-lux repositories (the copies must stay identical).
 - [ ] After the first `prototype` → `main` merge, tag it `v<YYYY.MM.DD>` and
