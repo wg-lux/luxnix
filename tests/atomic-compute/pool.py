@@ -49,6 +49,11 @@ def test_pool(lx, root, worker_python, cluster=None):
     from lx_annotate.atomic_compute import AtomicCompute
 
     worker = Path(__file__).resolve().parents[2] / "packages/atomic-compute/worker.py"
+    subprocess.run(
+        [worker_python, worker, "--check-local", socket.gethostname(), root],
+        check=True,
+        timeout=100,
+    )
     with TemporaryDirectory() as directory, ExitStack() as stack:
         tmp = Path(directory)
         with socket.socket() as sock:
