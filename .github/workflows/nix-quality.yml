@@ -63,10 +63,10 @@ jobs:
           path: nix-quality-generators-junit.xml
           if-no-files-found: warn
 
-  # One `nix flake check` needs about 11 GB and is killed on a hosted runner.
-  # scripts/flake-eval.py evaluates each system, home, check, package and dev
-  # shell in its own process (about 2.6 GB at most), spread over four shards.
   flake-eval:
+    # One `nix flake check` needs about 11 GB and is killed on a hosted runner.
+    # scripts/flake-eval.py evaluates each system, home, check, package and dev
+    # shell in its own process (about 2.6 GB at most), spread over four shards.
     name: Flake evaluation ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
     timeout-minutes: 45
