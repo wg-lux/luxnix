@@ -116,3 +116,27 @@ def test_streamable_migration_uses_the_deployed_system_command():
         "environment.systemPackages = "
         "[ lxAnnotateMigrateVideoStreamableStorageScript ];"
     ) in module
+
+
+def test_migration_preserves_bounded_arguments_and_rejects_unknown_hosts(monkeypatch):
+    import os
+    import shlex
+    import sys
+
+    import pytest
+
+    script = (REPO_ROOT / "scripts/lx-annotate-streamable-migration.sh").read_text()
+    controller = script.split("exec uv run python -c '", 1)[1].rsplit("' ", 1)[0]
+    monkeypatch.chdir(REPO_ROOT)
+    calls = []
+    monkeypatch.setattr(os, "execvp", lambda _, args: calls.append(args))
+    scope = ["--video-id", "34", "--include-processed", "--hash", "a b; echo"]
+    monkeypatch.setattr(sys, "argv", ["-c", "gc-06", *scope])
+    exec(controller, {})
+    command = calls.pop()
+    assert "-oStrictHostKeyChecking=yes" in command
+    assert shlex.split(command[-1])[7:] == scope
+    monkeypatch.setattr(sys, "argv", ["-c", "all", "--apply"])
+    with pytest.raises(SystemExit, match="inventory host"):
+        exec(controller, {})
+    assert not calls

@@ -37,6 +37,7 @@ def test_browser_environment_exit_status_and_tunnel_cleanup(
         monkeypatch.setenv("LD_LIBRARY_PATH", library_path)
     monkeypatch.setenv("DISPLAY", ":99")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr(tunnel, "ssh_destination", lambda host: [host])
     ssh = Mock()
     ssh.poll.return_value = None
     browser = Mock(returncode=browser_status)
@@ -51,9 +52,9 @@ def test_browser_environment_exit_status_and_tunnel_cleanup(
     target = tunnel.Target("node-a", "lx-annotate.local", "login.example.org")
     if browser_status:
         with pytest.raises(tunnel.TunnelError, match="Firefox exited with status 1"):
-            tunnel.run_session(target, "/", 4000, True)
+            tunnel.run_session(target, "/", 4000, True, "")
     else:
-        assert tunnel.run_session(target, "/", 4000, True) == 0
+        assert tunnel.run_session(target, "/", 4000, True, "") == 0
 
     ssh_call, browser_call = popen.call_args_list
     assert "env" not in ssh_call.kwargs
@@ -139,11 +140,13 @@ def test_unsafe_configured_name_is_rejected(tmp_path: Path) -> None:
 
 
 def test_tunnel_binds_loopback_and_fails_on_refused_forward() -> None:
-    command = tunnel.ssh_tunnel_command("node-a", 4000)
+    command = tunnel.ssh_tunnel_command("gc-06", 4000)
 
     assert command[:5] == ["ssh", "-N", "-T", "-D", "127.0.0.1:4000"]
     assert "ExitOnForwardFailure=yes" in command
-    assert command[-1] == "node-a"
+    assert command[-1].startswith("admin@")
+    assert "-oStrictHostKeyChecking=yes" in command
+    assert "-oBatchMode=yes" in command
     assert not any(option in command for option in ("-A", "-R", "-g"))
 
 
@@ -188,7 +191,8 @@ def _socks_server(reply: bytes) -> tuple[int, list[bytes]]:
 def test_tunnel_check_requests_the_name_not_a_local_address() -> None:
     port, requests = _socks_server(b"\x05\x00\x00\x01" + bytes(6))
 
-    tunnel.socks_connect_check(port, "lx-annotate.local")
+    with pytest.raises(tunnel.ssl.SSLError):
+        tunnel.socks_connect_check(port, "lx-annotate.local", "invalid PEM")
 
     assert requests == [b"\x05\x01\x00\x03\x11lx-annotate.local\x01\xbb"]
 
@@ -198,7 +202,7 @@ def test_refused_forward_names_the_missing_host_option(reply: bytes) -> None:
     port, _ = _socks_server(reply)
 
     with pytest.raises(tunnel.TunnelError, match="sshTunnel.enable"):
-        tunnel.socks_connect_check(port, "lx-annotate.local")
+        tunnel.socks_connect_check(port, "lx-annotate.local", "")
 
 
 def test_stopped_application_aborts_and_hub_outage_warns(capsys) -> None:

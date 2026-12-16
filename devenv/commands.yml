@@ -459,7 +459,7 @@ commands:
     summary: Open one host's lx-annotate browser UI through a scoped SSH tunnel for annotation and hub export.
     risk: remote-read-only
     operator_confirmation_required: false
-    usage: devenv shell lx-annotate-tunnel <host> [--hub-export | --page <path>] [--port <port>] [--no-browser] [--dry-run]
+    usage: devenv shell lx-annotate-tunnel <host> [--hub-export | --page <path>] [--port <port>] [--no-browser | --check | --dry-run]
     implementation: scripts/lx-annotate-tunnel.py
     documentation: docs/lx-annotate-remote-tunnel.md
     prerequisites:

@@ -20,6 +20,16 @@ Keycloak account, work as you would locally, and close the window to end the
 tunnel. Run the command again with another host for a second, independent
 window.
 
+## Verify access before signing in
+
+Run `devenv shell lx-annotate-tunnel gc-06 --check` with the intended site.
+The wrapper uses the unique inventory IP, admin account and verified Ed25519
+pin in `conf/ssh-host-keys/known_hosts`. Both SSH sessions ignore user aliases.
+The check opens a temporary loopback tunnel, validates the HTTPS hostname and
+certificate against the public certificate obtained over pinned SSH, then exits
+without opening a browser. Missing pins require independent host verification.
+This check does not exercise Keycloak, clinical permissions or playback.
+
 ## Windows and macOS operator access
 
 The automated Firefox launcher uses Linux and XWayland. The following
@@ -168,6 +178,7 @@ works but nothing is sent until an administrator restores them.
 | `--hub-export` | Start on `/hub-export`. |
 | `--page <path>` | Start on another absolute path. |
 | `--port <port>` | Use a fixed loopback port instead of a free one. |
+| `--check` | Verify SSH, scoped forwarding and HTTPS, then disconnect. |
 | `--no-browser` | Hold the tunnel open and print the SOCKS endpoint for a manually configured browser profile. |
 | `--dry-run` | Print the resolved host, URL, SSH command and profile path without connecting. |
 

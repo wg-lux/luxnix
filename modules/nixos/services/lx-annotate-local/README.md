@@ -345,11 +345,24 @@ dispatchers. A successful exit confirms that eligible work was selected and
 queued; only a terminal worker result and a `ready` artifact establish that the
 video is playable.
 
-The module exposes a manual migration unit for backfilling existing videos into
-the streamable protected subtree:
+For on-demand storage migration, start with a bounded preview from a controller
+with the inventory host, unique VPN address and independently verified Ed25519
+pin in `conf/ssh-host-keys/known_hosts`. Run from the LuxNix checkout.
 
-- rebuild
-- run `systemctl start lx-annotate-storage-migration`
+```console
+devenv shell lx-annotate-streamable-migration gc-10 --limit 5 --include-processed --json
+```
+
+Choose the target explicitly. Verify the encrypted mount, active service
+environment and master-key check on that host. Inspect the preview privately.
+For a single video, substitute `--video-id` and its local numeric ID for the
+limit. Without scope flags the backend includes raw, processed, reports and
+streamable artifacts. Only after approval, repeat the same scope with
+`--apply`, then repeat the preview to verify the result. A disabled destructive
+migration gate requires review of `temporal_frame_contract` and
+`clinical_frame_quality`. Never bypass that gate. The manual command
+`sudo systemctl start lx-annotate-storage-migration.service` applies all scopes
+immediately and must never be used for a preview.
 
 The module also exposes a dedicated manual post-deploy acceptance unit:
 
@@ -365,13 +378,6 @@ legacy deletion and apply remain subject to the Endoreg feature-tracker gates in
 `feature-tracking/VideoStorageNormalization.yml`.
 The unit is manual and has no boot target or timer. Calling the deployed helper
 without `--apply` produces a dry-run report.
-
-For bounded runs with command arguments from the admin machine, use the Devenv
-entry point. It invokes the same deployed helper as the systemd unit:
-
-```console
-devenv shell lx-annotate-streamable-migration <host> --video-id 34 --include-processed
-```
 
 `lx-annotate-acceptance.service` runs the deployed Django system checks with the
 real LuxNix environment, verifies encrypted storage round-trips without
