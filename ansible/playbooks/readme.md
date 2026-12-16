@@ -15,6 +15,13 @@ only when changing every matching inventory host is deliberate and authorized.
 Passing `--check --diff` previews the main playbook, but review the reported
 tasks before assuming that every role supports Ansible check mode completely.
 
+`site.yml` does not activate systems. Its `managed` play updates the production
+checkout (`luxnix_dest`, branch `luxnix_branch`) on the `managed` hosts, but
+the handlers that ran a plain `nixos-rebuild switch` and `nh home switch`
+afterwards are no longer notified, because they bypassed the rollback watchdog.
+Activate a host with `devenv shell safe-switch <host>`.
+`tests/test_managed_role_activation.py` fails if a task notifies them again.
+
 ## Common workflow
 
 1. Check SSH and remote command execution without changing the host:

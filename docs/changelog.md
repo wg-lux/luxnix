@@ -21,6 +21,10 @@
   `keycloakHost` and `postgres.main` roles open their ports only on the VPN
   interface; on s-02 the global firewall now allows only 80 and 443. Confirm no
   client reaches these ports over the LAN before activating s-02.
+- **`run-ansible` (`ansible/site.yml`) no longer switches hosts.** Its `managed`
+  play still updates the production checkout, but no longer runs
+  `nixos-rebuild switch` and `nh home switch` afterwards, which bypassed the
+  rollback watchdog. Activate each host with `devenv shell safe-switch <host>`.
 - **git is installed on every host** through the common role, so root, Ansible
   `become` and deployment checkouts have it. **GitHub CLI** (`cli.programs.gh`)
   is enabled for admin homes in `group_home_cli` and acts as git's credential
