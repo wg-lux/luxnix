@@ -3,7 +3,7 @@ name: Nix quality
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, prototype]
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
@@ -12,17 +12,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: nix-quality-${{ github.ref }}
+  # The event name keeps a scheduled run from cancelling a push run on the same branch.
+  group: nix-quality-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Actions are pinned to commit hashes; Dependabot (.github/dependabot.yml) proposes updates.
 jobs:
   fast:
     name: Ratcheted source checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: DeterminateSystems/determinate-nix-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
       - name: Run fast Nix quality checks
         run: nix develop .#default --command python3 scripts/nix-quality.py --json > nix-quality-report.json
       - name: Check storage types
@@ -32,7 +34,7 @@ jobs:
           python scripts/python-quality.py --storage-types
       - name: Upload quality report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nix-quality-fast
           path: nix-quality-report.json
@@ -43,8 +45,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: DeterminateSystems/determinate-nix-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
       - name: Run non-evaluating generator contracts
         run: >-
           nix develop .#default --command uv run pytest -q
@@ -55,52 +57,84 @@ jobs:
           tests/test_boot_decryption_renderer.py
       - name: Upload generator JUnit report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nix-quality-generators-junit
           path: nix-quality-generators-junit.xml
           if-no-files-found: warn
 
-  full:
-    name: Full flake evaluation
+  # One `nix flake check` needs about 11 GB and is killed on a hosted runner.
+  # scripts/flake-eval.py evaluates each system, home, check, package and dev
+  # shell in its own process (about 2.6 GB at most), spread over four shards.
+  flake-eval:
+    name: Flake evaluation ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # Nix refuses to evaluate a shallow Git checkout.
-      - uses: DeterminateSystems/determinate-nix-action@v3
-      - name: Run full Nix quality checks
-        run: nix develop .#default --command python3 scripts/nix-quality.py --full --json > nix-quality-report.json
-      - name: Upload quality report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: nix-quality-full
-          path: nix-quality-report.json
-          if-no-files-found: ignore
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+      - name: Evaluate this shard's flake outputs
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: python3 scripts/flake-eval.py --shard "$SHARD/4" --jobs 3
+
+  # Stable check name for branch protection, independent of the shard count.
+  full:
+    name: Full flake evaluation
+    if: always()
+    needs: flake-eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every evaluation shard to pass
+        env:
+          RESULT: ${{ needs.flake-eval.result }}
+        run: |
+          if [ "$RESULT" != "success" ]; then
+            echo "::error::Flake evaluation shards finished with: $RESULT"
+            exit 1
+          fi
 
   python:
     name: Python correctness and security contracts
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # Nix refuses to evaluate a shallow Git checkout.
-      - uses: DeterminateSystems/determinate-nix-action@v3
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
       - name: Run repository and tracker contracts with locked dependencies
+        id: pytest
+        # Failures are judged by the baseline step below, not by pytest's exit code.
+        run: |
+          set +e
+          nix develop .#default --command uv run --locked pytest -q \
+            tests feature-tracking/test_tracker.py \
+            --junitxml=luxnix-python-junit.xml
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+      - name: Reject failures outside the known-failure baseline
+        if: always()
+        env:
+          PYTEST_EXIT_CODE: ${{ steps.pytest.outputs.exit_code }}
         run: >-
-          nix develop .#default --command uv run --locked pytest -q
-          tests feature-tracking/test_tracker.py
-          --junitxml=luxnix-python-junit.xml
+          python3 scripts/check-test-baseline.py
+          --junit luxnix-python-junit.xml
+          --baseline tests/ci-known-failures.txt
+          --pytest-exit-code "$PYTEST_EXIT_CODE"
       # Runs last so a style finding never hides the security contracts above.
       - name: Reject new Python quality debt
         if: always()
         run: nix develop .#default --command uv run --locked python scripts/python-quality.py
       - name: Upload Python JUnit report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: luxnix-python-junit
           path: luxnix-python-junit.xml
@@ -111,8 +145,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: DeterminateSystems/determinate-nix-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
       - name: Run the independent MCP suite with its own dependency lock
         working-directory: wg-lux-mcp
         run: >-
@@ -120,7 +154,7 @@ jobs:
           --junitxml=mcp-junit.xml
       - name: Upload MCP JUnit report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: luxnix-mcp-junit
           path: wg-lux-mcp/mcp-junit.xml

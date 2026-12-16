@@ -50,6 +50,12 @@ entrypoints:
   - name: nix-quality
     file: nix-quality.py
     purpose: Inspect nix quality ownership and interfaces.
+  - name: flake-eval
+    file: flake-eval.py
+    purpose: Evaluate every flake output target in its own nix eval process, optionally one CI shard.
+  - name: test-baseline
+    file: check-test-baseline.py
+    purpose: Fail CI only on Python test failures that are not in tests/ci-known-failures.txt.
   - name: manual-operation-catalog
     file: manual-operations.yml
     purpose: Inspect manual operation catalog ownership and interfaces.
