@@ -15,10 +15,10 @@ entrypoints:
     purpose: Push a verified operator helper and settings, build the host-bound RAM bundle under normal target Nix trust, and start through the existing typed kexec workflow without manually entered store paths.
   - name: fresh-install
     file: fresh_install.py
-    purpose: Build an immutable single or multidisk fresh installer, admit explicit disk erasure, resume verified installation without formatting and inspect existing encrypted storage without migration state.
+    purpose: Build and guide a single or multidisk live installation, detect existing journals, stage a first administrator hash on encrypted media, admit explicit disk erasure, resume verified installation without formatting and inspect existing encrypted storage without migration state.
   - name: fresh-installer-bundle
     file: fresh-installer.nix
-    purpose: Package pinned closure, Disko script, public hardware plan and Python runtime without credentials.
+    purpose: Package the pinned closure, Disko script, hardware plan and Python runtime as a bundle or local-console installer ISO without provisioning credentials.
   - name: migration-boot
     file: migration_boot.py
     purpose: Discover reusable build settings; prepare fresh console-approved images and verify or arm their one-shot firmware boot in one command; admit signed or console-approved bundles without rebooting or encrypting; hold the migration default during conversion and hand it to the encrypted generation; retain optional kexec with a pinned SSH host key.
@@ -37,12 +37,15 @@ entrypoints:
   - name: boot-guide
     file: boot_guide.py
     purpose: One resumable command for the current host that measures what it can, prepares custody and optional application backups, then offers attended one-shot RAM startup.
+  - name: encryption-guide
+    file: encryption_guide.py
+    purpose: Detect the saved in-place encryption state, offer its one next command and let the operator pick a recovery drive. Never changes a disk itself; the selected command keeps its approvals.
   - name: in-place-encryption
     file: in_place.py
     purpose: Encrypt independent Btrfs root and data partitions in place with LUKS2, resume interruptions, enroll secondary keys on encrypted root, move container data onto its destination filesystem and retire containers after acceptance.
   - name: secret-preflight
     file: secret_preflight.py
-    purpose: Verify required secrets on independent encrypted custody, prepare a separate passphrase-encrypted controller key when guided, and write the receipt recovery review requires.
+    purpose: Verify required secrets on independent encrypted custody, verify the passphrase-encrypted controller key interactively without a prompt deadline, and write the receipt recovery review requires.
   - name: disk-password-custody
     file: password_custody.py
     purpose: Privately prompt and disclose verified disk credentials once until acknowledged, with receipts bound to encrypted vault records.
@@ -61,9 +64,12 @@ entrypoints:
   - name: independent-recovery-custody
     file: recovery_custody.py
     purpose: Prepare dedicated age identities and verify independently decryptable recovery envelopes without replacing originals.
+  - name: recovery-usb
+    file: recovery_usb.py
+    purpose: Prepare one removable USB stick selected by number or by-id path with typed erase approval, identity checks and ext4 verification. Never start conversion.
   - name: recovery-media
     file: recovery_media.py
-    purpose: Discover existing external filesystems, verify independent writable recovery media and prepare private setup state without formatting.
+    purpose: Discover external filesystems, describe why other disks are unusable, diagnose unsupported selections, verify independent writable recovery media and prepare private setup state without formatting.
   - name: boot-setup-guidance
     file: boot-setup-guidance.yml
     purpose: Explain each required human recovery and acceptance assessment without automatically approving evidence.

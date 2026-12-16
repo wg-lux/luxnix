@@ -5,6 +5,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import stat
 import subprocess
@@ -185,6 +186,7 @@ def test_apply_arms_only_once_and_retains_normal_default(stage):
     boot.stage(args)
     boot.stage(args)
     assert variables["LoaderEntryOneShot"].startswith("luxnix-migration-test-host-")
+    assert sum("set-oneshot" in call for call in calls) == 1
     assert (
         args.esp / "loader/loader.conf"
     ).read_text() == "default nixos-generation-*\n"
@@ -211,6 +213,50 @@ def test_foreign_oneshot_preserved(stage):
         boot.stage(args)
     assert variables["LoaderEntryOneShot"] == "other-recovery.conf"
     assert not (args.esp / "EFI").exists()
+
+
+@pytest.mark.parametrize("case", [
+    "update", "decline", "preview", "race", "no-tty", "edited", "tampered",
+    "hardware_uuid", "host", "target_serials", "recovery", "boot_trust",
+])
+def test_pending_console_entry_update(stage, spec, monkeypatch, case):
+    args, variables, calls = stage
+    args.apply = args.allow_unverified_boot = True
+    spec["boot_trust"] = "local-console"
+    boot.stage(args)
+    previous = variables["LoaderEntryOneShot"]
+    config = args.esp / "loader/entries" / previous
+    image = next((args.esp / "EFI/LuxNixMigration").iterdir())
+    old = copy.deepcopy(spec)
+    if case in {"hardware_uuid", "host", "target_serials", "recovery", "boot_trust"}:
+        old[case] = "different"
+    if case == "edited":
+        config.write_text("other entry")
+    if case == "tampered":
+        image.write_bytes(b"changed")
+    before = {p: p.read_bytes() for p in (config, image)}
+    spec["revision"] = "d" * 40
+    args.image.write_bytes(b"next release")
+    args.sha256 = boot.digest(args.image)
+    args.apply = case != "preview"
+    monkeypatch.setattr(boot, "image_spec", lambda path: old if path == image else spec)
+    monkeypatch.setattr(boot.sys.stdin, "isatty", lambda: case != "no-tty")
+
+    def confirm(prompt):
+        assert case in {"update", "decline", "race"}
+        if case == "race":
+            variables["LoaderEntryOneShot"] = "foreign.conf"
+        return "" if case == "decline" else f"UPDATE {args.host}"
+
+    monkeypatch.setattr("builtins.input", confirm)
+    calls.clear()
+    with contextlib.nullcontext() if case in {"update", "preview"} else pytest.raises(ValueError):
+        boot.stage(args)
+    expected = boot.entry_name(args.host, args.sha256) if case == "update" else previous
+    assert variables["LoaderEntryOneShot"] == ("foreign.conf" if case == "race" else expected)
+    assert sum("set-oneshot" in call for call in calls) == (case == "update")
+    assert not any("set-default" in call or "reboot" in call for call in calls)
+    assert {p: p.read_bytes() for p in before} == before
 
 
 def test_insufficient_esp_space_never_publishes(stage, monkeypatch):
@@ -588,6 +634,15 @@ def test_unverified_admission_requires_exact_physical_approval(
             boot.admit(args)
 
 
+def test_recovery_access_uses_reviewed_settings_and_handles_console_only(spec):
+    spec["policy"]["ssh_port"] = 2223
+    hint = boot.recovery_access(spec)
+    assert "root@192.0.2.10 on port 2223 from 192.0.2.1/32" in hint
+    assert "fingerprint" in hint
+    assert "Console only" in boot.recovery_access(spec | {"authorized_keys": []})
+    assert "Console only" in boot.recovery_access(spec | {"controller_cidr": "127.0.0.1/32"})
+
+
 def test_console_mode_still_checks_hardware_and_ram(spec, monkeypatch):
     spec["boot_trust"] = "local-console"
     monkeypatch.setattr(
@@ -954,11 +1009,13 @@ def test_short_stage_rejects_mixed_or_partial_artifact_inputs(local_bundle):
     assert not calls
 
 
-def test_short_stage_tampered_payload_cannot_arm_boot(local_bundle):
+def test_short_stage_tampered_payload_cannot_arm_boot(local_bundle, capsys):
     command, bundle, args, variables, calls = local_bundle
     (bundle / "migration.squashfs").write_bytes(b"tampered")
     with pytest.raises(SystemExit):
         boot.main(command + ["--apply"])
+    message = capsys.readouterr().err
+    assert "sudo bootctl status" in message and "--apply" not in message
     assert "LoaderEntryOneShot" not in variables
 
 
@@ -1001,6 +1058,7 @@ def test_prepare_uses_fresh_artifacts_and_preserves_stage_gates(
         boot.main(invocation)
         assert len(set(built)) == 2
         assert ("LoaderEntryOneShot" in variables) is apply
+    assert all(not output.parent.exists() for output in built)
     assert not any("set-default" in call or "reboot" in call for call in calls)
 
 
@@ -1016,7 +1074,7 @@ def test_prepare_requires_local_target_and_explicit_console_trust(monkeypatch, e
 
 @pytest.mark.parametrize("changed_source", [False, True])
 def test_prepare_builds_reviewed_bundle_before_privileged_staging(
-    local_bundle, monkeypatch, spec, changed_source
+    local_bundle, monkeypatch, spec, changed_source, capsys
 ):
     command, bundle, args, variables, calls = local_bundle
     spec.update(boot_trust="local-console", console="tty1")
@@ -1045,9 +1103,16 @@ def test_prepare_builds_reviewed_bundle_before_privileged_staging(
         assert error.value.code == 1
         assert "LoaderEntryOneShot" not in variables
         assert not calls
+        assert boot.recovery_access(unsigned) not in capsys.readouterr().out
     else:
         boot.main(invocation)
+        assert boot.recovery_access(unsigned) in capsys.readouterr().out
         assert "LoaderEntryOneShot" in variables
+        monkeypatch.setattr(boot.shutil, "copyfile", lambda *a: pytest.fail("unnecessary copy"))
+        approved = []
+        boot.main(invocation, before_stage=lambda image, sha: approved.append((image, sha)))
+        assert approved == [(spec, boot.digest(bundle / "migration.efi"))]
+        assert sum("set-oneshot" in call for call in calls) == 1
 
 
 @pytest.fixture
@@ -1516,12 +1581,33 @@ def test_the_hardware_uuid_is_read_through_sudo_for_an_operator(monkeypatch):
         boot.subprocess,
         "run",
         lambda argv, **kw: calls.append(argv)
-        or SimpleNamespace(stdout="E0118E2D-E0C4-9844-A4EB-9FE2B5747B0D\n"),
+        or SimpleNamespace(stdout=b"E0118E2D-E0C4-9844-A4EB-9FE2B5747B0D\n"),
     )
     assert boot.hardware_uuid() == "e0118e2d-e0c4-9844-a4eb-9fe2b5747b0d"
     assert calls == [
         ["sudo", "--", "/nix/store/x/bin/cat", "/sys/class/dmi/id/product_uuid"]
     ]
+
+
+def test_loader_reads_only_elevate_one_shot_for_operator(tmp_path, monkeypatch):
+    monkeypatch.setattr(boot.sb, "EFIVARS", tmp_path)
+    name = "LoaderEntryOneShot"
+    path = tmp_path / f"{name}-{boot.LOADER_GUID}"
+    monkeypatch.setattr(boot, "_sudo_read", lambda _: pytest.fail("unexpected sudo"))
+    assert boot.loader_variable(name) is None
+    path.write_bytes(bytes(4) + "selected.conf\0".encode("utf-16-le"))
+    assert boot.loader_variable(name) == "selected.conf"
+
+    def denied(path):
+        raise PermissionError(path)
+
+    monkeypatch.setattr(Path, "read_bytes", denied)
+    monkeypatch.setattr(boot.os, "geteuid", lambda: 1000)
+    with pytest.raises(PermissionError):
+        boot.loader_variable("LoaderEntryDefault")
+    monkeypatch.setattr(boot.os, "geteuid", lambda: 0)
+    with pytest.raises(PermissionError):
+        boot.loader_variable(name)
 
 
 def test_store_tool_executes_the_multicall_command(tmp_path):
@@ -1588,6 +1674,33 @@ def test_kexec_flags_an_unverifiable_off_subnet_controller(spec, monkeypatch):
     assert boot.require_controller_session(spec) is None
 
 
+def test_guided_stage_failure_prints_replayable_preview(local_bundle, monkeypatch, spec, capsys):
+    command, bundle, args, variables, calls = local_bundle
+    spec["boot_trust"] = "local-console"
+    monkeypatch.setattr(boot.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(boot, "build", lambda fresh: setattr(fresh, "output", bundle))
+
+    def fail(argv, **kwargs):
+        raise subprocess.CalledProcessError(1, argv)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(boot.subprocess, "run", fail)
+        with pytest.raises(subprocess.CalledProcessError) as error:
+            boot.main(
+                ["prepare", *command[1:], "--allow-unverified-boot", "--apply"],
+                before_stage=lambda *_: None,
+            )
+    preview = shlex.split(capsys.readouterr().out.splitlines()[-1])
+    assert preview[:3] == ["devenv", "shell", "migration-boot"]
+    actual = error.value.cmd
+    assert actual[actual.index("stage"):] == [*preview[3:], "--apply"]
+    assert "--apply" not in preview
+    monkeypatch.setattr(boot.os, "geteuid", lambda: 0)
+    boot.main(preview[3:])
+    assert "LoaderEntryOneShot" not in variables
+    assert not (args.esp / "EFI").exists()
+
+
 def test_guided_stage_rejects_image_changed_after_approval(
     local_bundle, monkeypatch, spec
 ):
@@ -1596,6 +1709,7 @@ def test_guided_stage_rejects_image_changed_after_approval(
     built = []
 
     def build(fresh):
+        fresh.output = args.image.parent / "verified-output"
         fresh.output.mkdir()
         image = fresh.output / "migration.efi"
         image.write_bytes(args.image.read_bytes())

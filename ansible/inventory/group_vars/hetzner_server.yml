@@ -1,3 +1,9 @@
-group_roles: {}
+---
+# Hetzner servers are reachable via static public IP (before the VPN and as
+# fallback). Use the dedicated Hetzner key for SSH, not the VPN ed25519 key.
+ansible_ssh_private_key_file: ~/.ssh/ssh-hetzner-main_openssh
+
+group_roles:
+  hetzner.enable: "true"
 group_services: {}
 group_luxnix: {}

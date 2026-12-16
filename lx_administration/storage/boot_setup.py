@@ -276,11 +276,21 @@ def confirmation(plan: dict, *, recover: bool = False) -> None:
             + (
                 "Verify the existing layout; no formatter will run.\n"
                 if recover
-                else "Encrypt the root partition below in place. Nothing is "
-                "formatted, but a tested backup is your only protection against "
+                else "Encrypt the root partition below in place. A tested backup "
+                "is your only protection against "
                 "hardware failure during the conversion.\n"
             )
         )
+        if not recover:
+            from lx_administration.storage import in_place
+
+            for device in plan["config"]["in_place"]["swap_partitions"]:
+                action = (
+                    "erase plaintext swap and create encrypted swap"
+                    if device == in_place.planned_swap(plan["config"])
+                    else "erase plaintext swap"
+                )
+                terminal.write(f"{device}: {action} if plaintext. Existing LUKS is preserved.\n")
         show_target(plan["spec"], stream=terminal)
         terminal.write(
             "Old boot generations cannot open an encrypted root. "
@@ -361,23 +371,50 @@ def provision(
         encrypt_in_place(state, plan, progress, record, disks, apply=apply)
 
 
+def prepare_planned_swap(config: dict, device: str, root: Path, kind: str) -> None:
+    from lx_administration.storage import in_place
+
+    if (
+        kind == "crypto_LUKS"
+        and in_place.planned_swap(config, optional_only=True)
+        and not (root / "etc/luks-keys/cryptswap.key").exists()
+    ):
+        print("Warning: optional swap key unavailable. Leaving swap closed.", file=sys.stderr)
+        return
+    in_place.prepare_swap(device, root, approved_kind=kind)
+
+
 def encrypt_in_place(
     state: Path, plan: dict, progress: dict, record: Journal, disks: set, *, apply: bool
 ) -> None:
     from lx_administration.storage import boot_password, in_place
 
-    layout = plan["config"]["in_place"]
+    config = plan["config"]
+    layout = config["in_place"]
+    swap = in_place.planned_swap(config)
+    optional = in_place.planned_swap(config, optional_only=True)
+    if swap:
+        # Never pass managed swap to the legacy plaintext eraser, even if deferred.
+        layout = dict(layout, swap_partitions=[p for p in layout["swap_partitions"] if p != swap])
     for device in [
         layout["root_device"],
         *layout["swap_partitions"],
         *(v["device"] for v in layout.get("secondary", [])),
     ]:
         if not migration.device_disks(device) <= disks:
-            raise migration.MigrationError(
-                "An evaluated root, data or swap partition is outside the selected "
-                "disks"
-            )
+            raise migration.MigrationError("An evaluated partition is outside the selected disks")
     migration.verify_unmounted_targets(plan)
+    swap_target = None
+    if swap:
+        try:
+            swap_device = str(Path(swap).resolve(strict=True))
+            if not migration.device_disks(swap_device) <= disks:
+                raise migration.MigrationError("Swap is outside the selected disks")
+            swap_target = swap_device, in_place.swap_kind(swap_device)
+        except (FileNotFoundError, in_place.InPlaceError) as error:
+            if not optional:
+                raise
+            print(f"Warning: leaving optional swap untouched: {error}", file=sys.stderr)
     before = snapshot_disks(plan)
     condition = in_place.root_state(layout["root_device"])
     # The slow read-only check comes first: a filesystem that cannot be converted
@@ -440,6 +477,11 @@ def encrypt_in_place(
         if migration.probe_disks(plan) != disks:
             raise migration.MigrationError("Disk identity changed during encryption")
         identities = migration.verify_layout(plan, disks)
+        if swap and swap_target:
+            swap_device, swap_kind = swap_target
+            if str(Path(swap).resolve(strict=True)) != swap_device or not migration.device_disks(swap_device) <= disks:
+                raise migration.MigrationError("Swap partition changed during encryption")
+            prepare_planned_swap(config, swap_device, Path("/mnt"), swap_kind)
         save_journal(state, record, phase=Phase.COMPLETE, mounts=identities)
         lifecycle.advance(
             state,
@@ -802,6 +844,15 @@ def prepared_mounts(state: Path) -> dict:
                     fix="keep the recovery drive connected and have an administrator "
                     "compare the disks with `luxnix-migration status` before retrying",
                 )
+            swap = in_place.planned_swap(plan["config"])
+            if swap:
+                optional = in_place.planned_swap(plan["config"], optional_only=True)
+                if optional and not Path(swap).exists():
+                    print("Warning: optional swap partition is absent.", file=sys.stderr)
+                else:
+                    if not migration.device_disks(swap) <= disks:
+                        raise migration.MigrationError("Swap is outside the selected disks")
+                    prepare_planned_swap(plan["config"], swap, root, "crypto_LUKS")
             success("Reopened the encrypted filesystems from the saved plan.")
     return recorded
 
@@ -835,12 +886,13 @@ def advance(
     return next_step(state)
 
 
-def save_plan(spec: dict, state: Path) -> None:
+def save_plan(spec: dict, state: Path, *, active: Path | None = None) -> None:
     plan = migration.plan_spec(spec, state)
     prepare(state)
     if not migration.installer_environment():
-        migration.publish_source(state, plan)
-    success(PLAN_SAVED)
+        migration.publish_source(active or state, plan)
+    if active is None:
+        success(PLAN_SAVED)
 
 
 SELECTING_DOC = "docs/boot-storage-migration.md#selecting-a-host-for-migration"
@@ -913,13 +965,17 @@ def live_root_is_luks2() -> bool:
         return False
 
 
+class AlreadyEncrypted(migration.MigrationError):
+    """The local root is LUKS2 and there is no configured conversion to resume."""
+
+
 def refuse_encrypted_root(host: str) -> None:
     """Stop before planning a conversion for a host with nothing to convert."""
     if socket.gethostname().split(".", 1)[0] != host or not live_root_is_luks2():
         return
-    raise migration.MigrationError(
-        f"Root on {host} is already LUKS2-encrypted and it has no migration plan; "
-        "there is nothing to convert and nothing was planned",
+    raise AlreadyEncrypted(
+        f"Root on {host} is already LUKS2-encrypted and it has no migration plan. "
+        "No conversion needed.",
         fix=f"devenv shell luxnix inspect {host} verifies the encrypted mounts, "
         "secondary keys and administrator hash without changing anything. For "
         f"unlocking without a console see {REMOTE_UNLOCK_DOC}",
@@ -1023,7 +1079,7 @@ def refresh_plan(state: Path, spec: dict) -> None:
 
 
 def _refresh_plan(state: Path, spec: dict) -> None:
-    from lx_administration.storage import secret_preflight
+    from lx_administration.storage.migration_boot import SETTINGS_FILE
 
     plan = saved_plan(state)
     if plan is None:
@@ -1033,10 +1089,9 @@ def _refresh_plan(state: Path, spec: dict) -> None:
         key for key in saved_spec.keys() | spec.keys()
         if saved_spec.get(key) != spec.get(key)
     )
-    untouched = False
-    if plan_has_started(state):
-        untouched = stopped_before_any_change(state)
-    if plan_has_started(state) and not untouched:
+    started = plan_has_started(state)
+    untouched = started and stopped_before_any_change(state)
+    if started and not untouched:
         if changed:
             raise migration.MigrationError(
                 f"Autoconf changed {', '.join(changed)} after this plan started; "
@@ -1050,19 +1105,22 @@ def _refresh_plan(state: Path, spec: dict) -> None:
         migration.source_identity(Path(spec["checkout"])) == plan["source"]
     ):
         return
-    kept = state.with_name(f"{state.name}.superseded-{uuid4().hex[:8]}")
-    if secret_preflight.privileged("mv", "-n", str(state), str(kept)).returncode:
-        raise migration.MigrationError(f"Could not move {state} aside; nothing changed")
-    print(
-        "\nThe checkout or Autoconf changed "
-        + (
-            "and the earlier run stopped before any disk change"
-            if untouched
-            else "before this plan started"
+    # Build beside the active plan. The exchange publishes plan, progress and
+    # journal together and leaves the previous evidence in private history.
+    history = state.parent / ".plan-history"
+    history.mkdir(mode=0o700, exist_ok=True)
+    migration.private_path(history, directory=True)
+    candidate = history / f"{state.name}-{plan['plan_id'][:12]}-{uuid4().hex[:8]}"
+    save_plan(spec, candidate, active=state)
+    settings = state / SETTINGS_FILE
+    if not changed and settings.exists():
+        migration.private_path(settings)
+        atomic_create_file(
+            destination=candidate / SETTINGS_FILE, content=[settings.read_bytes()], file_mode=0o600
         )
-        + f", so the plan is replaced. Old plan kept at {kept}"
-    )
-    save_plan(spec, state)
+    migration.run("mv", "--exchange", "--no-copy", "-T", "--", str(candidate), str(state))
+    reason = "The earlier run stopped before any disk change. " if untouched else ""
+    success(f"{reason}Updated the plan at {state}. Recovery checks will run again.")
 
 
 def configured_target(config_path: Path, host: str) -> tuple[dict, Path]:
@@ -1283,13 +1341,19 @@ def acceptance_findings(plan: dict) -> list[str]:
     verify_booted(); this adds the declared mounts, unlocked secondary volumes and
     failed units. Storage checks configured as advice are shown as warnings.
     """
+    from lx_administration.storage import in_place
+
+    optional = in_place.planned_swap(plan["config"], optional_only=True)
     findings = []
     for mount, expected in plan["config"]["mounts"].items():
         if expected["fsType"] != "tmpfs" and not os.path.ismount(mount):
             findings.append(f"{mount} is not mounted")
     for line in plan["config"]["crypttab"].splitlines():
         if line.strip() and not Path("/dev/mapper", line.split()[0]).exists():
-            findings.append(f"encrypted volume {line.split()[0]} is not unlocked")
+            if optional and line.split()[0] == "cryptswap":
+                print("Warning: optional cryptswap is offline.", file=sys.stderr)
+            else:
+                findings.append(f"encrypted volume {line.split()[0]} is not unlocked")
     failed = subprocess.run(
         ["systemctl", "list-units", "--failed", "--plain", "--no-legend", "--no-pager"],
         capture_output=True, text=True, check=False,
@@ -1299,7 +1363,9 @@ def acceptance_findings(plan: dict) -> list[str]:
     for line in failed.stdout.splitlines():
         if line.strip():
             unit = line.split()[0]
-            if storage_check_is_advisory(unit):
+            if (optional and unit in {
+                "dev-mapper-cryptswap.swap", "systemd-cryptsetup@cryptswap.service"
+            }) or storage_check_is_advisory(unit):
                 print(
                     f"Storage warning: {unit}. "
                     f"See `journalctl -b -u {unit}` for details.",
@@ -1630,6 +1696,7 @@ def main(argv: list[str] | None = None) -> None:
         "attest",
         "status",
         "setup-media",
+        "format-usb",
         "review",
         "run",
         "preflight",
@@ -1642,6 +1709,9 @@ def main(argv: list[str] | None = None) -> None:
         host_selection.add_argument("--host")
         host_selection.add_argument("--current-host", action="store_true")
         command.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
+        if action == "format-usb":
+            command.add_argument("--device", help="Disposable whole USB drive under /dev/disk/by-id/")
+            continue
         command.add_argument(
             "--json",
             action="store_true",
@@ -1756,6 +1826,11 @@ def main(argv: list[str] | None = None) -> None:
             # applying an existing plan must never silently select another one.
             target = configured_target if args.action == "plan" else target_spec
             spec, state = target(args.config, host)
+            if args.action == "format-usb":
+                from lx_administration.storage import recovery_usb
+
+                recovery_usb.prepare(spec, args.device)
+                return
             if args.action not in {"run", "status"} and not args.json:
                 show_target(spec)
         match args.action:
@@ -1839,9 +1914,14 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def retry_command(action: str, argv: list[str]) -> str:
+    if action == "format-usb":
+        return "inspect the USB with lsblk -fp before deciding whether to retry. Never repeat an erase blindly."
     if migration.installer_environment():
+        # installer_handoff appends the image host and rejects it from users.
+        if argv[-2:-1] == ["--host"]:
+            argv = argv[:-2]
         command = shlex.join(["luxnix-migration", *argv])
-        return f"stay in the temporary system and rerun `{command}`"
+        return f"stay in the temporary system, fix the issue above, then rerun `{command}`"
     if action == "guide":
         command = shlex.join(["devenv", "shell", "luxnix", "migrate", *argv[1:]])
     else:

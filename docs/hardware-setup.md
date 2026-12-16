@@ -5,10 +5,14 @@ This document covers hardware prerequisites and host-specific files required bef
 ## Prerequisites
 
 - An `x86_64-linux` target supported by the selected host configuration
-- A firmware mode supported by that configuration (UEFI or BIOS)
-- At least one storage device (NVMe or SATA)
-- Optional USB stick for boot decryption
-- Optional FIDO2 key
+- UEFI for fresh installations
+- A whole system disk with a verified by-id path, serial and size
+- For a [fresh installation](getting-started.md#start-on-bare-metal), a
+  trusted live USB, the prepared installer closure, persistent state and
+  encrypted credential storage independent of the selected disks
+
+First boot uses the root passphrase. A USB unlock key is an optional later
+enrollment. Keep the installation media separate from any unlock key.
 
 Check UEFI mode:
 
@@ -41,21 +45,40 @@ Inspect the imports in the generated `default.nix` before creating either
 adjacent file. An unused hardware file makes ownership less clear and does not
 affect evaluation.
 
+## Fresh installation without Devenv
+
+On a plain live USB, collect the [hardware record](boot-storage-quickstart.md#fresh-installation)
+at the target console. The target needs no checkout for this route.
+On the controller, [register and render the host](getting-started.md#continue-a-fresh-installation).
+At **Declare the target disks**, press Enter and type `manual`. Use this
+route for one new, empty internal disk only.
+
+1. Run the displayed checks on the target. Confirm UEFI boot. Exclude USB
+   devices, partitions, mounted or read-only disks and disks with signatures.
+2. On the controller enter the whole by-id path, exact serial, byte count and
+   DMI product UUID. Compare the displayed disk with the target console.
+3. Review the proposed `disks.nix` diff. Approval writes the declaration and a
+   private mode-0600 profile outside Git. Existing files are never replaced.
+   Commit the declaration with the host changes. Keep the profile private.
+
+The live installer checks the measurements again. For multiple disks,
+use the [full hardware profile](boot-storage-quickstart.md#prepare-a-profile-manually)
+and review the [array requirements](storage-arrays.md) where applicable.
+
 ## Hardware-configuration workflow
 
 Use this workflow only when the selected host imports
 `hardware-configuration.nix`:
 
-1. Boot installer on target machine.
-2. Run:
+On the target, inspect the hardware configuration without writing files.
 
 ```bash
-sudo nixos-generate-config
-cat /etc/nixos/hardware-configuration.nix
+sudo nixos-generate-config --show-hardware-config
 ```
 
-3. Copy relevant hardware fields into:
-   - `systems/x86_64-linux/<host>/hardware-configuration.nix`
+Review the required hardware drivers for
+`systems/x86_64-linux/<host>/hardware-configuration.nix`. Exclude the live
+USB's mounts and swap. Disko owns the installed filesystem layout.
 
 Do not add that file solely because `nixos-generate-config` produced one; the
 host entry point must import it for the file to be effective.
@@ -87,19 +110,11 @@ Inspect `lsblk` first and confirm the selected device. The helper reads
 sensitive storage settings and may mount a local device, so treat it as a
 confirmation-required operation; do not pass credentials on the command line.
 
-## First rebuild commands
+## First boot and later changes
 
-Use canonical commands first:
-
-```bash
-sudo nixos-rebuild switch --flake .
-nh home switch
-```
-
-Alias equivalents:
-
-- `nho` -> `sudo nixos-rebuild switch --flake .`
-- `nhh` -> `nh home switch`
+Complete the [first boot and registration checks](getting-started.md#first-boot-and-registration)
+after installation. For subsequent changes follow the [deployment guide](deployment-guide.md).
+Remote activation requires [safe-switch](deployment-guide.md#safe-remote-activation).
 
 ## Password/secret path note
 
@@ -107,6 +122,10 @@ If your setup uses managed admin passwords, follow [Admin Password Creation and 
 Do not rely on undocumented local paths like `etc/user-password/files`.
 
 ## Boot decryption setup
+
+For the optional filesystem key on an installed boot-LUKS host, follow
+[USB key unlock](boot-storage-migration.md#usb-key-unlock-experimental).
+The instructions below apply only to the separate reserved-partition module.
 
 LuxNix provides the opt-in `boot-decryption-stick` enrollment command and
 compatibility command names for gs-01 and gs-02. They share one implementation.

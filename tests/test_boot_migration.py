@@ -1052,3 +1052,28 @@ def test_older_stricter_assessment_still_satisfies_reduced_checks(state, tmp_pat
     record["kind"] = "guess"
     with pytest.raises(migration.MigrationError, match="Invalid assessment"):
         migration.check_attestation("recovery", plan, progress)
+
+
+@pytest.mark.parametrize("optional,options,opened,verify_swap", [
+    (True, "luks,nofail,headless", False, False),
+    (True, "luks,nofail", True, True),
+    (True, "luks", False, True),
+    (False, "luks,nofail", False, True),
+])
+def test_review_defers_only_closed_optional_swap(monkeypatch, optional, options, opened, verify_swap):
+    from lx_administration.storage import boot
+
+    plan = {"config": {
+        "optional_swap": optional,
+        "in_place": {"swap_partitions": ["/dev/swap"]},
+        "crypttab": f"cryptswap /dev/swap /etc/luks-keys/cryptswap.key {options}\n"
+                    "data /dev/data /etc/luks-keys/data.key luks,nofail",
+    }}
+    checks = []
+    monkeypatch.setattr(migration, "verify_layout", lambda *a: {"root": "verified"})
+    monkeypatch.setattr(migration, "verify_accounts", lambda p: checks.append("accounts"))
+    monkeypatch.setattr(migration, "device_disks", lambda d: {1})
+    monkeypatch.setattr(os.path, "lexists", lambda p: opened)
+    monkeypatch.setattr(boot, "verify_unlock", lambda key: checks.append(key["mapping"]))
+    assert migration.verify_target(plan, {1}) == {"root": "verified"}
+    assert checks == (["cryptswap"] if verify_swap else []) + ["data", "accounts"]

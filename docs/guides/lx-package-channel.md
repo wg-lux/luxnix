@@ -375,6 +375,12 @@ nix run .#lux-assets -- digest "$WEIGHTS_FILE"
 nix run .#lux-assets -- digest "$PACKAGE_DIRECTORY"
 ```
 
+In the desktop wizard, **AI models** lets you browse staged weights and
+run the same Go helper. You can also run
+`nix run .#lux-assets -- browse-weights` with an optional absolute directory.
+It lists one directory at a time, skips links and only offers nonempty
+`.safetensors`, `.pt` and `.pth` files. Browsing does not load checkpoints.
+
 Generate an inventory entry for each input. The first command expects
 a directory containing the training preset example and its dependencies.
 The second takes a weights file, model name, model version, model type,
@@ -604,7 +610,11 @@ format suffix. EndoReg authenticates stored plaintext and the helper compares
 its SHA-256 with the pin before committing the model row. Registration
 does not select an active model or prove inference compatibility. Verify
 the training label order and run the site's approved inference acceptance
-before selecting a version.
+before selecting a version. The inventory model type identifies the EndoReg
+catalogue entry. Confirm the inference configuration supplies the matching
+backbone and ordered labels for safetensors. EndoReg's restricted PyTorch
+checkpoint loader requires PyTorch 2.6 or later. A successful registration
+alone cannot verify checkpoint contents or label order.
 
 Each registration commits separately. If a later step fails, earlier assets
 remain available. An interrupted write can leave an unregistered snapshot

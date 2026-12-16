@@ -285,7 +285,7 @@ in
                   restartUnits = mkOption {
                     type = types.listOf (types.strMatching "[A-Za-z0-9@_.:-]+\\.(service|target)");
                     default = [ ];
-                    description = "Units restarted (only if active) after a changed value was deployed; they are ordered after first delivery.";
+                    description = "Restart active units after a changed value is deployed. Only required secrets order startup after delivery.";
                   };
                 };
               }

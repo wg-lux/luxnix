@@ -97,7 +97,7 @@ def test_gs01_is_declared_as_gs02_only_storage_peer_with_balancing_gated() -> No
     assert node["enable"] is True
     assert node["identity"] == "gs-01"
     assert node["storage"]["mountPoint"] == "/archive"
-    assert node["storage"]["encryptedDevice"] == "/dev/mapper/gs-01-storage"
+    assert node["storage"]["encryptedDevice"] == "/dev/mapper/luxnix-data-archive"
     assert node["network"]["listenAddress"] == "172.16.255.21"
     assert node["network"]["allowedHubAddresses"] == ["172.16.255.22"]
     assert node["network"]["allowedHubIdentities"] == ["spiffe://endoreg/hub/gs-02"]
@@ -111,7 +111,7 @@ def test_gs01_is_declared_as_gs02_only_storage_peer_with_balancing_gated() -> No
     canonical = yaml.safe_load(GS01_INVENTORY.read_text())["host_services"]
     assert canonical["luxnix.hubStorage.node.enable"] == "true"
     assert canonical["luxnix.hubStorage.node.identity"] == '\"gs-01\"'
-    assert canonical["luxnix.hubStorage.node.storage.encryptedDevice"] == '\"/dev/mapper/gs-01-storage\"'
+    assert canonical["luxnix.hubStorage.node.storage.encryptedDevice"] == '\"/dev/mapper/luxnix-data-archive\"'
 
 
 def test_storage_node_fails_closed_on_mount_identity_network_and_capacity() -> None:

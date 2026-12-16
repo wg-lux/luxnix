@@ -89,11 +89,15 @@ step requires the previous one.
 | 1 | controller | Deploy every pending change and confirm the host is healthy | The host runs the current commit and `systemctl --failed` is empty. After step 3, normal rebuilds are refused (`root-not-luks`). |
 | 2 | controller | Choose the passphrase and keep it off the host; the guide runs the secret preflight | The preflight receipt is all verified (automated) |
 | 3 | controller | Inventory `boot-luks` plus disk facts, Autoconf, commit | `autoconf:check` passes and the checkout is clean |
-| 4 | target | `devenv shell luxnix migrate --backup --launch-ram` | Recovery verified, local copy checked and attended one-shot boot offered |
+| 4 | target | `devenv shell luxnix migrate --backup --launch-ram` | Recovery verified, local copy checked if requested and attended one-shot boot offered |
 | 5 | target console | Boot the RAM environment and type its approval phrase | This proves console access and that the installer sees the drives |
 | 6 | RAM | `luxnix-migration run --apply`: convert, automated review, install | Every automated check passes; the boot default is the encrypted generation |
 | 7 | target console | Cold boot, unlock, log in, rerun `devenv shell luxnix migrate` | Automated acceptance passes (below) |
 | 8 | target | `devenv shell luxnix retire-containers --apply` | Only after acceptance |
+
+To skip the optional application copy in step 4, run
+`devenv shell luxnix wizard encrypt --step start-no-backup --launch-ram`
+on the target. See [when to skip the copy](boot-storage-quickstart.md#preserve-an-existing-installation).
 
 The operator confirms the disk serials, enters the passphrases and attends steps
 5 and 7 at the console. Make and test any data backup independently before
@@ -179,10 +183,17 @@ and each disk's exact `path`, `serial` and `size_bytes`; `paths.nix_output` name
 the clean release checkout. State lives in `boot_storage.state_root`, normally
 `/recovery/luxnix-state/<host>`.
 
-Media preparation picks an existing removable ext4 or Btrfs filesystem apart
+If you need to prepare a disposable **recovery data drive**, the
+[USB preparation step](boot-storage-quickstart.md#prepare-a-disposable-usb-stick)
+erases the whole selected stick after confirmation and creates one ext4
+partition. Keep [bootable recovery media](boot-storage-recovery.md#build-recovery-media-first)
+separate. Formatting a boot stick this way destroys its boot image.
+
+Migration picks an existing removable ext4 or Btrfs filesystem apart
 from the system and target disks, checks its space and mounts it at `/recovery`.
-Use `--device` to choose among several. This drive holds the journal, not a data
-backup; credentials go into separate encrypted custody.
+Use [`wizard encrypt --device`](boot-storage-quickstart.md#choose-a-recovery-device)
+to choose among several. The journal and encrypted credential custody still
+require this drive when you select `start-no-backup`.
 
 Planning pins the revision, lockfile, closure and hardware, and copies the plan's
 source to `/recovery/luxnix-state/sources/<revision>` for the RAM environment.
@@ -266,7 +277,8 @@ boot_storage:
 
 The block becomes part of the plan, so changing an active setting requires a new
 plan. The retired `backup` setting can be removed from older configurations.
-gc-06 requires a staged migration boot. Its inherited legacy container entries
+gc-06 requires a staged migration boot. For `LoaderEntryOneShot` or a failed restart,
+see [one-shot boot recovery](migration-environment.md#one-shot-boot-recovery). Its inherited legacy container entries
 are cleared because inspection confirmed those images are absent.
 
 #### Operator policy for services on a plaintext root
@@ -298,19 +310,30 @@ and pinned source are available on the target's independent recovery media.
 
 ### Replacing a saved plan
 
-Status, next-step inspection, verification and previews only read. Planning or the
-guide replaces an outdated plan that has **not started**, keeping the previous one
-as `<state>.superseded-<id>`. A plan has not started while its install is pending
-and its provisioning journal is absent or `planned`; check `progress.json` and
-`provision.json` if unsure. A conversion that stopped before encryption began,
-for example at the filesystem check, counts the same: when the journal is
-`running` or `interrupted` but the root and every planned data partition are
-still plaintext Btrfs by their own metadata, a changed checkout replaces the
-plan. Other started plans continue through
-[recovery review](#interrupted-setup). A replacement collects fresh preflight and
-recovery evidence; keep plan revisions, receipts and journals unedited.
+Run `devenv shell luxnix migrate --launch-ram` from the reviewed checkout.
+The guide uses one active plan at `/recovery/luxnix-state/<host>`. There is
+no need to select a `.superseded-*` directory. Check `devenv shell luxnix status`
+to see the active plan ID.
+
+- **Same inputs and revision** reuse the plan and its valid evidence.
+- **New revision or configuration** builds an updated plan before switching
+  directories atomically. A failed build leaves the current plan usable.
+  With unchanged host inputs, the guide carries over `migration-settings.yml`.
+  Recovery checks run again for the new plan ID. Previous evidence stays under
+  `/recovery/luxnix-state/.plan-history/`.
+- **Conversion started** keeps its plan. An interrupted attempt can update
+  only if installation is pending and every target still probes as plaintext
+  Btrfs. Otherwise follow [interrupted setup](#interrupted-setup).
+
+Inspection and previews never replace a plan. For an older scheduled RAM
+image, see [update a scheduled boot](migration-environment.md#update-a-scheduled-boot).
 
 ### In-place root encryption
+
+The initrd unlocks `cryptroot` before NixOS opens secondary devices. Disk swap
+is unnecessary for root unlock. New plans record whether encrypted swap is
+optional. An in-progress plan still uses its saved source and system closure.
+Keep its recovery drive attached until the installer verifies the boot default.
 
 The converter handles the plaintext Btrfs root and independent Btrfs data
 partitions; MD arrays, multi-member Btrfs and other filesystems are not converted
@@ -324,10 +347,16 @@ entry, and then:
 1. Tests the container credentials and checks that their data fits on root.
 2. Shrinks Btrfs by 32 MiB and runs `cryptsetup reencrypt --encrypt`.
 3. Verifies the filesystem UUID and Btrfs consistency, then mounts the encrypted root.
-4. Erases the obsolete plaintext swap signature, or reports what to complete by hand.
-5. Copies each container's contents onto the encrypted root, compares them, and
+4. Copies each container's contents onto the encrypted root, compares them, and
    publishes the result; earlier data at those paths stays as
    `<path>.pre-consolidation`.
+5. Provisions `cryptswap` on confirmed inactive plaintext swap under the same
+   approval. It stores the key on encrypted root and keeps disk swap inactive
+   throughout installation. When both crypttab and swap options specify
+   `nofail` and swap is not the resume device, a missing partition or key
+   produces a warning. A blank partition stays untouched. An open mapping
+   must still match its device and key. Failures during formatting stop the
+   workflow for inspection.
 6. Records the password check and saves a LUKS header backup in
    `header-after-conversion-*/luks.header` beside the state. Copy it into encrypted
    custody and protect it like the passphrase: with a passphrase valid now it opens
@@ -358,11 +387,11 @@ the first failure:
 
 | Check | Pass criterion |
 | --- | --- |
-| Disk identity and layout | Every planned mount, Btrfs member and LUKS2 device matches the plan; secondary keys unlock their devices |
+| Disk identity and layout | All required mounts, Btrfs members and LUKS2 devices match the plan. Required secondary keys unlock their devices |
 | Boot artifacts | The planned closure is registered, its root-storage contract selects `boot-luks` and the guard reports no findings |
 | Passphrase | The password receipt matches the current LUKS UUID and header |
 | Data | Every declared container is still present and every consolidated target has its consolidation marker |
-| Swap | No disk swap device is active |
+| Swap | Disk swap is inactive. A closed optional `cryptswap` produces a warning. An open mapping must pass key and device checks |
 
 The result is a private report `prepared-automated-<id>.json` in the state
 directory, recorded as an automated assessment. Installation runs the same disk,

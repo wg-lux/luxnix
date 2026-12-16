@@ -336,15 +336,15 @@ def test_rerun_publishes_saved_source_before_handoff(monkeypatch, tmp_path, mode
 
 
 @pytest.mark.parametrize(
-    "case", ["success", "secure", "changed", "decline", "later", "replaced"]
+    "case", ["success", "secure", "changed", "decline", "later", "replaced", "denied", "stage", "restart"]
 )
 def test_launch_requires_matching_plan_and_separate_approvals(
-    case, monkeypatch, tmp_path
+    case, monkeypatch, tmp_path, capsys
 ):
     from contextlib import nullcontext
     from lx_administration.storage import migration_boot as boot
 
-    ready = step([]).model_copy(update={"action": setup.Action.PROVISION})
+    ready = step([]).model_copy(update={"action": setup.Action.PROVISION, "host": "gc-06"})
     plan = {
         "plan_id": ready.plan_id,
         "spec": {
@@ -358,27 +358,47 @@ def test_launch_requires_matching_plan_and_separate_approvals(
     events = []
     replies = iter(
         [
-            "" if case == "decline" else "ARM UNVERIFIED gc-09",
-            "" if case == "later" else "REBOOT gc-09",
+            "" if case == "decline" else "ARM UNVERIFIED gc-06",
+            "" if case == "later" else "REBOOT gc-06",
         ]
     )
     entries = iter([expected, "another" if case == "replaced" else expected])
+
+    def denied(path):
+        raise PermissionError(path)
+
+    def sudo_read(argv, *, check, stdout):
+        assert check and stdout == boot.subprocess.PIPE
+        path = boot.sb.EFIVARS / f"LoaderEntryOneShot-{boot.LOADER_GUID}"
+        assert argv == ["sudo", "--", "/nix/store/x/bin/cat", str(path)]
+        if case == "denied":
+            raise boot.subprocess.CalledProcessError(1, argv)
+        value = (next(entries) + "\0").encode("utf-16-le")
+        return boot.subprocess.CompletedProcess(argv, 0, stdout=bytes(4) + value)
+
     monkeypatch.setattr(boot.sb, "firmware_enabled", lambda: case == "secure")
-    monkeypatch.setattr(boot, "loader_variable", lambda _: next(entries))
+    monkeypatch.setattr(boot.Path, "read_bytes", denied)
+    monkeypatch.setattr(boot.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(boot, "store_tool", lambda name: f"/nix/store/x/bin/{name}")
+    monkeypatch.setattr(boot.subprocess, "run", sudo_read)
     monkeypatch.setattr(migration, "state_lock", lambda _: nullcontext())
     monkeypatch.setattr(migration, "publish_source", lambda *a: None)
     monkeypatch.setattr(setup, "saved_plan", lambda _: plan)
     monkeypatch.setattr(setup, "snapshot_disks", lambda _: None)
     monkeypatch.setattr(setup, "next_step", lambda _: ready)
     monkeypatch.setattr("builtins.input", lambda _: next(replies))
-    monkeypatch.setattr(
-        guide.recovery_media, "privileged", lambda *args: events.append(args)
-    )
+
+    def reboot(*args):
+        events.append(args)
+        if case == "restart":
+            raise boot.subprocess.CalledProcessError(1, args)
+
+    monkeypatch.setattr(guide.recovery_media, "privileged", reboot)
 
     def build(args, before_stage):
         assert args == [
             "prepare",
-            "gc-09",
+            "gc-06",
             "--allow-unverified-boot",
             "--apply",
             "--controller-cidr",
@@ -393,6 +413,8 @@ def test_launch_requires_matching_plan_and_separate_approvals(
             },
             "c" * 64,
         )
+        if case == "stage":
+            raise boot.subprocess.CalledProcessError(1, args)
         events.append("armed")
 
     monkeypatch.setattr(boot, "main", build)
@@ -401,13 +423,23 @@ def test_launch_requires_matching_plan_and_separate_approvals(
         "changed": migration.MigrationError,
         "decline": migration.Stopped,
         "replaced": migration.MigrationError,
+        "denied": migration.MigrationError,
+        "stage": migration.MigrationError,
+        "restart": migration.MigrationError,
     }.get(case)
-    with pytest.raises(error) if error else nullcontext():
+    with pytest.raises(error) if error else nullcontext() as caught:
         guide.launch(tmp_path, ready, "127.0.0.1/32")
+    if case in {"denied", "replaced", "stage", "restart"}:
+        fix = caught.value.fix
+        assert expected in fix and ready.plan_id in fix
+        assert "sudo bootctl status" in fix and "devenv shell luxnix status" in fix
+        assert "--apply" not in fix and "--launch-ram" not in fix
+    if case == "later":
+        assert expected in capsys.readouterr().out
     assert events == (
         ["armed", ("systemctl", "reboot")]
-        if case == "success"
+        if case in {"success", "restart"}
         else ["armed"]
-        if case in {"later", "replaced"}
+        if case in {"later", "replaced", "denied"}
         else []
     )

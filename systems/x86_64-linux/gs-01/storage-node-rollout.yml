@@ -29,7 +29,7 @@ topology:
     interface: tun0
     port: 9443
     mount_point: /archive
-    required_mount_source: /dev/mapper/gs-01-storage
+    required_mount_source: /dev/mapper/luxnix-data-archive
     residency_key: de
   availability:
     storage_node_count: 1
@@ -53,20 +53,21 @@ known_blockers:
   - id: encrypted_archive_layout
     severity: stop
     current: >-
-      disks.nix creates a plaintext two-device Btrfs RAID1 and mounts its
-      storage subvolume directly at /archive.
+      The inventory declares an MD RAID1 under one LUKS2 mapping
+      (luxnix.storage.arrays.archive). The physical disks still hold the old
+      plaintext two-device Btrfs RAID1.
     required: >-
       findmnt for /archive must resolve exactly to the active dm-crypt mapping
-      /dev/mapper/gs-01-storage. Existing archive contents must be restored
+      /dev/mapper/luxnix-data-archive. Existing archive contents must be restored
       from an independently verified backup after provisioning.
   - id: destructive_layout_not_approved
     severity: stop
     current: >-
-      The repository does not yet declare an approved encryption/redundancy
-      stack for the two archive disks.
+      The operator selected MD RAID1 under one LUKS2 mapping on 2026-12-15
+      (docs/storage-arrays.md). Erasing the two archive disks is not approved.
     required: >-
       Storage and security owners must select and document one design whose
-      mounted filesystem has the single source /dev/mapper/gs-01-storage.
+      mounted filesystem has the single source /dev/mapper/luxnix-data-archive.
       A RAID layer below one LUKS2 mapping is compatible with the current
       service contract. Per-disk LUKS plus multi-device Btrfs requires a
       separately reviewed representation because the current preflight
@@ -76,7 +77,7 @@ known_blockers:
     current: >-
       boot-decryption-config.nix is commented out. The existing gs-01
       boot-stick helper assumes luks0/luks1/luks2 and cryptroot0/1/2; that does
-      not describe the declared /dev/mapper/gs-01-storage mapping.
+      not describe the declared /dev/mapper/luxnix-data-archive mapping.
     required: >-
       Replace or adapt the unlock declaration for the approved layout, enroll
       a recovery method, and prove one unattended/normal boot and one recovery
@@ -188,7 +189,7 @@ phases:
       - "btrfs filesystem usage --bytes /archive"
       - "btrfs device stats /archive"
       - "btrfs scrub status /archive"
-      - "cryptsetup status gs-01-storage"
+      - "cryptsetup status luxnix-data-archive"
       - "df --block-size=1 --output=source,size,used,avail,pcent,target /archive"
       - "ip -brief address show tun0"
     actions:
@@ -225,7 +226,7 @@ phases:
       - archive_stack decision
     actions:
       - Update disks.nix to the approved encrypted/redundant design without applying it.
-      - Make the resulting mounted source exactly /dev/mapper/gs-01-storage.
+      - Make the resulting mounted source exactly /dev/mapper/luxnix-data-archive.
       - Replace the stale cryptroot0/1/2 boot-unlock assumptions with the approved mapper contract.
       - Keep the storage-node service disabled in the migration revision so a reboot cannot accept requests before restore verification.
       - Build, inspect, and archive the gs-01 system closure; activation remains a separate approved step.
@@ -246,7 +247,7 @@ phases:
       - Stop and mask the storage-node service and janitor before unmounting /archive.
       - Confirm the exact by-id targets again immediately before destructive work.
       - Apply only the reviewed archive layout; do not repartition the system disk.
-      - Open /dev/mapper/gs-01-storage and mount the intended Btrfs subvolume at /archive.
+      - Open /dev/mapper/luxnix-data-archive and mount the intended Btrfs subvolume at /archive.
       - Restore the archive with metadata, then compare the complete SHA-256 manifest.
       - Set the reviewed lx-storage-node ownership and restrictive permissions.
       - Reboot once normally and once through the documented recovery path before enabling the node.
@@ -355,8 +356,8 @@ phases:
 activation_gates:
   mount_and_encryption:
     - /archive is a mountpoint
-    - cryptsetup reports gs-01-storage active
-    - findmnt source resolves exactly to /dev/mapper/gs-01-storage
+    - cryptsetup reports luxnix-data-archive active
+    - findmnt source resolves exactly to /dev/mapper/luxnix-data-archive
     - restored inventory and hashes match
     - lx-storage-node can write while unrelated users cannot
     - used capacity is below the configured stop threshold

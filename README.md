@@ -10,13 +10,31 @@ LuxNix is a NixOS configuration framework for reproducible multi-host deployment
 | Browse operator and contributor guides | [Documentation Home](docs/index.md) · [Documentation Map](TABLE_OF_CONTENTS.md) |
 | Inspect paths, workflows, commands, and risks as data | [Project Map](luxnix.yml) · [Developer Command Catalog](devenv/commands.yml) |
 
-Branch roles and pull request targets are described in [BRANCHING.md](BRANCHING.md).
-
 ## New machines
 
-Start with the [study client checklist](docs/getting-started.md#study-client)
-or the [laptop checklist](docs/getting-started.md#laptop). For machine roles
-and project terms, see the [Glossary](docs/glossary.md).
+For graphical setup on Windows, Linux or macOS, launch the
+[Desktop wizard](docs/getting-started.md#desktop-wizard).
+For LX-Annotate or a Podman app with optional Nginx, see
+[Application setup](docs/deploying-services-lx-annotate-style.md#choose-an-application).
+
+[Prepare a checkout](docs/getting-started.md#start-on-bare-metal) on the trusted
+computer that will build the installer. From its root run
+
+```bash
+devenv shell luxnix install
+```
+
+Choose **+ Register a new machine** for a laptop, server or study workstation.
+To resume preparation, run the same command and select its name. Follow the
+[guided steps](docs/getting-started.md#continue-a-fresh-installation).
+For a verified NixOS live USB, [transfer the bundle](docs/boot-storage-quickstart.md#transfer-the-installer)
+if you built it elsewhere. The experimental [host-specific ISO](docs/boot-storage-quickstart.md#build-a-host-specific-iso)
+combines the live system and bundle on one boot USB. Both paths need
+independent persistent storage for the journal and encrypted credentials.
+Review every selected disk before approving erasure. If installation stops,
+[resume with the original journal](docs/boot-storage-quickstart.md#continue-an-interrupted-fresh-installation).
+[Preserve an existing system](docs/boot-storage-quickstart.md#preserve-an-existing-installation)
+if you need to keep its data.
 
 ## Inspect the repository
 
@@ -34,18 +52,20 @@ nix eval --json '.#nixosConfigurations' --apply builtins.attrNames
 
 Success prints a JSON list of host names. To evaluate or build one of them,
 follow [Getting Started](docs/getting-started.md). Evaluation checks whether a
-configuration can be resolved; building prepares its software locally;
-activation applies it to a running machine.
+configuration can be resolved. Building prepares its software locally.
+Only the separately approved fresh installer can repartition the selected
+disks in this workflow.
 
-Validate before activation with the evaluation, build, and connectivity
-checks in that guide. Installation can repartition the target, so complete its
-checklist before deploying. Activate remote hosts only with
+### Validate before activation
+
+Before remote changes, verify the installed host key and run the evaluation,
+build and connectivity checks in that guide. Activate remote hosts only with
 `devenv shell safe-switch <host>`, which rolls back automatically when the new
-generation is not acknowledged; see
+generation is not acknowledged. See
 [Safe remote activation](docs/deployment-guide.md#safe-remote-activation).
 If an activated generation is unhealthy, select the previous NixOS generation
 in the boot menu or run `nh os rollback` at the host's console, then check
-`systemctl --failed` and the affected service. Keep deployment logs;
+`systemctl --failed` and the affected service. Keep deployment logs and
 do not delete paths directly from `/nix/store`.
 
 Contributors should start with [Development](docs/development.md) and
@@ -57,6 +77,8 @@ Agents and automation should read [`luxnix.yml`](luxnix.yml) first for
 structured paths, ownership, workflows, and command risks.
 
 ## Repository Structure
+
+Branch roles and pull request targets are described in [BRANCHING.md](BRANCHING.md).
 
 ```text
 luxnix/

@@ -5,6 +5,22 @@ multi-host deployments. Treat this repository as infrastructure code: a small
 change to a shared module, inventory variable, template, or secret contract
 may affect more than the host currently being inspected.
 
+## Setup and startup policy
+
+Give operators practical defaults, explain risks before acting and let them
+choose their own tools, services and rollout order. Treat recommendations as
+advice. Block only the affected operation when a security boundary or an
+essential technical dependency requires it. Explain what is missing and how
+to continue. Optional network services, enrollment, offload and telemetry
+must not gate unrelated application startup, local installation or encryption.
+
+The wizard may perform setup, deployment and encryption steps. Show the
+target, scope and effects first. Use the existing workflows for each operation.
+Keep explicit confirmation for destructive actions, credential changes and
+remote changes. Protect disk identity, recovery access, authenticated
+transport, secret ownership and required inputs for the affected service.
+Never invent an approval gate for unrelated or read-only work.
+
 ## Start here
 
 Start at [`structure.yml`](structure.yml), then follow only the domain manifests
@@ -57,6 +73,9 @@ Before editing:
 
 During implementation:
 
+- Follow [`BRANCHING.md`](BRANCHING.md) for branches and pull requests.
+- Run one large Nix evaluation or VM test at a time on a shared workstation.
+  Each can use several gigabytes; check for other sessions' jobs first.
 - Keep the change minimal and directly tied to the request.
 - Prefer existing modules, wrappers, helpers, tasks, and tests over one-off
   mechanisms.
@@ -148,6 +167,12 @@ Review the command catalog and documentation first; do not substitute ad-hoc
 Classify commands using the risk levels in `luxnix.yml`. Read-only evaluation
 and local builds are not equivalent to activation or remote deployment.
 
+- Activate remote hosts only with `devenv shell safe-switch <host>` (rollback
+  watchdog, fresh-SSH acknowledgement). Never suggest `nixos-rebuild switch`,
+  `nh os switch` or `nho` over SSH, `tmux` included, for a remote host. Never
+  run or suggest `luxnix-allow-connectivity-switch` for a host without
+  confirmed console or out-of-band access. See
+  `docs/deployment-guide.md#safe-remote-activation`.
 - Confirm the exact host, address, flake revision, locked inputs, and intended
   scope before any remote-state command.
 - Run `devenv shell check-connectivity <host-or-group>` before remote changes.
@@ -165,6 +190,21 @@ Do not run `sudo nixos-rebuild switch`, `nixos-anywhere`, Ansible state changes,
 secret synchronization, disk formatting, mounts, or cleanup commands unless
 the user explicitly requested that operational action and the target is
 unambiguous.
+
+## Machine setup and storage arrays
+
+- Declare redundant data disks only as `storage.arrays.<name>` in the host
+  inventory. Do not write `mdadm` or multi-device Btrfs layouts into a host's
+  `disks.nix`, and do not create arrays by hand. See
+  [storage arrays](docs/storage-arrays.md).
+- Only `luxnix install` creates an array, and it erases every member.
+  `luxnix migrate` does not support arrays. gs-02's existing Btrfs `/archive`
+  is an exception awaiting its own backup and restore plan.
+- Never guess a disk, RAID level or member. Use whole-disk `/dev/disk/by-id/`
+  paths confirmed on the target machine. RAID is not a backup.
+- The wizard previews inventory by default and may apply a reviewed patch or
+  run a selected setup step. For storage changes, hand off to the guarded
+  installer or migration workflow. See the [wizard guide](docs/getting-started.md#inventory-wizard).
 
 ## Feature tracking and agent coordination
 

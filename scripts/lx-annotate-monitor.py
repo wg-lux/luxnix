@@ -83,6 +83,31 @@ def invoke(target: str, action: str) -> dict:
     return data
 
 
+def reachability_error(exc: Exception) -> str:
+    """Expose only fixed descriptions, never SSH output or target details."""
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "Status timed out · reachability unknown"
+    if isinstance(exc, subprocess.CalledProcessError):
+        if exc.returncode != 255:
+            return "SSH reachable · site command failed"
+        diagnostic = (exc.stderr or b"").lower()
+        for marker, message in (
+            (b"could not resolve hostname", "Address resolution failed"),
+            (b"no route to host", "Host unreachable · no route"),
+            (b"network is unreachable", "Network unreachable"),
+            (b"connection refused", "SSH connection refused"),
+            (b"connection timed out", "SSH connection timed out"),
+            (b"host key verification failed", "SSH host key verification failed"),
+            (b"permission denied", "SSH authentication failed"),
+        ):
+            if marker in diagnostic:
+                return message
+        return "SSH failed · reachability unknown"
+    if isinstance(exc, ValueError):
+        return "SSH reachable · invalid site response"
+    return "Controller check failed · reachability unknown"
+
+
 def handler_for(targets: dict[str, str], token: str):
     locks = {host: threading.Lock() for host in targets}
     confirmations: dict[str, str] = {}
@@ -150,11 +175,17 @@ def handler_for(targets: dict[str, str], token: str):
                     confirmations[site] = data["confirmation"] = secrets.token_urlsafe(
                         24
                     )
-                return self.respond(200, data)
-            except (OSError, ValueError, subprocess.SubprocessError):
-                return self.respond(502, {})
+                status = 200
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                status = 502
+                data = (
+                    {"reachability": reachability_error(exc)}
+                    if action == "status"
+                    else {}
+                )
             finally:
                 lock.release()
+            return self.respond(status, data)
 
     return Handler
 
@@ -180,8 +211,7 @@ def main():
     token = secrets.token_urlsafe(32)
     with Dashboard(targets, token) as server:
         print(
-            f"Open http://{server.server_name_port}/\nSession code: {token}\n"
-            "Ctrl+C ends access."
+            f"Open http://{server.server_name_port}/\nSession code: {token}\nCtrl+C ends access."
         )
         try:
             server.serve_forever()

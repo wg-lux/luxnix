@@ -10,6 +10,12 @@ boundaries:
   - Do not edit generated host or home output instead of inventory and templates
   - Do not activate hosts or expose secrets during context inspection
 entrypoints:
+  - name: desktop-wheel
+    file: pyproject.toml
+    purpose: Install the luxnix-gui desktop entry point alongside the storage node command.
+  - name: desktop-launcher
+    file: LuxNix.pyw
+    purpose: Launch the desktop setup wizard directly from a checkout.
   - name: python-quality-policy
     file: python-quality.yml
     purpose: Pin Python lint scope, Ruff version and reviewed diagnostic fingerprints.

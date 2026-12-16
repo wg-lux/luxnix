@@ -10,9 +10,15 @@ boundaries:
   - Ordinary shared contributor tools belong in roles/custom-packages
   - Do not traverse bundled font or wheel payloads for context discovery
 entrypoints:
+  - name: install-wizard
+    file: lux-wizard/default.nix
+    purpose: Build and test machine setup, container menu selection, networking and encryption interviews offline.
+  - name: network-wizard
+    file: lux-wizard/network.go
+    purpose: Plan wired IPv4 profiles, open fleet setup, SSH trust or VPN management, or activate temporary Ethernet with a NetworkManager checkpoint.
   - name: lux-assets
     file: lux-assets/default.nix
-    purpose: Build and test the Go digest, snapshot and service helper without fetching Go dependencies.
+    purpose: Build and test the offline Go helper for browsing weights, generating model pins, snapshots and registration.
   - name: fleet-release
     file: lux-assets/release.go
     purpose: Bind approval to a plan digest and coordinate parallel preparation and guarded activation through the Python controller.

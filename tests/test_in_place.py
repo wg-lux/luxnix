@@ -873,3 +873,95 @@ def test_filesystem_check_killed_for_memory_repeats_in_low_memory_mode(check, ca
     statuses.extend([-9, -9])
     with pytest.raises(in_place.InPlaceError, match="stopped by signal 9"):
         in_place.check_filesystem("/dev/other")
+
+
+def test_swap_requires_the_planned_device_and_key():
+    config = {"in_place": {"swap_partitions": ["/dev/swap"]}, "crypttab": ""}
+    assert in_place.planned_swap(config) is None
+    for line in [
+        "cryptswap /dev/data /etc/luks-keys/cryptswap.key luks",
+        "cryptswap /dev/swap /etc/luks-keys/data.key luks",
+        "data /dev/swap /etc/luks-keys/data.key luks",
+    ]:
+        with pytest.raises(in_place.InPlaceError):
+            in_place.planned_swap(dict(config, crypttab=line))
+
+
+@pytest.fixture
+def swap_commands(monkeypatch):
+    commands = []
+    results = {"lsblk": "part", "/dev/swap": "swap", "/dev/mapper/cryptswap": "swap"}
+
+    def run(*args, **kwargs):
+        commands.append(args)
+        return results.get(args[0], results.get(args[-1], ""))
+
+    exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda p: str(p) != "/dev/mapper/cryptswap" and exists(p))
+    monkeypatch.setattr(in_place, "run", run)
+    monkeypatch.setattr(boot, "encrypted_storage", lambda _: None)
+    monkeypatch.setattr(boot, "verify_key", lambda _: None)
+    monkeypatch.setattr(boot, "verify_unlock", lambda key: commands.append(("verify", key)))
+    return commands, results
+
+
+def test_swap_is_encrypted_once_reopened_by_key_and_never_activated(tmp_path, swap_commands):
+    commands, results = swap_commands
+    in_place.prepare_swap("/dev/swap", tmp_path, approved_kind="swap")
+    key = tmp_path / "etc/luks-keys/cryptswap.key"
+    secret = key.read_bytes()
+    assert len(secret) == 64 and stat.S_IMODE(key.stat().st_mode) == 0o600
+    assert [cmd[1] if cmd[0] == "cryptsetup" else cmd[0] for cmd in commands] == [
+        "lsblk",
+        "blkid",
+        "blkdiscard",
+        "luksFormat",
+        "open",
+        "verify",
+        "mkswap",
+        "blkid",
+    ]
+    assert commands[-2] == ("mkswap", "/dev/mapper/cryptswap")
+    commands.clear()
+    results["/dev/swap"] = "crypto_LUKS"
+    in_place.prepare_swap("/dev/swap", tmp_path)
+    assert key.read_bytes() == secret
+    assert [cmd[0] for cmd in commands] == ["lsblk", "blkid", "cryptsetup", "verify", "blkid"]
+    assert commands[2][1] == "open" and str(key) in commands[2]
+
+
+@pytest.mark.parametrize("kind", ["crypto_LUKS", "swap", "ext4", "", "btrfs"])
+def test_swap_resume_never_creates_a_key_or_formats(tmp_path, swap_commands, kind):
+    commands, results = swap_commands
+    results["/dev/swap"] = kind
+    with pytest.raises(in_place.InPlaceError):
+        in_place.prepare_swap("/dev/swap", tmp_path)
+    assert [cmd[0] for cmd in commands] == ["lsblk", "blkid"]
+    assert not (tmp_path / "etc/luks-keys").exists()
+
+
+@pytest.mark.parametrize("state", ["part [SWAP]", "part /mnt", "part\ncrypt", "disk"])
+def test_swap_rejects_mounted_open_or_nonpartition_targets(tmp_path, swap_commands, state):
+    commands, results = swap_commands
+    results["lsblk"] = state
+    with pytest.raises(in_place.InPlaceError):
+        in_place.prepare_swap("/dev/swap", tmp_path, approved_kind="swap")
+    assert [cmd[0] for cmd in commands] == ["lsblk"]
+
+
+@pytest.mark.parametrize("failure", ["open", "verify", "mkswap", "signature"])
+def test_failed_swap_only_closes_its_own_mapping(tmp_path, swap_commands, monkeypatch, failure):
+    commands, results = swap_commands
+    run = in_place.run
+
+    def fail(*args, **kwargs):
+        if args[0] == failure or args[:2] == ("cryptsetup", failure):
+            raise in_place.InPlaceError("injected failure")
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(in_place, "run", fail)
+    monkeypatch.setattr(boot, "verify_unlock", lambda key: fail("verify"))
+    results["/dev/mapper/cryptswap"] = ""
+    with pytest.raises(in_place.InPlaceError):
+        in_place.prepare_swap("/dev/swap", tmp_path, approved_kind="swap")
+    assert (commands[-1] == ("cryptsetup", "close", "cryptswap")) == (failure != "open")

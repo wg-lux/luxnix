@@ -187,6 +187,8 @@ in
       description = "Path to DH parameters";
     };
 
+    checkRevocations = mkEnableOption "Check the published AGLNet client CRL at /etc/openvpn/crl.pem";
+
     clientConfigDir = mkOption {
       type = types.str;
       default = defaultClientConfigDir;
@@ -289,6 +291,10 @@ in
       };
     };
 
+    systemd.services."openvpn-${cfg.networkName}".preStart = mkIf cfg.checkRevocations ''
+      test -s /etc/openvpn/crl.pem
+    '';
+
     services.openvpn =
       let
         config = ''
@@ -312,6 +318,7 @@ in
           dh ${cfg.dhPath}
 
           client-config-dir ${cfg.clientConfigDir}
+          ${optionalString cfg.checkRevocations "crl-verify /etc/openvpn/crl.pem"}
           topology ${cfg.topology}
 
           ${if cfg.client-to-client then "client-to-client" else ""}

@@ -66,10 +66,24 @@ def test_default_is_non_mutating_fresh_guidance(monkeypatch, capsys, argv):
     monkeypatch.setattr(setup, "main", lambda *a: pytest.fail("no migration"))
     monkeypatch.setattr(fresh, "prepare", lambda *a: pytest.fail("no profile"))
     monkeypatch.setattr(fresh, "install", lambda *a, **k: pytest.fail("no erase"))
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: False)
     cli.main(argv)
     output = capsys.readouterr().out
     assert "Fresh encrypted installation (default)" in output
-    assert "--profile" in output and "No disks changed" in output
+    assert "devenv shell luxnix install" in output and "No disks changed" in output
+    assert "--profile" not in output and "--check-profile" not in output
+
+
+def test_interactive_install_uses_guide_unless_profile_supplied(monkeypatch):
+    from lx_administration import setup_guide
+
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    calls = []
+    monkeypatch.setattr(setup_guide, "main", lambda args: calls.append(("guide", args)))
+    monkeypatch.setattr(fresh, "main", lambda args: calls.append(("profile", args)))
+    cli.main(["install"])
+    cli.main(["install", "--profile", "/host.yml"])
+    assert calls == [("guide", []), ("profile", ["--profile", "/host.yml"])]
 
 
 def test_default_profile_prepares_without_entering_migration(monkeypatch, capsys):

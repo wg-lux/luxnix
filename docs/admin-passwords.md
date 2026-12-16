@@ -1,55 +1,118 @@
 # Admin Password Creation and Rotation
 
-This is the canonical procedure for creating, installing and rotating the LuxNix
-`admin` account password. Run commands from the repository root through Devenv.
-Replace angle-bracket arguments with the selected host and operator paths.
-This guide documents operator actions; creating the guide does not authorize a
-production installation or password change.
+## Before Vault is available
 
-The workflow is **create → import the password/hash pair → validate → export →
-apply → verify**. Local import and file distribution alone do not rotate a live
-account. HashiCorp Vault AppRoles, hub node secrets and client certificates have
-a separate [enrollment and incident workflow](vault-hub-machine-enrollment.md).
+**Already running LuxNix on `gc-02`? Skip the installer.** Activation reads
+`/var/lib/luxnix-account/admin-password.hash` locally. Keep a working login
+and [check the existing hash](#activate-on-the-same-machine) if activation
+fails. For a `clientCredential` error, [restore the client hash](#restore-a-missing-client-boot-hash).
 
-## Quick runbook: `gc-02`
+**Fresh installation on disks you intend to erase?** From the checkout on
+the trusted controller, start or resume with one command.
 
-Run these commands from the repository root after completing the recovery
-check in step 1. First run the [private-input command in step 2](#2-create-the-private-password-input),
-enter exactly two words twice, and copy the printed private path. Replace
-`<admin-passwords-file>` below with that path. Do not use a deployed
-`/etc/secrets/...` path.
+```bash
+devenv shell luxnix install
+```
+
+[Press **+** and register the new host](getting-started.md#continue-a-fresh-installation).
+If you already applied the inventory changes, select its name to resume.
+If **Prepare administrator credentials** appears, press **s** to set the
+password later in the live installer. The guide skips this prompt if it
+finds both controller files. Their presence alone does not stage a hash.
+The guide builds the installer and prints the exact command to run on the
+target. [Set the first password there](#6-install-on-a-new-machine) before
+approving disk erasure. No running Vault service is needed.
+
+After setting a password locally, follow [steps 1–4](#controller-workflow)
+on the controller before syncing secrets. Use step 5 only for a deliberate
+remote password change.
+
+### Which file does activation read?
+
+These are the evaluated paths for `gc-02`. [Check your host](#1-select-the-host-and-establish-recovery)
+before using them. Hosts with a different `user.admin.passwordFile` may read
+their configured source directly.
+
+| Location | Role |
+| --- | --- |
+| `/var/lib/luxnix-account/admin-password.hash` | Persistent boot hash on the target. Available before separately encrypted application storage is unlocked. |
+| `/etc/shadow` | Live Linux login database. For an existing account, the boot hash must match its entry exactly. |
+| `/etc/secrets/vault/SCRT_local_password_admin_password_hash` | Local source file on the target. The word `vault` in the path does not imply a network request. A valid existing boot copy takes precedence. |
+| `~/.lxv` on the controller | Encrypted [Ansible Vault store](vault-setup.md) for managed distribution. Keep its master key off the target. |
+
+[HashiCorp Vault](vault-hub-machine-enrollment.md) handles separate service
+credentials. The admin login password is also separate from the disk unlock
+passphrase, SSH keys and VPN certificate.
+
+### Activate on the same machine
+
+On an **already installed** host, keep an independently authenticated root
+console or SSH session with working sudo open. If you have neither, recover
+privileged access first. Knowing a new password cannot grant sudo.
+
+For `gc-02`, check the file metadata without displaying the hash. Run the
+evaluation from a reviewed checkout for the generation you intend to activate.
 
 ```bash
 admin_host=gc-02
-admin_passwords_file="/run/user/$(id -u)/luxnix-admin-REPLACE.yml"
-# Replace the path above with the path printed by the private-input command.
-
-# Import the plaintext/hash pair into the encrypted local vault.
-devenv shell vault-bootstrap \
-  --vault-dir ~/.lxv --vault-key ~/.lxv.key \
-  --local-hostname "$admin_host" --skip-sync \
-  --admin-passwords "$admin_passwords_file"
-
-# Confirm that the plaintext and generated hash match the vault.
-devenv shell validate-admin-passwords \
-  --vault-dir ~/.lxv --vault-key ~/.lxv.key \
-  --admin-passwords "$admin_passwords_file" --vault-id luxnix-master
-
-# Export the validated pair for the registered hosts.
-devenv shell vault-bootstrap \
-  --vault-dir ~/.lxv --vault-key ~/.lxv.key \
-  --local-hostname "$admin_host" --skip-sync --export
-
-# Only after reviewing the export and confirming recovery access:
-devenv shell check-connectivity "$admin_host"
-devenv shell rotate-admin-passwords --limit "$admin_host" \
-  -e admin_rotation_recovery_confirmed=true
+hash_file=$(nix eval --raw ".#nixosConfigurations.${admin_host}.config.user.admin.passwordFile") &&
+  sudo stat -c '%U %a %s bytes %n' -- "$hash_file"
 ```
 
-The final command changes the live account and displays the validated password
-once for confirmation. Stop after validation or export if you are only
-preparing credentials. Record verification results, then remove the private
-plaintext input as described in step 7.
+- **Present and accepted by the credential checks** — keep it. A nonempty
+  root-owned file with mode `0400` or `0600` is necessary. `stat` alone cannot
+  verify its contents or its match with the live account.
+- **Missing and you need to keep the current password** — restore the exact
+  matching hash from trusted encrypted custody to the evaluated path with the
+  ownership and mode above. A newly salted hash of the same password can
+  differ from the live entry. Do not copy another machine's hash.
+- **Missing or mismatched and you intend to change the password** — use the
+  local tool below. If you cannot restore a matching hash and cannot authorize
+  a change, stop before activation and retain the recovery session.
+
+The following command **immediately changes the existing admin login** and
+writes its matching persistent hash. Run it on the target only after confirming
+the account and destination. Use the installed command if the running generation
+has the intended account and hash path.
+
+```bash
+sudo luxnix-admin-password
+```
+
+If the installed tool is missing or targets a different hash path, use
+[the reviewed generation's tool](#when-the-installed-tool-is-missing) instead.
+
+Enter the new password twice (at least 12 bytes) and save it securely. Verify
+a fresh local login and sudo while keeping the recovery session open. Retry
+the [normal activation workflow](deployment-guide.md) only after the account
+checks pass. Before the next secret sync, record the same password on the
+controller using steps 1–4. **Do not run step 5 to record an existing password.**
+
+### When the installed tool is missing
+
+If the tool is missing or the new configuration changes the hash path, build
+the reviewed target generation **without activating it**. For example, on
+`gc-02` use the following build, then verify the printed store path.
+
+```bash
+system=$(nix build --no-link --print-out-paths '.#nixosConfigurations.gc-02.config.system.build.toplevel') &&
+  printf '%s\n' "$system"
+```
+
+Only after a successful build, use that generation's tool **instead of** the
+installed command. This is the password-changing step.
+
+```bash
+sudo "$system/sw/bin/luxnix-admin-password"
+```
+
+## Controller workflow
+
+Run the following commands on the trusted controller from the repository root.
+Replace angle-bracket arguments with the selected host and operator paths.
+`--local-hostname` names the **controller**. The private YAML key and the
+rotation command's `--limit` name the **target**. They coincide only when the
+controller manages itself.
 
 ## 1. Select the host and establish recovery
 
@@ -64,12 +127,12 @@ until acceptance completes. SSH password authentication stays disabled where
 configured; do not enable it to test a password change.
 
 Discover the configured hosts and inspect the selected account contract. This
-read-only example selects `gc-05`; change `admin_host` to another listed host as
+read-only example selects `gc-02`; change `admin_host` to another listed host as
 needed. `<host>` is a documentation placeholder, not a flake attribute:
 
 ```bash
 nix eval --json '.#nixosConfigurations' --apply builtins.attrNames
-admin_host=gc-05
+admin_host=gc-02
 nix eval --raw ".#nixosConfigurations.${admin_host}.config.user.admin.name"
 nix eval --raw ".#nixosConfigurations.${admin_host}.config.user.admin.passwordFile"
 ```
@@ -91,10 +154,11 @@ Do not use `--skip-sync` until that host exists in the local vault inventory.
 
 ## 2. Create the private password input
 
-Generate a fresh unique password in the operator's approved password manager;
-retain it in the protected recovery record. Never reuse another host's password
-or a breached password. The importer generates the corresponding login hash;
-do not maintain or rotate the hash independently.
+If the installer or local tool already set the password, enter that exact
+password here. For a planned rotation, generate a fresh unique password in
+the approved password manager and retain it in the protected recovery record.
+Never reuse another host's password or a breached password. The importer
+generates its own salted hash. Do not copy that hash over the live boot file.
 
 Create a private YAML input outside the checkout on operator-owned tmpfs. Its
 structure is a top-level `admin_passwords` mapping from exact inventory hostname
@@ -105,10 +169,8 @@ not be the deployed target-side secret path such as
 Those paths contain deployed secret material, not the YAML input consumed by
 `vault-bootstrap`.
 
-For a two-word password, enter exactly two whitespace-separated words at both
-prompts below. Spaces are part of the password, so preserve the same spelling,
-capitalization and punctuation when entering it later. Store the result in the
-approved password manager; the script prints only the private input path.
+Enter the password twice, preserving spaces, capitalization and punctuation.
+The script prints only the private input path.
 Use a secure editor with swap, backup and session recording disabled, or this
 hidden-input snippet from an interactive terminal:
 
@@ -141,8 +203,8 @@ with open("/dev/tty") as terminal:
 if (not re.fullmatch(r"[a-z0-9-]{1,63}", host)
         or not host[0].isalnum() or not host[-1].isalnum()):
     raise SystemExit("Invalid inventory hostname")
-password = getpass.getpass("New admin password: ")
-if password != getpass.getpass("Confirm two-word password: "):
+password = getpass.getpass("Admin password to import: ")
+if password != getpass.getpass("Repeat admin password: "):
     raise SystemExit("Mismatched password; no file written")
 fd, filename = tempfile.mkstemp(prefix="luxnix-admin-", suffix=".yml", dir=runtime)
 with os.fdopen(fd, "w") as stream:
@@ -157,15 +219,6 @@ only its path is printed. Never pass a password through shell arguments,
 disabled. Remove the plaintext input after acceptance and recovery-record
 verification; after a failure, retain it only while needed in protected tmpfs.
 A process crash can leave private staging files requiring cleanup.
-
-For example, after the snippet prints a path, pass that path to the importer:
-
-```bash
-devenv shell vault-bootstrap \
-  --vault-dir ~/.lxv --vault-key ~/.lxv.key \
-  --local-hostname hostname --skip-sync \
-  --admin-passwords <admin-passwords-file>
-```
 
 ## 3. Import the paired credential
 
@@ -259,7 +312,7 @@ an interactive prompt on the control machine's terminal:
 ```text
 This password will only be shown once during this run. Store it in a safe place.
 Machine: <host>
-New admin password: (the validated replacement is displayed here)
+Admin password to import: (the validated replacement is displayed here)
 Activate new admin password for machine <host>? [y/n]:
 ```
 
@@ -313,20 +366,61 @@ owners and are not changed by this account workflow.
 
 ## 6. Install on a new machine
 
-Activation no longer manufactures the shared recovery password. Provision a
-unique root-owned, mode-`0600` or `0400` admin hash at the evaluated
-`user.admin.passwordFile` before first activation, using the documented encrypted
-host export and authenticated installer channel. Explicit legacy fallback
-settings fail evaluation.
+Start or resume the [guided install command](#before-vault-is-available) on the
+controller. **On the target, run the printed live wizard command.**
+It belongs to the reviewed release and hardware profile. You do not need a checkout on the live system.
+
+1. The guide lists the required credentials and identifies the admin paths.
+   [Import the complete bundle](boot-storage-quickstart.md#transfer-the-installer)
+   in the NixOS live session. Prepare [persistent state and encrypted credentials](boot-storage-quickstart.md#stage-the-required-credentials)
+   outside the installation target.
+2. To choose the first password at installation, leave **all** those admin
+   paths absent under the credential directory. Keep the directory even if
+   empty. Stage every other required input, including a separate client hash
+   when listed. The installer cannot generate those from the admin password.
+3. At the target's live root console, verify the state and credential paths.
+   In the [live wizard](boot-storage-quickstart.md#live-installation-wizard),
+   press Enter to check the media and staged credentials. Compare the host,
+   revision and every disk, then press **c** to proceed. Enter a unique
+   password of at least 12 bytes twice. Save it in your password manager.
+   The installer verifies the second entry and writes the same salted hash
+   to each admin path on the encrypted media with mode `0600`. It saves no
+   plaintext password.
+4. **Disk erasure still requires separate confirmation.** Cancelling here
+   leaves the staged hashes available for retry. After approved disk setup,
+   the installer copies the credentials onto the encrypted target before
+   installing the system. First activation can now read the local hash.
+5. After boot, test local login and sudo. Before the first managed secret
+   sync, [record the same password on the controller](#controller-workflow)
+   through step 4. The controller cannot recover it from the installer hash.
+
+For example, if the bundle lists both `gc-02` admin paths and you selected
+`--credentials /custody/credentials`, the installer creates these files on
+the encrypted media when you choose the first password:
+
+```text
+/custody/credentials/var/lib/luxnix-account/admin-password.hash
+/custody/credentials/etc/secrets/vault/SCRT_local_password_admin_password_hash
+```
+
+The second path is a file on the same media. You do not need to start Vault
+to create it. Never delete existing files to force the first-password prompt.
+
+If you already have a prepared hash, supply identical bytes at **every**
+listed admin path on the encrypted media. The installer checks the password
+against that hash. A partial set or differing copies stop installation.
+If staging was interrupted, restore the missing copy from the verified one
+on encrypted media. Never generate or replace a hash during `--resume`.
 
 ### Explicit replacement and activation safety
 
-Activation and pre-switch checks never prompt for or rotate a password. Missing,
-empty, malformed, retired or incorrectly owned credentials fail before account
-mutation or boot installation. From an independently authenticated recovery
-session, explicitly run `sudo luxnix-admin-password` only when rotation is intended.
-The tool prompts privately, writes the persistent boot hash and updates the live
-account. It also updates host Vault copies when their storage is encrypted.
+Pre-switch checks validate the selected file before switching. They do
+not run the boot-copy initialization step. If a check reports a missing file,
+[resolve it on the target first](#activate-on-the-same-machine). Activation never
+prompts for a password or rotates one.
+
+The local admin tool also updates separate host Vault files when their storage
+is unlocked and encrypted. It does not update the controller's encrypted store.
 The tool asks twice, requires at least 12 bytes, rejects the retired password,
 and allows three attempts. Without a terminal, answer its systemd password agent
 within five minutes using `sudo systemd-tty-ask-password-agent`.
@@ -361,12 +455,12 @@ account together. It does not modify LUKS keyslots or KWallet.
 For root encryption, use the [in-place workflow](boot-storage-quickstart.md).
 Preserve the existing boot password hashes and independently verify credential
 recovery before conversion. Access preparation must not replace an existing
-identity or password. The former fresh disk-installation recommendation is retired.
+identity or password. Never use a fresh installation to repair a login.
 
 For a separate recovery credential, configure the existing password-file option
-to a unique, protected runtime file. Do not place a hash or plaintext password in
-Nix or YAML. Preserve independent SSH-key access and verify sudo or root-console
-recovery before deployment. Missing, malformed or over-permissive files stop
+to a unique, protected runtime file. Keep hashes and plaintext out of Nix
+and inventory YAML. Preserve independent SSH-key access and verify sudo or
+root-console recovery before deployment. Missing, malformed or over-permissive files stop
 activation before account mutation; they never restore the old shared password.
 
 ## 7. Verify and close the rotation

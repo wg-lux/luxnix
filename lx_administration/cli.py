@@ -10,12 +10,17 @@ USAGE = """\
 Usage: luxnix [--profile <file.yml>] | <command> [options]
 
   setup              Show machine setup workflows and boot-LUKS helpers (default)
+  transfer MANIFEST  Preview local vault handoff (--apply to publish, --verify to check)
+  wizard             Review configuration, --apply it or run a setup stage
+  wizard network     Plan Ethernet, manage fleet addressing or connect this installer
+  wizard encrypt     Review disks and choose an in-place encryption step
   backup             Plan, list, verify or free local migration copies
   prepare            Save the migration plan (changes no disk; safe to repeat)
   status             Show migration stage and evidence (read-only; safe to repeat)
   inspect            Verify existing encrypted storage (HOST)
   profile HOST       Draft installer YAML from the configured disks on this machine
-  install            Prepare a fresh encrypted installer (--profile <file.yml>)
+  install            Start or resume guided fresh installation (--profile builds directly)
+  install --profile FILE --iso  Build a bootable host ISO without writing a USB
   migrate            Encrypt root in place, step by step (resumes; safe to rerun)
   migrate --launch-ram  Guide recovery, then offer one-shot RAM boot and reboot
   ram push HOST      Prepare the RAM image on HOST without typing a store path
@@ -86,6 +91,11 @@ def main(argv: list[str] | None = None) -> None:
             if entry.get("installed_layout") == "boot-luks":
                 print(f"  {entry['usage']}\n    {entry['summary']}")
         return
+    if command in {"wizard", "transfer"}:
+        from lx_administration import wizard
+
+        (wizard.main if command == "wizard" else wizard.transfer)(rest)
+        return
     if command == "profile":
         from lx_administration.storage import fresh_install
 
@@ -100,6 +110,11 @@ def main(argv: list[str] | None = None) -> None:
         from lx_administration.storage import ram_boot
 
         ram_boot.main(rest)
+        return
+    if command == "install" and not rest and sys.stdin.isatty():
+        from lx_administration import setup_guide
+
+        setup_guide.main([])
         return
     if command in {"install", "inspect"}:
         from lx_administration.storage import fresh_install

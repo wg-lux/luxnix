@@ -43,7 +43,19 @@ workflow before enabling the application on a host.
 3. Review the observation time, free GiB, CPU usage, NVIDIA utilization per
    device, active transfers, failures and cleanup counts. Storage aliases may
    refer to the same filesystem. Never sum them. Unknown readings indicate a
-   failed or unsupported probe. Refresh requests a new observation.
+   failed or unsupported probe. **Refresh** requests a new observation.
+   **Reachable via SSH** means the controller received site status. The elapsed
+   time includes login and sampling. A timeout leaves reachability unknown.
+   This check covers the controller-to-site path only. It cannot verify hub
+   connectivity or production readiness.
+
+   Updated sites also report aggregate receive and transmit rates across
+   non-loopback interfaces over 250 ms. Virtual interfaces can count the same
+   traffic twice. Zero means no measured traffic during the sample.
+   **High CPU processes** lists up to five visible processes using at least
+   50% of one core over half a second. Multithreaded processes can exceed
+   100%. Only approved names and numeric PIDs are displayed. Other names
+   appear as `other`. Older sites omit both readings.
 4. Choose **Send eligible videos** on one site and confirm the named site.
    The site checks authorization again and runs the existing eligibility and
    retry workflow for its own center. A queued count only confirms scheduling.

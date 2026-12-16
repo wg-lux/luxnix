@@ -316,9 +316,25 @@ def launch(state: Path, step: setup.NextStep, controller: str | None) -> None:
 
     expected_entry = None
 
+    def boot_stop(reason: str) -> migration.MigrationError:
+        return migration.MigrationError(
+            f"{reason}. The next boot may still be armed",
+            fix="run `sudo bootctl status` and `devenv shell luxnix status`. "
+            f"Do not restart unless both match:\n  plan_id: {step.plan_id}\n"
+            f"  OneShot Entry: {expected_entry}\n"
+            "See docs/migration-environment.md#one-shot-boot-recovery",
+        )
+
+    def verify_oneshot() -> None:
+        try:
+            entry = boot.loader_variable("LoaderEntryOneShot")
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            raise boot_stop("Cannot read LoaderEntryOneShot") from error
+        if not entry or entry != expected_entry:
+            raise boot_stop("LoaderEntryOneShot is missing or changed")
+
     def before_stage(image: dict, sha256: str) -> None:
         nonlocal expected_entry
-        expected_entry = boot.entry_name(step.host, sha256)
         plan = setup.saved_plan(state)
         if (
             not plan
@@ -338,10 +354,11 @@ def launch(state: Path, step: setup.NextStep, controller: str | None) -> None:
         phrase = f"ARM UNVERIFIED {step.host}"
         print(
             f"Unsigned one-shot RAM boot for {step.host} at {image['revision'][:12]}. "
-            "Physical console approval required. No encryption starts on boot."
+            f"Plan {step.plan_id}. Physical console approval required. No encryption starts on boot."
         )
         if input(f"Type {phrase} to schedule it: ").strip() != phrase:
             raise Stopped("No boot entry armed.")
+        expected_entry = boot.entry_name(step.host, sha256)
 
     command = ["prepare", step.host, "--allow-unverified-boot", "--apply"]
     if controller:
@@ -358,28 +375,27 @@ def launch(state: Path, step: setup.NextStep, controller: str | None) -> None:
                     "Secure Boot requires signed staging",
                     fix="see docs/migration-environment.md#3-build",
                 )
-            boot.main(command, before_stage=before_stage)
-            entry = boot.loader_variable("LoaderEntryOneShot")
-            if not entry or entry != expected_entry:
-                raise migration.MigrationError("Cannot confirm one-shot RAM entry")
+            try:
+                boot.main(command, before_stage=before_stage)
+            except subprocess.CalledProcessError as error:
+                if not expected_entry:
+                    raise
+                raise boot_stop("RAM staging failed") from error
+            verify_oneshot()
             phrase = f"REBOOT {step.host}"
             if (
                 input(f"Type {phrase} now or press Enter to leave it armed: ").strip()
                 != phrase
             ):
-                print("One-shot entry remains armed for the next restart.")
+                print(f"Before restarting, check `sudo bootctl status` for OneShot Entry {expected_entry}.")
                 return
-            if (
-                setup.next_step(state) != step
-                or boot.loader_variable("LoaderEntryOneShot") != entry
-            ):
-                raise migration.MigrationError("One-shot entry changed; reboot refused")
+            if setup.next_step(state) != step:
+                raise boot_stop("Migration plan changed. Reboot refused")
+            verify_oneshot()
             try:
                 recovery_media.privileged("systemctl", "reboot")
             except subprocess.CalledProcessError as error:
-                raise migration.MigrationError(
-                    "Restart failed. The one-shot entry may still be armed"
-                ) from error
+                raise boot_stop("Restart failed") from error
     except boot.sb.SecureBootError as error:
         raise migration.MigrationError(str(error)) from error
 

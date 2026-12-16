@@ -26,8 +26,7 @@ def test_monitoring_configuration_is_typed_and_host_owned() -> None:
     assert 'environment.etc."lx-annotate/monitoring.json"' in config
     assert "LX_ANNOTATE_MONITORING_CONFIG_FILE = monitoringConfigFile;" in environment
     assert (
-        'builtins.hasAttr "LX_ANNOTATE_MONITORING_CONFIG_FILE" '
-        "cfg.runtime.extraEnvironment"
+        'builtins.hasAttr "LX_ANNOTATE_MONITORING_CONFIG_FILE" cfg.runtime.extraEnvironment'
     ) in config
 
 
@@ -138,7 +137,11 @@ def test_browser_requires_authentication_and_single_use_site_confirmation():
             assert dashboard.invoke.call_count == 2
             dashboard.invoke.assert_called_with("target", "offload")
             dashboard.invoke.side_effect = OSError("private diagnostic")
-            assert post("/status/site") == (502, {})
+            assert post("/status/site") == (
+                502,
+                {"reachability": "Controller check failed · reachability unknown"},
+            )
+            assert post("/offload/site", **headers)[0] == 409
         finally:
             server.shutdown()
             thread.join()
@@ -186,3 +189,28 @@ def test_monitoring_uses_personal_sudo_identity_and_is_opt_in():
     assert "runAs = endoreg-service-user-name;" in config
     assert '"NOSETENV"' in config
     assert "default = [ ];" in options.split("remoteOperators = mkOption")[1]
+
+
+def test_reachability_distinguishes_transport_access_and_site_errors():
+    import subprocess
+
+    describe = load_dashboard().reachability_error
+    for diagnostic, expected in (
+        (b"No route to host", "Host unreachable · no route"),
+        (b"Connection refused", "SSH connection refused"),
+        (b"Permission denied", "SSH authentication failed"),
+        (b"Host key verification failed", "SSH host key verification failed"),
+        (b"unknown", "SSH failed · reachability unknown"),
+    ):
+        error = subprocess.CalledProcessError(
+            255, "ssh", stderr=b"private " + diagnostic
+        )
+        assert describe(error) == expected
+    assert (
+        describe(subprocess.CalledProcessError(1, "ssh"))
+        == "SSH reachable · site command failed"
+    )
+    assert (
+        describe(subprocess.TimeoutExpired("ssh", 30))
+        == "Status timed out · reachability unknown"
+    )

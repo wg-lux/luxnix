@@ -106,6 +106,8 @@ nav:
       - Machine Setup Secrets Checklist: machine-secrets-checklist.md
       - Encrypted Storage Map: boot-storage-map.md
       - Root Encryption Quick Steps: boot-storage-quickstart.md
+      - Storage Arrays: storage-arrays.md
+      - Install Wizard Handoff: install-wizard-handoff.md
       - RAM migration: migration-environment.md
       - Boot LUKS Storage Migration: boot-storage-migration.md
       - Laptop Remote Root Unlock: remote-unlock-laptop.md

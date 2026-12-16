@@ -14,6 +14,39 @@ input creation, bootstrap/import, validation, export, installation and rotation.
     [Vault Server Rebuild](vault-server-rebuild.md). Its unseal share must not
     be stored in `~/.lxv` or reused as an Ansible Vault password.
 
+## Set up the controller vault
+
+For a managed installation, set up the local Ansible Vault on the trusted
+controller after registering the host in inventory. If your organization
+already has a controller vault, have its custodian register the new host there.
+Do not create a second vault on the installer or copy the master key to the target.
+
+When **Prepare administrator credentials** appears in the fresh installation
+guide, press **s** to [set the first password on the target](admin-passwords.md#6-install-on-a-new-machine).
+For managed setup on the controller, press Enter and confirm **Update the local vault?**
+after reviewing the scope. To run bootstrap directly from the LuxNix checkout
+on a registered controller, use
+
+```bash
+devenv shell vault-bootstrap --local-hostname "$(hostname -s)"
+```
+
+This synchronizes the **whole inventory**. On first use it creates the local
+store at `~/.lxv` and generates the master key at `~/.lxv.key` if absent.
+It prepares Ansible Vault host PSKs and updates the Ansible configuration.
+[SSH host keys](ssh-host-identity.md#register-a-new-machine) are separate. Protect the store
+and back up the master key separately. If an existing vault has lost its key,
+restore the original key from backup before continuing.
+
+Bootstrap does not stage credentials for the installer. Follow the
+[credential checklist](machine-secrets-checklist.md#fresh-installer-staging)
+even when the guide finds an existing controller pair.
+
+The live installer saves only a hash of the admin password on encrypted media.
+If you choose a password there, [import, validate and export that same password](admin-passwords.md)
+on the controller before the first secret sync. Bootstrap alone cannot learn
+the password you typed on another machine.
+
 ## Vault building blocks
 
 - **Vault directory (`~/.lxv/`)** – Stores encrypted secrets under

@@ -52,8 +52,10 @@ let
     ;
   hubSecrets = cfg.client.secrets;
   hubSecretsEnabled = hubSecrets != { };
-  hubSecretRestartUnits = lib.unique (
-    lib.concatMap (secret: secret.restartUnits) (lib.attrValues hubSecrets)
+  requiredSecretUnits = lib.unique (
+    lib.concatMap (secret: lib.optionals secret.required secret.restartUnits) (
+      lib.attrValues hubSecrets
+    )
   );
   vaultServer = serverCfg.enable && !openbaoBackend;
   openbaoServer = serverCfg.enable && openbaoBackend;
@@ -523,13 +525,13 @@ mkIf cfg.enable {
       };
     };
 
-    # Declared hub secrets: first delivery orders before their consumers; the timer
+    # Only required secrets order first delivery before their consumers. The timer
     # starts the same oneshot again, so no dependent unit is restarted by a refresh
     # unless its secret actually changed.
     services.luxnix-hub-secrets = lib.mkIf hubSecretsEnabled {
       description = "Fetch declared secrets from the hub with this host's scoped token";
       wantedBy = [ "multi-user.target" ];
-      before = hubSecretRestartUnits;
+      before = requiredSecretUnits;
       after = [
         "vault-auth-setup.service"
         "managed-secrets-setup.service"

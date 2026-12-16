@@ -15,7 +15,7 @@ host_services:
   luxnix.hubStorage.node.enable: "true"
   luxnix.hubStorage.node.identity: '"gs-01"'
   luxnix.hubStorage.node.storage.mountPoint: '"/archive"'
-  luxnix.hubStorage.node.storage.encryptedDevice: '"/dev/mapper/gs-01-storage"'
+  luxnix.hubStorage.node.storage.encryptedDevice: '"/dev/mapper/luxnix-data-archive"'
   luxnix.hubStorage.node.network.listenAddress: '"172.16.255.21"'
   luxnix.hubStorage.node.network.interface: '"tun0"'
   luxnix.hubStorage.node.network.allowedHubAddresses: '[ "172.16.255.22" ]'
@@ -30,6 +30,13 @@ host_services:
     "/etc/secrets/vault/hub-storage/gs-01-recipient-current.pem" ]'
 
 host_luxnix:
+  # One mirrored archive under one LUKS2 mapping; see docs/storage-arrays.md.
+  # Creating it erases both disks: follow storage-node-rollout.yml first.
+  storage.arrays.archive.level: 1
+  storage.arrays.archive.members: '[
+    "/dev/disk/by-id/scsi-2000000000000000100a075223a1adb0f"
+    "/dev/disk/by-id/scsi-2000000000000000100a075223a1adb3d" ]'
+  storage.arrays.archive.subvolumes.storage: '"/archive"'
   nvidia_prime.enable: "lib.mkForce false"
   generic_settings.hostPlatform: '"x86_64-linux"'
   generic_settings.systemStateVersion: '"23.11"'

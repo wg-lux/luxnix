@@ -301,9 +301,22 @@ commands:
     summary: Fresh encrypted installation by default; preservation requires an explicit command.
     risk: destructive-local
     operator_confirmation_required: true
-    usage: devenv shell luxnix [--profile <file.yml>] | [setup|profile|install|inspect|prepare|backup|migrate|status|verify|recover|retire-containers|storage|ram] [options]
+    usage: devenv shell luxnix [--profile <file.yml>] | [setup|wizard|transfer|profile|install|inspect|prepare|backup|migrate|status|verify|recover|retire-containers|storage|ram] [options]
     implementation: lx_administration/cli.py
     documentation: docs/boot-storage-quickstart.md
+    desktop_wizard: python LuxNix.pyw  # Installed wheel command is luxnix-gui
+    network_wizard: devenv shell luxnix wizard network
+    encryption_wizard: devenv shell luxnix wizard encrypt [--host <host>] [--device /dev/DEVICE] [--step <continue|status|check|start|resume|verify|start-no-backup|format-usb>] [--launch-ram]
+    guided_install: devenv shell luxnix install
+    preparation_status: devenv shell luxnix wizard continue <host> --status
+    installer_iso: devenv shell luxnix install --profile <file.yml> --iso
+    continue_setup: devenv shell luxnix wizard continue [<host>] [--profile <file.yml>]
+    draft_inventory: devenv shell luxnix wizard [--local] [--hardware <target.json>] [--output <new.patch> | --apply]
+    execute_stage: devenv shell luxnix wizard run <check|generate|bootstrap|profile|install|migrate|inspect|transfer> [options]
+    edit_inventory: devenv shell luxnix wizard --edit <host> [--output <new.patch> | --apply]
+    target_report: devenv shell luxnix wizard --probe <new.json>
+    repeat_guide: devenv shell luxnix wizard --guide <host>
+    transfer: devenv shell luxnix transfer <private-manifest.yml> [--verify | --apply]
     draft_profile: devenv shell luxnix profile <host> (--new-disks | --discard-approved) --output <file.yml> [--hardware-uuid UUID]
     check_profile: devenv shell luxnix install --check-profile <file.yml>
     migration_launch: devenv shell luxnix migrate [--backup [DIR]] [--include PATH] [--files-only] --launch-ram [--controller-cidr CIDR]
@@ -312,11 +325,18 @@ commands:
     ram_start: devenv shell luxnix ram [<host>] [--apply]
     ram_implementation: lx_administration/storage/ram_boot.py
     effects:
+      - wizard network offers local SSH trust and AGLNet enrollment. Options 5–8 use local sudo for OpenVPN files, service control or checks, and run signing and revocation as the existing EasyRSA PKI owner. No remote deployment.
+      - Interactive install opens the same preparation guide as wizard continue. Choose a host to resume or + to register one. Review inventory and disk changes separately. A target report and UUID can create a private hardware profile. Builds and optional ISO or cache exports are recorded under ~/.local/state/luxnix/setup by default. It never erases disks or runs the installer with --apply.
+      - wizard encrypt detects the saved state and offers one next action. Reading progress may mount the selected recovery drive at /recovery with sudo. Other actions lists the named steps.
+      - wizard encrypt --step format-usb requires an explicitly selected whole USB drive, by listed number or by-id path, and typed approval to erase and verify one ext4 partition. Never starts migration.
       - migrate --backup streams PostgreSQL then application files to local space with a separate custody key. Backup free previews one ID and requires --apply and typed confirmation to delete it.
-      - migrate --launch-ram offers unsigned one-shot staging after recovery review and requires separate typed confirmation to reboot. Secure Boot requires signed staging.
+      - Run migrate as the operator. If firmware denies one-shot readback, only that read is retried with sudo. Git and Devenv keep the operator identity.
+      - migrate --launch-ram stages the verified Nix output after recovery review. An identical one-shot entry is reused. Updating an older local-console entry for the same host, disks and recovery drive requires typed UPDATE confirmation. Reboot remains separate. Secure Boot requires signed staging.
       - ram push sends the operator helper and settings and builds under normal target Nix trust; it never starts RAM or changes boot entries.
       - ram checks the prepared host, revision, helper and artifact hashes and invokes the existing kexec wrapper; only --apply with typed confirmation loads it.
       - RAM preparation requires pinned SSH, reviewed settings and a clean target checkout matching the controller's selected Git HEAD; copy the fresh SSH pin before confirmation.
+      - Wizard previews by default. Apply edits the checkout after review. Run delegates to the selected workflow. Transfer contacts a KV v2 server and requires typed confirmation to create missing records.
+      - With --profile, --iso packages the reviewed installer as a local-console NixOS image and prints its path, size and digest. No USB is written. Cache exports still need a separate NixOS boot USB.
       - setup or no arguments list the machine workflows and installed boot-LUKS helpers without executing them; --profile builds a pinned installer without changing disks.
       - status reads an explicit preservation journal without replacing or creating a plan.
       - inspect <host> verifies actual encrypted mounts and credentials without creating workflow state.
@@ -328,7 +348,7 @@ commands:
     summary: Guide in-place LUKS2 encryption with typed approval and non-formatting recovery.
     risk: destructive-local
     operator_confirmation_required: true
-    usage: devenv shell boot-storage-setup [guide|observe|setup-media|run|plan|next|preflight|advance|recover|review|attest|status|retire-containers] [--host <host>] [--config <autoconf-yaml>] [--apply] [--assessor <admin>] [--custody <encrypted-directory>] [--vault-key-custody <file>] [--accept-absent <id>]
+    usage: devenv shell boot-storage-setup [guide|observe|setup-media|format-usb|run|plan|next|preflight|advance|recover|review|attest|status|retire-containers] [--host <host>] [--config <autoconf-yaml>] [--apply] [--assessor <admin>] [--custody <encrypted-directory>] [--vault-key-custody <file>] [--accept-absent <id>]
     implementation: lx_administration/storage/boot_setup.py
     documentation: docs/boot-storage-migration.md
     prerequisites:
@@ -340,7 +360,8 @@ commands:
       - Identity salts need no operator decision; the host creates, recovers and keeps them automatically on encrypted storage.
       - Guide creates per-host custody only after typed approval. It preserves existing images and copies missing credentials to verified encrypted custody.
       - Guide --preflight-only checks the saved disks and credential custody without recording a recovery review or starting conversion.
-      - Explicit planning or the migration guide can replace an outdated unstarted plan under the execution serialization boundary, retaining <state>.superseded-<id>. Inspection never replaces plans, and started plans cannot be replaced.
+      - Planning and migration reuse unchanged plans. Before disk changes, updates atomically exchange the active plan with a verified revision under the parent lock. Prior evidence stays in .plan-history and unchanged target settings carry forward. Inspection never replaces plans.
+      - Format-usb handles only disposable removable USB sticks. See the format-usb wizard step above for approval and scope.
       - Setup-media previews USB/removable filesystems; apply mounts one existing filesystem at /recovery, requires 1 GiB free, prepares private state and continues planning. Reuses the selected mounted drive when other candidates are present; use --device to choose when still ambiguous.
       - Observe runs on the target and emits reviewed disk/hardware facts as YAML without writes; no substitute disk selection.
       - Plan reads boot_storage.hosts from Autoconf and builds only the system closure; private journals live under boot_storage.state_root/host.
@@ -801,14 +822,18 @@ native_commands:
     summary: Erase the explicitly selected disks and install the prepared encrypted system.
     risk: destructive-local
     operator_confirmation_required: true
+    guided: <bundle>/bin/luxnix-install --guide
     usage: <bundle>/bin/luxnix-install --state <independent-state> --credentials <encrypted-credentials> --apply
     implementation: lx_administration/storage/fresh_install.py
     documentation: docs/boot-storage-quickstart.md
     effects:
-      - Verifies live installer, hardware, independent credentials and administrator access before typed erasure approval.
+      - Run --guide alone at the live root console to check media and credentials, select the guarded installation or recover the original journal. Checks may tighten file permissions. Erasure requires typed approval.
+      - In manual mode omit --apply to check live environment, target disks and unused /mnt and display the erase list without checking journal or credential media.
+      - With --apply, verifies the live installer, hardware, independent state and credentials and administrator access before typed erasure approval.
+      - When all admin hash paths are absent, prompt twice and stage matching hashes on encrypted credential media before approval. Resume requires existing credentials.
       - Formats only the selected disks, provisions supplied credentials and installs the pinned system.
       - Interrupted attempts cannot repeat formatting; cold-boot acceptance is separate.
-      - Add --resume to preview recovery from a verified storage checkpoint, then --resume --apply to continue without Disko or replacement credentials. Uncertain formatting remains blocked for recovery review.
+      - Replace --apply with --resume to preview recovery from a verified storage checkpoint, then use --resume --apply to continue without Disko or replacement credentials. Uncertain formatting remains blocked for recovery review.
   - id: luxnix-normalize-storage
     summary: Preview and explicitly retire matching legacy native mount overrides so declared encrypted storage mounts take over.
     risk: local-state

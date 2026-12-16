@@ -1,8 +1,83 @@
 # RAM migration environment
 
-The RAM environment is a small system that runs entirely in memory, so the root
-disk can be converted while nothing uses it. Starting it changes nothing on its
-own, and the existing boot generations stay.
+[Start a migration](#two-machines-the-standard-setup) ·
+[Already scheduled](#update-a-scheduled-boot) ·
+[One-shot boot recovery](#one-shot-boot-recovery) ·
+[Already in RAM](#already-at-the-ram-terminal) ·
+[Black screen](#if-the-screen-stays-black)
+
+## One-shot boot recovery
+
+### Update a scheduled boot
+
+**“Already has a boot entry scheduled” on gc-06** can mean an earlier run
+armed a different RAM image. Keep the same recovery drive connected.
+From the installed target’s clean checkout, run as your usual user.
+
+```sh
+devenv shell luxnix migrate --launch-ram
+```
+
+Check the plan and type `ARM UNVERIFIED gc-06` when prompted.
+
+- **Same image** reuses the scheduled boot.
+- **Older LuxNix console image** shows both entry IDs. Type `UPDATE gc-06`
+  only if you intend to replace the next boot. Enter leaves it unchanged.
+- **Different host, disks, recovery drive or boot trust** stops the update.
+  Leave the entry intact and check it below.
+
+`REBOOT gc-06` is separate. Other hosts use their displayed name.
+The normal boot default stays unchanged. See [plan updates](boot-storage-migration.md#replacing-a-saved-plan).
+
+### Permission denied on LoaderEntryOneShot
+
+If you saw `Armed` or `Restart failed`, the next restart may already boot RAM.
+Keep the recovery drive connected. On the **installed target**, stay on the
+reviewed commit and run as your usual user.
+
+```sh
+sudo bootctl status
+devenv shell luxnix status
+```
+
+Compare **OneShot Entry** with the full filename after `Armed`, including
+`.conf`. Check `host`, `plan_id` and recovery evidence against the approved plan.
+The normal default does not tell you what will boot next.
+
+| Result | Next step |
+| --- | --- |
+| Entry and plan match | At the physical console, use `sudo /run/current-system/sw/bin/systemctl reboot` when ready. Approve the displayed `BOOT UNVERIFIED` phrase, then run [`luxnix-migration next`](#already-at-the-ram-terminal). |
+| Entry differs or checks failed | Do not reboot. For an older LuxNix entry, [review the update](#update-a-scheduled-boot). Leave unrelated entries intact. |
+| Firmware confirms no pending boot and recovery review is complete | Resume with `devenv shell luxnix migrate --launch-ram`. This skips a second application copy. |
+| Staging failed before `Armed` | Check firmware first. To verify the original image, digest and payload, use the printed `devenv shell migration-boot stage` command **without `--apply`**. Older guides include that flag. |
+
+**If `bootctl` cannot show the entry**, read the same EFI variable the guide
+checks after staging and just before reboot. Only the read needs sudo.
+
+```sh
+sudo -- cat /sys/firmware/efi/efivars/LoaderEntryOneShot-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f |
+  python3 -c 'import sys; print(sys.stdin.buffer.read()[4:].decode("utf-16-le").rstrip("\0"))'
+```
+
+An error or blank output leaves the entry unverified. Keep EFI permissions
+intact. If `sudo devenv` fails with Git ownership errors, run Devenv as the checkout owner.
+
+### Preview or retry RAM staging
+
+After recovery review, preview the guide’s local-console path using the saved
+settings. gc-06 requires a staged boot. With Secure Boot, use [signed staging](#3-build).
+
+```sh
+devenv shell migration-boot prepare --allow-unverified-boot
+```
+
+If no settings exist and you need console access only, add
+`--controller-cidr 127.0.0.1/32` to both commands. This disables remote access.
+
+Only after verifying the target, revision and settings, with no pending boot,
+run `devenv shell migration-boot prepare --allow-unverified-boot --apply`.
+This builds again and arms one boot immediately, without the guide’s
+`ARM UNVERIFIED` prompt. Check the entry and plan above before restarting.
 
 ## Already at the RAM terminal
 
@@ -50,11 +125,8 @@ the administrator password and the LUKS passphrase you choose for root during
 conversion. To use custody from an older shared image, open it explicitly and
 pass its mounted private directory using `--custody`.
 
-When the required checks are complete, start or continue the guided workflow:
-
-```sh
-luxnix-migration run --apply
-```
+After recovery review, [schedule the RAM boot](#two-machines-the-standard-setup).
+Run `luxnix-migration run --apply` only in the [RAM terminal](#already-at-the-ram-terminal).
 
 If the guide asks for firmware USB boot checks, type `VERIFIED` after completing
 them or press Enter to pause. The separate `ENCRYPT IN PLACE` prompt is the
@@ -126,7 +198,9 @@ Each step names where it runs.
 
    This saves the plan, verifies credential custody and records recovery review.
    It offers a [local safety copy](boot-storage-migration.md#local-application-copies)
-   before building the image. Omit `--backup` when repeating only the launch.
+   before building the image. `devenv shell luxnix wizard encrypt` detects this
+   stage, asks whether to make the copy and offers the same RAM boot.
+   Omit `--backup` when repeating only the launch.
    Check the controller CIDR. Specify `--controller-cidr <wired-ip>/32` when
    necessary. A first local console run without saved settings restricts the
    controller address to loopback. Network discovery still needs a default route.
@@ -134,9 +208,8 @@ Each step names where it runs.
 
 4. **Schedule one boot.** Type `ARM UNVERIFIED <host>` after checking the target.
    The guide verifies firmware readback and asks for `REBOOT <host>`. Press
-   Enter to leave the machine running with the next boot scheduled. For manual
-   staging after a completed review, the separate command remains
-   `devenv shell migration-boot prepare --allow-unverified-boot --apply`.
+   Enter to leave the machine running with the next boot scheduled.
+   For a failed or deferred restart, follow [one-shot boot recovery](#one-shot-boot-recovery).
 
    If you deferred the restart, reboot when ready. At its screen, enter the displayed
    `BOOT UNVERIFIED <host> <revision-prefix>` phrase. This opens a root terminal;
@@ -145,6 +218,12 @@ Each step names where it runs.
    [staging](#4-stage-then-arm) instead.
 
 5. **Controller: connect to the RAM environment**, or continue at its console.
+   Before leaving the site, check the wired address, port and allowed controller
+   printed during the build. The installed host's VPN is unavailable in RAM.
+   If you need remote access, test the connection from the intended controller
+   while someone can still verify the fingerprint at the console. A console-only
+   image requires physical or trusted remote console access.
+
    For SSH, collect the public key on port 2222 and compare its SHA256 fingerprint
    with the one shown on the target's screen before trusting it:
 
@@ -330,9 +409,10 @@ should not have; move it aside and run again to rediscover.
 
 ## 3. Build
 
-For the guided console-approved path, `migration-boot prepare
---allow-unverified-boot` combines this build with staging, chooses a new output
-directory automatically and reads the plan's settings. Add `--apply` to arm it.
+The guide stages directly from the verified Nix output. It rechecks the
+reviewed inputs on each run. Standalone `migration-boot prepare
+--allow-unverified-boot` also exports a fresh bundle and reads the plan’s
+settings. Add `--apply` to arm it.
 From the local console, pass `--controller-cidr <controller wired ip>/32`, or
 `--controller-cidr 127.0.0.1/32` for console-only access. The separate commands
 below remain available for signing and explicitly selected bundles.

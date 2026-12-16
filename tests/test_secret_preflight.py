@@ -359,6 +359,19 @@ def test_controller_copy_is_decrypted_with_the_key_copy(
     assert receipt["controller"] == {"present": True, "records_decrypted": 1}
 
 
+@pytest.mark.parametrize("interactive,timeout", [(False, 60), (True, None)])
+def test_custody_timeout_only_for_unattended_commands(monkeypatch, interactive, timeout):
+    def run(args, **kwargs):
+        assert kwargs["timeout"] == timeout
+        return recovery_custody.subprocess.CompletedProcess(args, 0, stdout=b"verified")
+
+    monkeypatch.setattr(recovery_custody.subprocess, "run", run)
+    if interactive:
+        assert recovery_custody.run(["age", "--decrypt"], interactive=True) == b"verified"
+    else:
+        assert recovery_custody.run(["age-keygen", "-y"]) == b"verified"
+
+
 @pytest.mark.parametrize("match", [True, False])
 def test_guided_controller_backup_is_checked_and_reused(
     environment, tmp_path, monkeypatch, capsys, match
@@ -369,7 +382,8 @@ def test_guided_controller_backup_is_checked_and_reused(
     ciphertext = b"synthetic authenticated ciphertext"
     calls = []
 
-    def crypt(args, *, data):
+    def crypt(args, *, data, interactive):
+        assert interactive is True
         calls.append(args[1])
         if args == ["age", "--passphrase"]:
             assert data == key

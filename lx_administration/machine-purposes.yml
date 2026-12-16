@@ -1,0 +1,13 @@
+server:
+  label: Base server with desktop
+  groups: [base_server]
+gpu-server:
+  label: NVIDIA GPU server with desktop and Ollama
+  groups: [gpu_server]
+study-client:
+  label: NVIDIA study workstation with enrolled receiver
+  groups: [gpu_client, endoreg_client]
+laptop:
+  label: Managed laptop with desktop and hardware selected separately
+  groups: []
+  roles: [desktop]

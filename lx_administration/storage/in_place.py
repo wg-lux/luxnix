@@ -552,29 +552,94 @@ def write_boot_receipt(device: str, passphrase: bytes, root: Path) -> None:
     )
 
 
+def secondary_key(name: str, root: Path, *, create: bool) -> Path:
+    from lx_administration.storage import boot
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        raise InPlaceError("Unsafe secondary mapping name")
+    key = root / "etc/luks-keys" / f"{name}.key"
+    if key.resolve() != key:
+        raise InPlaceError("Secondary key path contains a symbolic link")
+    boot.encrypted_storage(key)
+    if not key.exists():
+        if not create:
+            raise InPlaceError(f"Restore the existing {name} key from backup before continuing")
+        key.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        atomic_create_file(destination=key, content=[os.urandom(64)], file_mode=0o600)
+    boot.verify_key(str(key))
+    if key.stat().st_size != 64:
+        raise InPlaceError("Secondary key must contain 64 random bytes")
+    return key
+
+
+def planned_swap(config: dict, *, optional_only: bool = False) -> str | None:
+    """Only enable swap declared by both disko and the installed crypttab."""
+    partitions = config.get("in_place", {}).get("swap_partitions", [])
+    optional = False
+    swap = None
+    for line in config.get("crypttab", "").splitlines():
+        fields = line.split()
+        if not fields:
+            continue
+        if fields[0] != "cryptswap" and not (len(fields) > 1 and fields[1] in partitions):
+            continue
+        if (
+            swap is not None
+            or len(fields) != 4
+            or fields[0] != "cryptswap"
+            or fields[1] not in partitions
+            or fields[2] != "/etc/luks-keys/cryptswap.key"
+        ):
+            raise InPlaceError("Encrypted swap does not match the planned partition and key")
+        swap = fields[1]
+        optional = {"luks", "nofail"} <= set(fields[3].split(",")) and config.get(
+            "optional_swap", False
+        )
+    return swap if optional or not optional_only else None
+
+
+def swap_kind(device: str) -> str:
+    if run("lsblk", "-nr", "-o", "TYPE,MOUNTPOINTS", device) != "part":
+        raise InPlaceError("Swap must be an unused partition without child mappings")
+    kind = run("blkid", "-p", "-o", "value", "-s", "TYPE", device)
+    if kind not in {"swap", "crypto_LUKS"}:
+        raise InPlaceError("Expected a swap or LUKS signature. No swap was formatted")
+    return kind
+
+
+def prepare_swap(device: str, root: Path, *, approved_kind: str = "crypto_LUKS") -> None:
+    """Format only confirmed plaintext swap. Resume by key, never by reformatting."""
+    from lx_administration.storage import boot
+
+    mapping = "/dev/mapper/cryptswap"
+    if Path(mapping).exists() or swap_kind(device) != approved_kind:
+        raise InPlaceError("Swap changed or is already open. Inspect the mapping")
+    fresh = approved_kind == "swap"
+    key = str(secondary_key("cryptswap", root, create=fresh))
+    if fresh:
+        # Exclusive zeroing removes old plaintext memory, including the swap header.
+        run("blkdiscard", "--zeroout", device, timeout=7200)
+        run("cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--key-file", key, device)
+    run("cryptsetup", "open", "--type", "luks2", "--key-file", key, device, "cryptswap")
+    try:
+        boot.verify_unlock({"device": device, "mapping": "cryptswap", "path": key})
+        if fresh:
+            run("mkswap", mapping)
+        if run("blkid", "-p", "-o", "value", "-s", "TYPE", mapping) != "swap":
+            raise InPlaceError("The unlocked cryptswap mapping has no swap signature")
+    except BaseException:
+        run("cryptsetup", "close", "cryptswap")
+        raise
+
+
 def enroll_secondary_keys(
     volumes: list[dict], root: Path, passphrase: bytes | None = None
 ) -> None:
     """Keep data keys on encrypted root; reuse and verify them after interruption."""
-    from lx_administration.storage import boot
-
     for volume in volumes:
         device = volume["device"]
-        if not re.fullmatch(r"[A-Za-z0-9_-]+", volume["name"]):
-            raise InPlaceError("Unsafe secondary mapping name")
-        key = root / "etc/luks-keys" / f"{volume['name']}.key"
-        if key.resolve() != key:
-            raise InPlaceError("Secondary key path contains a symbolic link")
-        boot.encrypted_storage(key)
-        key.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if not key.exists():
-            atomic_create_file(
-                destination=key, content=[os.urandom(64)], file_mode=0o600
-            )
-        boot.verify_key(str(key))
+        key = secondary_key(volume["name"], root, create=True)
         value = key.read_bytes()
-        if len(value) != 64:
-            raise InPlaceError("Secondary key must contain 64 random bytes")
         if not boot_password.accepts(device, value):
             credential = (
                 passphrase

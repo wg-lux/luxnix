@@ -10,6 +10,12 @@ boundaries:
 - Shared defaults can affect the entire fleet
 - Shared contributor tools belong in roles/custom-packages
 entrypoints:
+- name: aglnet-server
+  file: roles/aglnet/host/default.nix
+  purpose: Configure OpenVPN server reservations and opt-in client revocation checks.
+- name: storage-arrays
+  file: luxnix/storage-arrays/default.nix
+  purpose: Validate declared MD arrays and provide event reporting, monthly scrubs and replacement tooling; encrypted-layout.nix renders the disks.
 - name: lx-cluster
   file: services/lx-cluster/default.nix
   purpose: Enroll site-local stateless compute identities and constrain Go admission, leases and coordinator credentials.
@@ -21,7 +27,7 @@ entrypoints:
   purpose: Share runtime identities across named Celery workers, Beat and install jobs, with independent nginx TLS proxies.
 - name: protected-apps
   file: services/protected-apps/default.nix
-  purpose: Run digest-pinned Podman workloads on dedicated host-guarded encrypted data mounts.
+  purpose: Run digest-pinned Podman workloads on guarded mounts with optional loopback HTTP for host proxies.
 - name: local-account-password-guard
   file: user/password-check.nix
   purpose: Share admin/client hash validation and reject automatic changes to existing local account passwords before activation.
@@ -52,6 +58,9 @@ entrypoints:
 - name: base-server
   file: roles/base-server/default.nix
   purpose: Compose the common baseline and development tools without selecting a desktop; inventory selects existing server desktops explicitly.
+- name: hetzner
+  file: roles/hetzner/default.nix
+  purpose: Hetzner cloud baseline (systemd-resolved DNS, passwordless wheel sudo, bootstrap admin key and optional public SSH before VPN cutover).
 - name: endoreg-client-safety
   file: roles/endoreg-client/default.nix
   purpose: Require encrypted storage and reject unaccepted unattended unlock for every EndoReg client role consumer.

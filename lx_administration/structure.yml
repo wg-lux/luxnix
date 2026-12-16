@@ -10,6 +10,42 @@ boundaries:
   - Do not import upstream LX-Annotate business logic
   - Do not introduce secret or storage side effects at import time
 entrypoints:
+  - name: encryption-choices
+    file: encryption_choices.py
+    purpose: Share in-place steps, whole USB and recovery filesystem validation, local backup selection and RAM boot choices across the desktop, browser and Go interview.
+  - name: desktop-monitor
+    file: gui_monitor.py
+    purpose: Build personal monitoring and inventory connectivity commands.
+  - name: desktop-models
+    file: gui_models.py
+    purpose: Validate model metadata and build Lux assets and Ollama commands.
+  - name: desktop-shares
+    file: gui_shares.py
+    purpose: Produce reviewer instructions and a browser shortcut for an approved private HTTPS origin.
+  - name: desktop-admin
+    file: gui_admin.py
+    purpose: Define shared administration forms and route validated monitoring, model and sharing operations.
+  - name: browser-wizard
+    file: gui_browser.py
+    purpose: Provide a loopback-only setup window for Linux and macOS desktops without Tk.
+  - name: desktop-wizard
+    file: gui.py
+    purpose: Review setup steps on a desktop and launch the selected Linux checkout locally or over SSH.
+  - name: wizard-hardware
+    file: wizard_hardware.py
+    purpose: Observe fresh disk candidates and validate selections for the inventory wizard.
+  - name: wizard-transfer
+    file: wizard_transfer.py
+    purpose: Reconcile named local vault records with an approved KV v2 server via the Go transfer workflow.
+  - name: setup-guide
+    file: setup_guide.py
+    purpose: Report controller progress, register or resume fresh setup, review a measured or manually recorded disk and offer ISO or cache preparation.
+  - name: vpn-wizard
+    file: wizard_vpn.py
+    purpose: Guide local AGLNet enrollment, EasyRSA signing, client checks and revocation publication.
+  - name: install-wizard
+    file: wizard.py
+    purpose: Draft machines and Podman applications with optional HTTPS, offer Autoconf regeneration and route setup to networking, SSH trust and encryption.
   - name: credential-generation
     file: password/generator.py
     purpose: Generate OS-random passwords and passphrases with pinned vocabulary and an enforced entropy floor.
@@ -39,7 +75,7 @@ entrypoints:
     purpose: Enforce encrypted persistence and atomic private file publication.
   - name: operator-command
     file: cli.py
-    purpose: The luxnix command defaults to fresh installation guidance and routes installation and read-only inspection to storage/fresh_install.py, preservation actions to storage/boot_setup.py, local backup management to storage/migration_data.py, and RAM preparation/start to storage/ram_boot.py.
+    purpose: The luxnix command defaults to fresh installation guidance and routes interactive install to setup_guide.py and profile builds and inspection to storage/fresh_install.py, preservation actions to storage/boot_setup.py, local backup management to storage/migration_data.py, and RAM preparation/start to storage/ram_boot.py.
   - name: package
     file: __init__.py
     purpose: Inspect package ownership and interfaces.
@@ -51,6 +87,8 @@ dependencies:
     - ansible
     - autoconf
     - conf
+    - packages
+    - scripts
   external:
     - Pydantic
     - PyYAML

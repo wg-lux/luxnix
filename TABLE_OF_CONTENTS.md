@@ -50,6 +50,8 @@
   - [Machine Setup Secrets Checklist](docs/machine-secrets-checklist.md)
   - [Encrypted Storage Map](docs/boot-storage-map.md)
   - [Root Encryption Quick Steps](docs/boot-storage-quickstart.md)
+  - [Storage Arrays](docs/storage-arrays.md)
+  - [Install Wizard Handoff](docs/install-wizard-handoff.md)
   - [RAM migration](docs/migration-environment.md)
   - [Boot LUKS Storage Migration](docs/boot-storage-migration.md)
   - [Laptop Remote Root Unlock](docs/remote-unlock-laptop.md)

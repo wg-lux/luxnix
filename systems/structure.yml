@@ -10,6 +10,9 @@ boundaries:
   - Do not import reusable modules directly across host entry points
   - Regenerate Autoconf-managed default.nix files from canonical inputs
 entrypoints:
+  - name: fresh-layout
+    file: x86_64-linux/fresh-layout.nix
+    purpose: Define the wizard UEFI system disk through the shared encrypted layout.
   - name: encrypted-layout
     file: x86_64-linux/encrypted-layout.nix
     purpose: Apply LUKS2 and role-based root, application and secrets mapper names to host-owned partitions or MD arrays; preserve hardware sizing.

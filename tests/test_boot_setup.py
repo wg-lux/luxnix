@@ -521,17 +521,14 @@ def test_autoconf_target_reuses_plan_and_blocks_drift(state, tmp_path, monkeypat
     # An unstarted outdated plan is set aside, never deleted, and saved anew.
     progress["install"]["status"] = "pending"
     migration.atomic_json(selected / "progress.json", progress)
-    moved, saved = [], []
-    monkeypatch.setattr(
-        secret_preflight,
-        "privileged",
-        lambda *command: moved.append(command) or SimpleNamespace(returncode=0),
-    )
-    monkeypatch.setattr(setup, "save_plan", lambda spec, state: saved.append(spec))
+    (selected / "migration-settings.yml").write_text("old target")
+    fake_plan_build(monkeypatch, plan)
     changed, _ = setup.configured_target(config_path, "gc-09")
-    assert moved[0][:3] == ("mv", "-n", str(selected))
-    assert ".superseded-" in moved[0][3]
-    assert saved == [changed] and changed["disks"][0]["serial"] == "changed"
+    assert migration.load_plan(selected)["spec"] == changed
+    assert changed["disks"][0]["serial"] == "changed"
+    assert not (selected / "migration-settings.yml").exists()
+    previous, = (selected.parent / ".plan-history").iterdir()
+    assert migration.load_plan(previous) == plan
     with pytest.raises(migration.MigrationError, match="gc-02 has no boot storage"):
         setup.configured_target(config_path, "gc-02")
     raw["boot_storage"]["state_root"] = None
@@ -685,32 +682,65 @@ with m.installer_lock() as global_fd, m.locked_state(Path(sys.argv[2])) as state
             os.kill(child, 15)
 
 
-def test_replacement_keeps_stable_lock_across_rename(state, monkeypatch):
-    root, plan, _ = state
-    monkeypatch.setattr(migration, "source_identity", lambda p: {"revision": "new"})
+def fake_plan_build(monkeypatch, plan):
+    config = plan["config"] | {
+        "disks": {"root": plan["spec"]["disks"][0]["path"]},
+        "in_place": {"root_fs_type": "btrfs", "arrays": [], "other_encrypted": []},
+    }
+    run = migration.run
+    monkeypatch.setattr(migration, "source_identity", lambda _: {"revision": "new", "lock_sha256": "def"})
+    monkeypatch.setattr(migration, "evaluate", lambda *a: config)
+    monkeypatch.setattr(migration, "publish_source", lambda *a: None)
+    monkeypatch.setattr(migration, "installer_environment", lambda: False)
+    monkeypatch.setattr(migration, "run", lambda *a, **kw: config["closure"] if a[0] == "nix" else run(*a, **kw))
 
-    def move(*command):
-        root.rename(command[-1])
-        return SimpleNamespace(returncode=0)
 
-    def save(spec, path):
-        with migration.locked_state(path, create=True) as fd:
-            # The new directory has a different inode; the parent boundary stays.
-            assert os.fstat(fd).st_ino == root.parent.stat().st_ino
-            check = subprocess.run(
-                [sys.executable, "-c",
-                 "import fcntl,os,sys; "
-                 "fcntl.flock(os.open(sys.argv[1],os.O_RDONLY),"
-                 "fcntl.LOCK_EX|fcntl.LOCK_NB)",
-                 str(root.parent)], capture_output=True,
-            )
-            assert check.returncode != 0
+@pytest.mark.parametrize("failure", [None, "build", "exchange"])
+def test_plan_update_is_atomic_and_reuses_settings(state, monkeypatch, failure):
+    root, plan, progress = state
+    setup.prepare(root)
+    settings = root / "migration-settings.yml"
+    settings.write_text("reviewed settings")
+    progress["attestations"]["recovery"] = {"plan_id": plan["plan_id"]}
+    migration.atomic_json(root / "progress.json", progress)
+    before = {p.name: p.read_bytes() for p in root.iterdir()}
+    fake_plan_build(monkeypatch, plan)
+    run = migration.run
+    calls = []
 
-    monkeypatch.setattr(secret_preflight, "privileged", move)
-    monkeypatch.setattr(setup, "save_plan", save)
+    def checked(*args, **kwargs):
+        calls.append(args[0])
+        assert migration.load_plan(root) == plan
+        check = subprocess.run(
+            [sys.executable, "-c",
+             "import fcntl,os,sys; "
+             "fcntl.flock(os.open(sys.argv[1],os.O_RDONLY),"
+             "fcntl.LOCK_EX|fcntl.LOCK_NB)",
+             str(root.parent)], capture_output=True,
+        )
+        assert check.returncode != 0
+        if args[0] == {"build": "nix", "exchange": "mv"}.get(failure):
+            raise migration.MigrationError("failed")
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(migration, "run", checked)
+    if failure:
+        with pytest.raises(migration.MigrationError, match="failed"):
+            setup.refresh_plan(root, plan["spec"])
+        assert {p.name: p.read_bytes() for p in root.iterdir()} == before
+        return
     setup.refresh_plan(root, plan["spec"])
-    assert root.is_dir()
-    assert len(list(root.parent.glob("state.superseded-*"))) == 1
+    updated = migration.load_plan(root)
+    assert updated["source"]["revision"] == "new"
+    assert migration.load_progress(root, updated)["attestations"] == {}
+    assert setup.load_journal(root, updated).phase == setup.Phase.PLANNED
+    assert settings.read_text() == "reviewed settings"
+    assert settings.stat().st_mode & 0o777 == 0o600
+    previous, = (root.parent / ".plan-history").iterdir()
+    assert {p.name: p.read_bytes() for p in previous.iterdir()} == before
+    setup.refresh_plan(root, plan["spec"])
+    assert calls == ["nix", "mv"]
+    assert not list(root.parent.glob("*.superseded-*"))
 
 
 @pytest.mark.parametrize("argv", [
@@ -1250,7 +1280,8 @@ def test_prepared_target_reopens_after_restart(state, monkeypatch):
             name: setup.MountIdentity.model_validate(v) for name, v in records.items()
         },
     )
-    plan["config"]["in_place"] = {"root_device": "/dev/saved"}
+    plan["config"]["in_place"] = {"root_device": "/dev/saved", "swap_partitions": ["/dev/swap"]}
+    plan["config"]["crypttab"] = "cryptswap /dev/swap /etc/luks-keys/cryptswap.key luks"
     plan["config"]["mounts"] = {}
     calls = []
     monkeypatch.setattr(setup, "load_journal", lambda *a: record)
@@ -1268,8 +1299,9 @@ def test_prepared_target_reopens_after_restart(state, monkeypatch):
     monkeypatch.setattr(in_place, "open_root", lambda device, _: calls.append(device))
     monkeypatch.setattr(in_place, "filesystem_uuid", lambda _: "root-uuid")
     monkeypatch.setattr(in_place, "mount_target", lambda *a: calls.append("mount"))
+    monkeypatch.setattr(in_place, "prepare_swap", lambda device, root, *, approved_kind: calls.append(device))
     assert setup.prepared_mounts(root) == records
-    assert calls == ["/dev/saved", "mount"]
+    assert calls == ["/dev/saved", "mount", "/dev/swap"]
 
 
 @pytest.mark.parametrize("required", [False, True])
@@ -1307,6 +1339,15 @@ def test_install_retry_reuses_current_review(state, monkeypatch, capsys):
     assert setup.review_install_retry(root, step)
     assert checked == ["prepared", "install-recovery"]
     assert "Using the saved review" in capsys.readouterr().out
+
+
+def test_retry_hint_omits_only_the_host_injected_by_ram_launcher(monkeypatch):
+    argv = ["run", "--apply", "--retry-install", "--host", "gc-06"]
+    monkeypatch.setattr(migration, "installer_environment", lambda: True)
+    assert setup.retry_command("run", argv).endswith(f"`{setup.INSTALL_RETRY}`")
+    assert setup.retry_command("next", ["next"]).endswith("`luxnix-migration next`")
+    monkeypatch.setattr(migration, "installer_environment", lambda: False)
+    assert setup.retry_command("run", argv).endswith("--retry-install --host gc-06`")
 
 
 def test_retry_install_flag_cannot_start_encryption(workflow_environment, monkeypatch):
@@ -1580,23 +1621,21 @@ def test_run_stopped_before_any_disk_change_does_not_pin_the_old_source(
     setup.save_journal(
         root, setup.Journal(plan_id=plan["plan_id"], phase=phase, before=before)
     )
-    monkeypatch.setattr(migration, "source_identity", lambda p: {"revision": "new"})
-    commands, saved = [], []
+    commands = []
 
     def privileged(*command):
         commands.append(command)
         return SimpleNamespace(returncode=0, stdout=f"{kind}\n".encode())
 
     monkeypatch.setattr(secret_preflight, "privileged", privileged)
-    monkeypatch.setattr(setup, "save_plan", lambda spec, path: saved.append(spec))
+    fake_plan_build(monkeypatch, plan)
     setup.refresh_plan(root, plan["spec"])
-    moves = [c for c in commands if c[0] == "mv"]
-    assert bool(moves) == replaced and bool(saved) == replaced
+    assert (migration.load_plan(root)["plan_id"] != plan["plan_id"]) == replaced
     probed = [c for c in commands if c[:2] == ("blkid", "-p")]
     # An unstarted plan needs no probe; an attempted one is judged by the disk.
     assert bool(probed) == (phase != setup.Phase.PLANNED)
     if probed and replaced:
-        assert "stopped before any disk change" in capsys.readouterr().out
+        assert "stopped before any disk change" in capsys.readouterr().err
 
 
 def test_acceptance_lists_every_observable_failure(monkeypatch):
@@ -1650,3 +1689,67 @@ def test_acceptance_refuses_failures_before_recording(state, monkeypatch):
     monkeypatch.setattr(migration, "attest", lambda *a, **k: pytest.fail("recorded"))
     with pytest.raises(migration.MigrationError, match="failed unit: x"):
         setup.accept_installed(root)
+
+
+def test_swap_runs_only_after_conversion_and_before_completion(environment, monkeypatch, tmp_path):
+    from lx_administration.storage import in_place
+
+    root, plan, _, calls, _ = environment
+    device = str(tmp_path / "swap")
+    Path(device).touch()
+    plan["config"]["in_place"]["swap_partitions"] = [device]
+    plan["config"]["crypttab"] = f"cryptswap {device} /etc/luks-keys/cryptswap.key luks"
+    monkeypatch.setattr(migration, "load_plan", lambda _: plan)
+    monkeypatch.setattr(in_place, "swap_kind", lambda _: "swap")
+    convert = in_place.convert
+
+    def convert_root(layout, *args, **kwargs):
+        assert not layout["swap_partitions"]
+        return convert(layout, *args, **kwargs)
+
+    def prepare_swap(path, target, *, approved_kind):
+        assert setup.load_journal(root, plan).phase == setup.Phase.RUNNING
+        calls.append((path, target, approved_kind))
+
+    monkeypatch.setattr(in_place, "convert", convert_root)
+    monkeypatch.setattr(in_place, "prepare_swap", prepare_swap)
+    setup.provision(root)
+    assert not calls
+    setup.provision(root, apply=True)
+    setup.provision(root, apply=True)
+    assert calls == ["confirm", "encrypt", (device, Path("/mnt"), "swap")]
+
+
+@pytest.mark.parametrize("absent", [True, False])
+def test_optional_swap_unavailable_does_not_block_root(environment, monkeypatch, tmp_path, absent):
+    from lx_administration.storage import in_place
+
+    root, plan, _, calls, _ = environment
+    device = tmp_path / "swap"
+    if not absent:
+        device.touch()
+    config = plan["config"]
+    config["optional_swap"] = True
+    config["in_place"]["swap_partitions"] = [str(device)]
+    config["crypttab"] = f"cryptswap {device} /etc/luks-keys/cryptswap.key luks,nofail"
+    monkeypatch.setattr(migration, "load_plan", lambda _: plan)
+    monkeypatch.setattr(in_place, "swap_kind", lambda _: "crypto_LUKS")
+    exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda p: p.name != "cryptswap.key" and exists(p))
+    monkeypatch.setattr(in_place, "prepare_swap", lambda *a, **k: pytest.fail("no swap writes"))
+    setup.provision(root, apply=True)
+    assert setup.load_journal(root, plan).phase == setup.Phase.COMPLETE
+    assert calls == ["confirm", "encrypt"]
+
+
+def test_acceptance_warns_only_for_optional_swap(monkeypatch, capsys):
+    config = {
+        "mounts": {}, "optional_swap": True, "in_place": {"swap_partitions": ["/dev/swap"]},
+        "crypttab": "cryptswap /dev/swap /etc/luks-keys/cryptswap.key luks,nofail",
+    }
+    monkeypatch.setattr(setup.Path, "exists", lambda p: False)
+    monkeypatch.setattr(setup, "storage_check_is_advisory", lambda _: False)
+    failed = "dev-mapper-cryptswap.swap\nsystemd-cryptsetup@cryptswap.service\napp.service\n"
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=failed))
+    assert setup.acceptance_findings({"config": config}) == ["failed unit: app.service"]
+    assert "cryptswap" in capsys.readouterr().err

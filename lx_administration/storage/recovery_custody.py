@@ -28,9 +28,10 @@ class CustodyError(ValueError):
     pass
 
 
-def run(args, *, data=None):
+def run(args: list[str], *, data: bytes | None = None, interactive: bool = False) -> bytes:
     result = subprocess.run(
-        args, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60
+        args, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        timeout=None if interactive else 60,
     )
     if result.returncode:
         raise CustodyError(

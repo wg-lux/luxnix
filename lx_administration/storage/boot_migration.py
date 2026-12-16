@@ -433,6 +433,9 @@ def evaluate(checkout: Path, host: str) -> dict:
             !(builtins.elem "noauto" v.options && builtins.elem "nofail" v.options))
             (builtins.attrNames c.fileSystems))));
       crypttab = c.environment.etc.crypttab.text or "";
+      optional_swap = c.boot.resumeDevice != "/dev/mapper/cryptswap"
+        && builtins.any (s: s.device == "/dev/mapper/cryptswap"
+          && builtins.elem "nofail" s.options) c.swapDevices;
       deferred_protected =
         !c.luxnix.storage.operatorUnlocked.autoStartProtectedServices;
       protected_mounts = (map (v: v.mountPoint)
@@ -502,7 +505,8 @@ def evaluate(checkout: Path, host: str) -> dict:
           (d: builtins.attrValues (d.content.partitions or { }))
           (builtins.attrValues c.disko.devices.disk);
         luks = builtins.filter
-          (p: (p.content or null) != null && p.content.type == "luks") partitions;
+          (p: (p.content or null) != null && p.content.type == "luks")
+          (partitions ++ builtins.attrValues (c.disko.devices.mdadm or { }));
         isSwap = p: (p.content.content or null) != null
           && p.content.content.type == "swap";
         names = builtins.attrNames o.volumes;
@@ -510,12 +514,21 @@ def evaluate(checkout: Path, host: str) -> dict:
         root_device = c.boot.initrd.luks.devices.cryptroot.device;
         root_fs_type = c.fileSystems."/".fsType;
         arrays = builtins.attrNames (c.disko.devices.mdadm or { });
+        array_members = builtins.mapAttrs (name: a: {
+          inherit (a) level;
+          members = builtins.concatMap (d: builtins.concatMap
+            (p: if (p.content or null) != null && p.content.type == "mdraid"
+              && p.content.name == name then [ d.device ] else [ ])
+            (builtins.attrValues (d.content.partitions or { })))
+            (builtins.attrValues c.disko.devices.disk);
+        }) (c.disko.devices.mdadm or { });
         swap_partitions = map (p: p.device) (builtins.filter isSwap luks);
         other_encrypted = map (p: p.content.name) (builtins.filter
           (p: !isSwap p && !p.content.initrdUnlock) luks);
         secondary = map (p: {
           inherit (p.content) name;
-          device = p.device;
+          # An MD array has no device of its own here; its LUKS content names it.
+          device = p.device or p.content.device;
           fs_type = if p.content.content == null then null else p.content.content.type;
         }) (builtins.filter (p: !isSwap p && !p.content.initrdUnlock) luks);
         containers = map (name: {
@@ -581,14 +594,17 @@ def require_in_place(spec: dict) -> None:
         )
 
 
-def validate_in_place(config: dict) -> None:
-    """Refuse a layout this conversion would leave broken instead of guessing."""
+def validate_in_place(config: dict, *, allow_arrays: bool = False) -> None:
+    """Refuse a layout this conversion would leave broken instead of guessing.
+
+    Only a fresh installation, which creates arrays itself, may allow them.
+    """
     layout = config["in_place"]
     if layout["root_fs_type"] != "btrfs":
         raise MigrationError("In-place encryption supports a Btrfs root only")
     secondary = layout.get("secondary", [])
     if (
-        layout["arrays"]
+        (layout["arrays"] and not allow_arrays)
         or set(layout["other_encrypted"]) != {v["name"] for v in secondary}
         or any(v["fs_type"] != "btrfs" for v in secondary)
     ):
@@ -1299,15 +1315,19 @@ def verify_layout(plan: dict, disks: set[int]) -> dict:
 
 
 def verify_target(plan: dict, disks: set[int]) -> dict:
-    from lx_administration.storage import boot
+    from lx_administration.storage import boot, in_place
 
     identities = verify_layout(plan, disks)
+    optional = in_place.planned_swap(plan["config"], optional_only=True)
     for line in plan["config"]["crypttab"].splitlines():
         if not line.strip():
             continue
         fields = line.split()
         if len(fields) != 4 or not fields[2].startswith("/etc/luks-keys/"):
             raise MigrationError("Unexpected secondary-key contract")
+        if fields[1] == optional and not os.path.lexists("/dev/mapper/cryptswap"):
+            print("Warning: optional cryptswap is unavailable. Continuing without disk swap.", file=sys.stderr)
+            continue
         key = "/mnt" + fields[2]
         boot.verify_unlock({"path": key, "device": fields[1], "mapping": fields[0]})
         if not device_disks(fields[1]) <= disks:
@@ -1364,7 +1384,13 @@ def verify_accounts(plan: dict, root: Path = Path("/mnt")) -> None:
         )
     credential = target_private(admin["hash_file"], root)
     account_hash(credential)
-    if not admin["keys"] or not all(
+    # A fresh console installation verifies the password before erasing.
+    # Preserve the existing access contract on migration and remote unlock.
+    local = (
+        plan.get("spec", {}).get("installation") in {"fresh", "disposable"}
+        or ("spec" not in plan and root == Path("/"))
+    ) and not plan["config"].get("remote_unlock", {}).get("enable")
+    if (not local and not admin["keys"]) or not all(
         isinstance(k, str) and "\n" not in k for k in admin["keys"]
     ):
         raise MigrationError(

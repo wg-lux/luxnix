@@ -448,6 +448,14 @@ lib.foldl' lib.recursiveUpdate
               syncthing-id = "XSAKTSB-36K6OY4-NEPJ2K4-WHGZF2D-EMDOMFQ-Q5DEVO6-2BYD2MS-JWPFVQ4";
             };
 
+            h-01 = {
+              domains = [
+                "h-01.intern"
+              ];
+              ip-vpn = "172.16.255.1";
+              network-cluster = "hetzner";
+            };
+
             s-01 = {
               domains = [
                 "s-01.intern"
@@ -502,10 +510,10 @@ lib.foldl' lib.recursiveUpdate
 
           serviceHosts = {
             glm52 = "gs-02";
-            keycloak = "s-02";
+            keycloak = "h-01";
             nextcloud = "s-03";
-            nginx = "s-02";
-            openvpn = "s-01";
+            nginx = "h-01";
+            openvpn = "h-01";
             psqlMain = "gs-02";
             psqlTest = "s-04";
             redis = "s-04";

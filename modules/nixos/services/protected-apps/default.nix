@@ -5,6 +5,9 @@ let
   storage = config.luxnix.storage.operatorUnlocked;
   containers = config.virtualisation.oci-containers.containers;
   unit = name: containers.${name}.serviceName;
+  listeners = lib.mapAttrsToList (_: app: app.http.hostPort) (
+    lib.filterAttrs (_: app: app.http != null) apps
+  );
   appType = types.submodule {
     options = {
       image = mkOption {
@@ -14,6 +17,24 @@ let
       dataMount = mkOption {
         type = types.strMatching "(/[a-zA-Z0-9_+-][a-zA-Z0-9_.+-]*)+";
         description = "Dedicated host filesystem or bind mount exposed writable at /data.";
+      };
+      http = mkOption {
+        default = null;
+        description = "Optional HTTP listener published only on the host's IPv4 loopback interface.";
+        type = types.nullOr (
+          types.submodule {
+            options = {
+              containerPort = mkOption {
+                type = types.ints.between 1 65535;
+                description = "Port the application listens on inside the container.";
+              };
+              hostPort = mkOption {
+                type = types.ints.between 1 65535;
+                description = "Local port for Nginx or another host-side proxy.";
+              };
+            };
+          }
+        );
       };
       uid = mkOption {
         type = types.ints.positive;
@@ -36,6 +57,10 @@ in
   config = lib.mkIf (apps != { }) {
     assertions = [
       {
+        assertion = lib.length listeners == lib.length (lib.unique listeners);
+        message = "Each protectedApps HTTP listener needs a unique loopback hostPort.";
+      }
+      {
         assertion = storage.enable;
         message = "protectedApps requires luxnix.storage.operatorUnlocked.enable on the host.";
       }
@@ -53,6 +78,9 @@ in
       backend = "podman";
       containers = lib.mapAttrs (_: app: {
         inherit (app) image;
+        ports = lib.optional (
+          app.http != null
+        ) "127.0.0.1:${toString app.http.hostPort}:${toString app.http.containerPort}";
         user = "${toString app.uid}:${toString app.gid}";
         extraOptions = import ./podman-security.nix ++ [
           "--image-volume=ignore"

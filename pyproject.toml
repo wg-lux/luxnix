@@ -42,6 +42,9 @@ dev = [
   "types-pyyaml>=6.0.12.20250516",
 ]
 
+[project.gui-scripts]
+luxnix-gui = "lx_administration.gui:main"
+
 [project.scripts]
 lx-hub-storage-node = "lx_administration.storage.data_plane:main"
 

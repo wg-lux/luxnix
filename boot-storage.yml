@@ -15,7 +15,11 @@ workflows:
     draft_profile: devenv shell luxnix profile <host> (--new-disks | --discard-approved) --output <administrator-profile.yml>
     credential_paths: <prepared-bundle>/bin/luxnix-install --list-credentials
     check_profile: devenv shell luxnix install --check-profile <administrator-profile.yml>
-    command: devenv shell luxnix --profile <administrator-profile.yml>
+    command: devenv shell luxnix install --profile <administrator-profile.yml>
+    build_iso: devenv shell luxnix install --profile <administrator-profile.yml> --iso
+    transfer: docs/boot-storage-quickstart.md#transfer-the-installer
+    live_guide: <prepared-bundle>/bin/luxnix-install --guide
+    preview: <prepared-bundle>/bin/luxnix-install --state <independent-state> --credentials <encrypted-credentials>
     implementation: lx_administration/storage/fresh_install.py
     scope: GPT system disk with EFI and LUKS2 Btrfs root, plus independent LUKS2 Btrfs data disks; manual root console unlock.
     profile: Explicit fresh/new-disks or disposable/discard-approved selection for this operation.
@@ -23,6 +27,7 @@ workflows:
       - Clean durable release with locked inputs and administrator-prepared hardware profile.
       - Prepared account and application credentials on independent encrypted media.
       - Administrator password verified before disk changes; disk passphrase retained off-machine.
+      - Trusted UEFI live session with installer swap disabled and an unused /mnt for fresh provisioning.
       - Actual target UUID, disk serial and size verified in the live installer.
       - Explicit typed approval of the displayed erasure.
     excludes:
@@ -52,8 +57,14 @@ workflows:
     multidisk: Encrypt independent Btrfs partitions in place; preserve filesystem identities and source containers, with data keys on encrypted root.
     ram_start: devenv shell luxnix migrate --backup --launch-ram
     ram_start_apply: Confirm unsigned staging and reboot separately, approve at the physical console, then run luxnix-migration run --apply. Secure Boot requires signed staging.
+    disposable_usb: devenv shell luxnix wizard encrypt --step format-usb
+    usb_scope: Explicitly selected whole removable USB, by listed number or by-id path, and typed host and serial confirmation. Replace partitions with one ext4 filesystem and stop after verification.
     local_copy: Optional PostgreSQL then application files with a separate custody key. Use luxnix backup list and preview luxnix backup free <id> before explicit deletion.
     excludes: MD arrays and multi-member Btrfs conversion.
+arrays:
+  guide: docs/storage-arrays.md
+  scope: Declared in inventory as storage.arrays; created only by fresh installation. One LUKS2 mapping covers each RAID1 or RAID10 array.
+  vm: nix build .#checks.x86_64-linux.boot-storage-fresh-array --no-link -L
 remote_unlock:
   laptop_guide: docs/remote-unlock-laptop.md
   scope: Opt-in per host; no deployed host has it enabled or physically accepted yet.

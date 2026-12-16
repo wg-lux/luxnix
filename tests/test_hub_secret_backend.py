@@ -101,7 +101,8 @@ def site():
     return evaluate('''let
       secrets = { luxnix.vault.client.secrets = {
         smtp_password.restartUnits = [ "nginx.service" ];
-        host_key = { scope = "host"; required = false; stripNewlines = false; mode = "0600"; };
+        host_key = { scope = "host"; restartUnits = [ "optional-consumer.service" ];
+          required = false; stripNewlines = false; mode = "0600"; };
       }; };
       inspect = c: let unit = c.systemd.services.luxnix-hub-secrets; in {
         failed = failed c;
@@ -153,6 +154,7 @@ def test_refresh_never_restarts_consumers_unless_a_value_changed(site):
     approle = site["approle"]
     assert approle["remain"] is False
     assert approle["before"] == ["nginx.service"]
+    assert "0600 0 0 optional-consumer.service" in approle["script"]
     assert "systemctl try-restart --no-block" in approle["script"]
     assert approle["timer"]["OnUnitInactiveSec"] == "15min"
     assert approle["guarded"] is True
