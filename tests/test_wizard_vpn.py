@@ -171,3 +171,29 @@ def test_disposable_lifecycle(local, tmp_path, monkeypatch, retire_first):
         vpn.server_change("reserve", HOST, ADDRESS, NET)
     with pytest.raises(ValueError, match="duplicate CRL"):
         vpn.server_change("publish", SERVER, str(NET[1]), NET)
+
+
+@pytest.mark.parametrize("failure", ["tls.pem", "crt.crt", "renew"])
+def test_install_rolls_back_only_new_files(local, monkeypatch, failure):
+    files = {name: name.encode() for name in ("ca.pem", "tls.pem", "crt.crt")}
+    target = local / "crt.crt"
+    replace = failure == "renew"
+    if replace:
+        target.write_bytes(b"previous")
+    operation = "replace" if replace else "link"
+    publish = getattr(vpn.os, operation)
+
+    def interrupted(source, dest):
+        if dest.parent == local and (replace or dest.name == failure):
+            raise OSError("publication interrupted")
+        publish(source, dest)
+
+    monkeypatch.setattr(vpn.os, operation, interrupted)
+    with pytest.raises(OSError, match="publication interrupted"):
+        vpn.install_credentials(files, replace)
+    assert list(local.iterdir()) == ([target] if replace else [])
+    if replace:
+        assert target.read_bytes() == b"previous"
+    monkeypatch.setattr(vpn.os, operation, publish)
+    vpn.install_credentials(files, replace)
+    assert {p.name: p.read_bytes() for p in local.iterdir()} == files

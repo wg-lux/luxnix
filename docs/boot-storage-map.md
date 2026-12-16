@@ -9,6 +9,7 @@ to open. Requirements live in the
 | Situation | Start here |
 | --- | --- |
 | New machine, or contents may be erased | [Fresh installation](boot-storage-quickstart.md#fresh-installation) |
+| Fresh install interrupted | [Resume with the original bundle and journal](boot-storage-quickstart.md#continue-an-interrupted-fresh-installation) |
 | Already encrypted; check it | `devenv shell luxnix inspect <host>` ([quickstart](boot-storage-quickstart.md)) |
 | Plaintext machine whose contents must survive | [Preserve an existing installation](boot-storage-quickstart.md#preserve-an-existing-installation) |
 | Emergency mode, or a rebuild is refused | [Boot storage recovery](boot-storage-recovery.md) |
@@ -43,12 +44,18 @@ must match:
                               │
         ┌─────────────────────┼──────────────────────┐
         ▼                     ▼                      ▼
- install --profile      inspect <host>             migrate
- FRESH: erases disk     EXISTING: read-only        PRESERVE: in place
- bundle on installer    then normal deployment     RAM migration environment
+ install                inspect <host>             migrate
+ FRESH: prepare bundle  EXISTING: read-only        PRESERVE: in place
+ live USB, then apply   then normal deployment     RAM migration environment
         │                                            │
         └──────────── cold boot, unlock, accept ◄─────┘
 ```
+
+The controller guide and `install --profile` prepare a host-specific bundle.
+Boot the target from a [NixOS USB](getting-started.md#start-on-bare-metal)
+and import the bundle there, or boot the experimental host ISO. The
+[live wizard](boot-storage-quickstart.md#live-installation-wizard) and
+manual `--apply` path require typed approval before erasing selected disks.
 
 ## Preservation lifecycle
 

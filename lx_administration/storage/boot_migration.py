@@ -528,7 +528,7 @@ def evaluate(checkout: Path, host: str) -> dict:
         secondary = map (p: {
           inherit (p.content) name;
           # An MD array has no device of its own here; its LUKS content names it.
-          device = p.content.device;
+          device = p.device or p.content.device;
           fs_type = if p.content.content == null then null else p.content.content.type;
         }) (builtins.filter (p: !isSwap p && !p.content.initrdUnlock) luks);
         containers = map (name: {

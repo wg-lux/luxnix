@@ -9,8 +9,8 @@ import (
 
 func TestNetworkPlan(t *testing.T) {
 	for _, tc := range []struct{ input, want, avoid string }{
-		{"1\nlo\n${bad}\nenp1s0\n\n\ny\n", "ipv4.method: '\"auto\"'", "ipv4.address1"},
-		{"1\neth0\nstatic\n192.0.2.0/24\n192.0.2.255/24\n192.0.2.8/24\n192.0.2.8\n192.0.3.1\n192.0.2.1\nbad\n192.0.2.2 192.0.2.2\n192.0.2.2 192.0.2.3\ny\n", "ipv4.dns: '\"192.0.2.2;192.0.2.3;\"'", "192.0.3.1"},
+		{"1\nlo\n${bad}\nenp1s0\n\n\ny\n", "ipv4.method: {__nix_string__: \"auto\"}", "ipv4.address1"},
+		{"1\neth0\nstatic\n192.0.2.0/24\n192.0.2.255/24\n192.0.2.8/24\n192.0.2.8\n192.0.3.1\n192.0.2.1\nbad\n192.0.2.2 192.0.2.2\n192.0.2.2 192.0.2.3\ny\n", "ipv4.dns: {__nix_string__: \"192.0.2.2;192.0.2.3;\"}", "192.0.3.1"},
 		{"1\neth0\nstatic\n192.0.2.0/31\n\n\nr\neth1\ndhcp\n\ny\n", "eth1", "eth0"},
 		{"2\n", "fleet", "host_nixos"},
 		{"4\n", "ssh-host", "fleet"},
@@ -25,6 +25,16 @@ func TestNetworkPlan(t *testing.T) {
 		if err := network(strings.NewReader(tc.input), io.Discard, &result, nil); err != nil || !strings.Contains(result.String(), tc.want) || strings.Contains(result.String(), tc.avoid) {
 			t.Fatal(tc.input, result.String(), err)
 		}
+	}
+}
+
+func TestNetworkHandoff(t *testing.T) {
+	input := strings.NewReader("bad choice\n2 fleet\nnew\n")
+	var result strings.Builder
+	err := network(input, io.Discard, &result, nil)
+	rest, _ := io.ReadAll(input)
+	if err != nil || result.String() != "fleet\n" || string(rest) != "new\n" {
+		t.Fatal(err, result.String(), string(rest))
 	}
 }
 

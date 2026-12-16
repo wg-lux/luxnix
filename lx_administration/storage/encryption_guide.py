@@ -246,7 +246,7 @@ def choose(spec: dict, state: Path, device: str | None = None) -> Choice | None:
             steps = tuple(key for key in STEPS if key != "continue" and key not in view.hidden)
             return Choice(steps=steps, device=device)
         if answer:
-            print("Use Enter, d, o or q. No step has started.")
+            print("Use Enter, d, o or q. That key did not change anything.")
             continue
         if view.connect:
             selected = device or pick_drive(spec)

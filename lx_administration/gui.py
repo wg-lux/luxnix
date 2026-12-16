@@ -62,6 +62,19 @@ TASKS = (
         RECOVERY_DEVICE,
         action="encrypt",
     ),
+    Task(
+        "Check installation progress",
+        "Show controller evidence and the next step for a registered host. No build or target access.",
+        ("wizard", "continue", "--status"),
+        HOST,
+        action="install-status",
+    ),
+    Task(
+        "Build a bootable installer ISO",
+        "Experimental. Build from a reviewed profile on a Linux controller with sufficient memory. No USB writes.",
+        ("install", "--iso", "--profile"),
+        PROFILE,
+    ),
     Task("Inspect encrypted storage", "Check existing mounts and administrator credentials.", ("inspect",), HOST),
 )
 
@@ -82,6 +95,7 @@ class Review(NamedTuple):
     button: str
     share: admin.Share | None = None
     inline: bool = False
+    resume: Review | None = None
 
 
 STEP_LABELS = {
@@ -116,8 +130,17 @@ def review(
     if task.action == "encrypt":
         summary = STEPS[step][0] + (" " + RAM_HINT if ram else "") + "\n\n" + summary
         label = STEP_LABELS.get(step, label)
-    inline = task.action in {"digest", "pin"} or (task.action == "encrypt" and step in {"status", "verify"})
-    return Review(args, checkout, summary, label, inline=inline)
+    inline = (
+        task.action in {"digest", "pin", "install-status"}
+        or (isinstance(task, Task) and "--check-profile" in task.args)
+        or (task.action == "encrypt" and step in {"status", "verify"})
+    )
+    resume = None
+    if isinstance(task, Task) and task.action == "install-status":
+        continuation = command(task._replace(args=("wizard", "continue")), checkout, remote, values[0])
+        description = f"Continue on {remote or 'this computer'}\n{preview(continuation, checkout)}"
+        resume = Review(continuation, checkout, description, "Continue preparation")
+    return Review(args, checkout, summary, label, inline=inline, resume=resume)
 
 
 def transport(args: list[str], checkout: str, remote: str, needs_checkout: bool, dashboard: bool = False) -> list[str]:
@@ -210,7 +233,8 @@ def command(task: Task, checkout: str, remote: str, value: str, *, step: str | N
 _RUN = """import subprocess, sys
 try:
     code = subprocess.call(sys.argv[2:], cwd=sys.argv[1] or None)
-    print('\\nLuxNix exited with code', code)
+    print()
+    print('LuxNix exited with code', code)
 except OSError as error:
     print(error)
     code = 1
@@ -415,6 +439,15 @@ def main() -> None:
         chosen = ""
         paths = []
 
+        poll = None
+
+        def close():
+            if poll is not None:
+                dialog.after_cancel(poll)
+            dialog.destroy()
+
+        dialog.protocol("WM_DELETE_WINDOW", close)
+
         def load(directory):
             files.delete(0, "end")
             paths.clear()
@@ -424,8 +457,10 @@ def main() -> None:
             pool.shutdown(wait=False)
 
             def done():
+                nonlocal poll
+                poll = None
                 if not result.done():
-                    dialog.after(60, done)
+                    poll = dialog.after(60, done)
                 elif result.exception():
                     status.configure(text=str(result.exception()))
                     if directory:
@@ -453,12 +488,12 @@ def main() -> None:
                     load(str(path))
                 else:
                     chosen = str(path)
-                    dialog.destroy()
+                    close()
 
         files.bind("<Double-Button-1>", select)
         files.bind("<Return>", select)
         ttk.Button(dialog, text="Open", command=select).pack(side="right", padx=10, pady=10)
-        ttk.Button(dialog, text="Cancel", command=dialog.destroy).pack(side="right")
+        ttk.Button(dialog, text="Cancel", command=close).pack(side="right")
         load("")
         parent.wait_window(dialog)
         return chosen
@@ -624,13 +659,13 @@ def main() -> None:
                 forward.configure(text=plan.button, command=lambda: save("url"))
                 return
 
-            def start(inline=False):
+            def start(inline=False, reviewed=plan):
                 buttons = (forward, cancel, back, here) if plan.inline else (forward, cancel, back)
                 for button in buttons:
                     button.configure(state="disabled")
                 progress.configure(text="Reading result…" if inline else "Opening terminal…")
                 pool = ThreadPoolExecutor(max_workers=1)
-                result = pool.submit(report, plan) if inline else pool.submit(launch, plan.args, plan.checkout)
+                result = pool.submit(report, plan) if inline else pool.submit(launch, reviewed.args, reviewed.checkout)
                 pool.shutdown(wait=False)
 
                 def check():
@@ -647,11 +682,15 @@ def main() -> None:
                     if inline:
                         box.configure(state="normal")
                         box.delete("1.0", "end")
-                        box.insert("1.0", result.result())
+                        prefix = plan.resume.summary + "\n\n" if plan.resume else ""
+                        box.insert("1.0", prefix + result.result())
                         box.configure(state="disabled", height=11)
                         progress.configure(text="Result")
                         here.configure(text="Copy result", command=lambda: copy_result(result.result()))
-                        forward.configure(text="Finish", command=root.destroy)
+                        if plan.resume:
+                            forward.configure(text=plan.resume.button, command=lambda: start(reviewed=plan.resume))
+                        else:
+                            forward.configure(text="Finish", command=root.destroy)
                         return
                     forward.configure(text="Finish", state="normal", command=root.destroy)
                     progress.configure(text="Continue in the terminal")

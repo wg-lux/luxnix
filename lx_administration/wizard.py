@@ -239,7 +239,7 @@ def study_home(host, platform):
 
 def plan_disks(host, hardware, selection, level, settings):
     disk_patch = ""
-    layout = hw.layout(hardware, selection, level, settings)
+    layout, arrays = hw.layout(hardware, selection, level)
     if layout:
         selected = {hardware.disks[i - 1].path for i in selection}
         for directory, pattern in ((Path("systems/x86_64-linux"), "*/disks.nix"), (INVENTORY / "host_vars", "*.yml")):
@@ -250,6 +250,7 @@ def plan_disks(host, hardware, selection, level, settings):
         if target.exists() or target.is_symlink():
             raise ValueError(f"Refusing to overwrite {target}")
         disk_patch = patch(target, "", layout)
+        settings.update(arrays)
     return disk_patch
 
 
@@ -577,6 +578,8 @@ def encryption(binary, argv):
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, setup.migration.explain_stop(error, retry="luxnix wizard encrypt"))
 
+    if args.device is not None and not args.device.strip() and args.step != "format-usb":
+        args.device = None
     action, ram, selected = args.step, args.launch_ram, args.device
     if action in (None, "continue"):
         from lx_administration.storage import encryption_guide
@@ -888,7 +891,10 @@ def main(argv, *, registering=False):
                         scope = ", ".join(route.get("Centers", [])) or route.get("Backend")
                         print(f"  {route['Host']}  {route['Label']}  {scope}", file=sys.stderr)
                 print("Edit a reservation or choose services for a new machine.", file=sys.stderr)
-            result = subprocess.run([binary, json.dumps(interview)], stdout=subprocess.PIPE, text=True, check=True)
+            result = subprocess.run([binary, json.dumps(interview)], stdout=subprocess.PIPE, text=True)
+            if result.returncode == 3:
+                raise SystemExit(3)
+            result.check_returncode()
             answers = json.loads(result.stdout)
         action = answers.get("Action", "")
         if action in ("network", "encrypt"):
@@ -909,8 +915,7 @@ def main(argv, *, registering=False):
                 print("No changes.", file=sys.stderr)
                 return
         elif not answers["Purpose"]:
-            print("Cancelled. No patch created.", file=sys.stderr)
-            return
+            parser.error("No inventory purpose returned by the interview")
         else:
             draft = plan(answers, reviewed, hardware, args.local)
         apply = args.apply or (bool(action) and not output and sys.stdin.isatty())

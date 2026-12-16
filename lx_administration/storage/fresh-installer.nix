@@ -5,6 +5,7 @@
   plan,
   diskoScript,
   closure,
+  isoNixpkgs ? null,
   disk ? null,
   disks ? {
     system = disk;
@@ -72,6 +73,43 @@ let
       }
     )
   );
+  bundle = pkgs.writeShellApplication {
+    name = "luxnix-install";
+    runtimeInputs = [
+      python
+      pkgs.nixos-install-tools
+      pkgs.util-linux
+      pkgs.cryptsetup
+      pkgs.btrfs-progs
+    ];
+    text = ''
+      export PYTHONPATH=${source}
+      exec python -m lx_administration.storage.fresh_install --plan ${manifest} "$@"
+    '';
+  };
+  revision = builtins.substring 0 12 plan.source.revision;
+  label = "LuxNix ${plan.spec.host} ${revision}";
+  live = isoNixpkgs.lib.nixosSystem {
+    system = pkgs.stdenv.hostPlatform.system;
+    modules = [
+      "${isoNixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
+      ({ lib, ... }: {
+        boot.zfs.forceImportRoot = false;
+        services.openssh.enable = false;
+        environment.systemPackages = [ bundle ];
+        isoImage.appendToMenuLabel = " ${label}";
+        isoImage.squashfsCompression = "zstd -Xcompression-level 6";
+        image.baseName = lib.mkForce "luxnix-${plan.spec.host}-${revision}";
+        services.getty.helpLine = lib.mkForce ''
+          ${label} | Local installation console. SSH disabled.
+          Check UEFI boot and the physical disk serials. Keep /mnt empty.
+          Start or resume at this console: sudo luxnix-install --guide
+          Keep the original journal and encrypted credential media connected.
+          No disks are erased without typed approval.
+        '';
+      })
+    ];
+  };
 in
 assert
   pkgs.lib.all (d: d.content.type == "gpt") (builtins.attrValues disks)
@@ -79,17 +117,4 @@ assert
   && pkgs.lib.all isData (builtins.attrValues arrays)
   && builtins.length (builtins.filter isESP partitions) == 1
   && builtins.length (builtins.filter isRoot partitions) == 1;
-pkgs.writeShellApplication {
-  name = "luxnix-install";
-  runtimeInputs = [
-    python
-    pkgs.nixos-install-tools
-    pkgs.util-linux
-    pkgs.cryptsetup
-    pkgs.btrfs-progs
-  ];
-  text = ''
-    export PYTHONPATH=${source}
-    exec python -m lx_administration.storage.fresh_install --plan ${manifest} "$@"
-  '';
-}
+if isoNixpkgs == null then bundle else live.config.system.build.isoImage

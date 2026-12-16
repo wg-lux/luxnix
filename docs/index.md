@@ -12,7 +12,8 @@ and how to find out what a machine does.
 | Set up an application | [LX-Annotate, Podman and Nginx setup](deploying-services-lx-annotate-style.md#choose-an-application) |
 | Add a new machine | [Prepare the checkout](getting-started.md#start-on-bare-metal), then [run the installer guide](getting-started.md#continue-a-fresh-installation) and choose **+**. |
 | Already at the RAM terminal for root encryption | [Console checklist](migration-environment.md#already-at-the-ram-terminal): inspect the next step, check recovery readiness and continue the saved plan. |
-| Continue an interrupted installation | [Resume instructions](changelog.md#continue-an-installation-or-migration): retain the existing plan and inspect its status. |
+| Continue an interrupted fresh install | [Resume with the original bundle, journal and credential media](boot-storage-quickstart.md#continue-an-interrupted-fresh-installation). |
+| Continue an interrupted encryption migration | [Inspect the original plan](boot-storage-migration.md#interrupted-setup) and retain the independent backup. |
 | Unlock a laptop's encrypted root over SSH after a reboot | [Laptop remote unlock](remote-unlock-laptop.md): requirements, inventory values and the attended first test. |
 | Update an existing machine | [Change notes](changelog.md): choose the instructions for its current storage state. |
 | Review the technical safeguards | [Migration reference](boot-storage-migration.md): evidence, commands and acceptance requirements. |

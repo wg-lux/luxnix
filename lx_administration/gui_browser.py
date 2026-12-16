@@ -144,7 +144,9 @@ class Handler(BaseHTTPRequestHandler):
             data = parse_qs(self.rfile.read(size).decode(), max_num_fields=16, keep_blank_values=True)
             fields = {key: values[0] for key, values in data.items() if len(values) == 1}
             action = fields["action"]
-            pending, self.server.pending = self.server.pending, None
+            pending = self.server.pending
+            if action in {"back", "cancel"}:
+                self.server.pending = None
             if action == "cancel":
                 self.server.done = True
                 title = "Share review finished" if pending and pending[1].share else "Setup cancelled"
@@ -156,6 +158,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_error(409, "Review the command again")
                 plan = pending[1]
                 if action == "report" and plan.inline:
+                    self.server.pending = None
                     try:
                         result = gui.report(plan)
                     except ValueError as error:
@@ -163,13 +166,19 @@ class Handler(BaseHTTPRequestHandler):
                         body = f"<p>{escape(str(error))}</p><pre>{escape(plan.summary)}</pre>"
                         body += f'<input type="hidden" name="review" value="{pending[0]}">'
                         return self.page("Report unavailable", body, 1, "launch", "Open terminal")
+                    if plan.resume:
+                        token = secrets.token_urlsafe(24)
+                        self.server.pending = (token, plan.resume)
+                        body = f"<pre>{escape(result)}</pre><pre>{escape(plan.resume.summary)}</pre>"
+                        body += f'<input type="hidden" name="review" value="{token}">'
+                        return self.page("Installation progress", body, 1, "launch", plan.resume.button)
                     self.server.done = True
                     return self.page("Result", f"<pre>{escape(result)}</pre>Copy the result before closing this tab.")
                 if plan.share and action in {"shortcut", "instructions"}:
-                    self.server.pending = pending
                     return self.download(plan.share, action)
                 if action != "launch" or plan.share:
                     return self.send_error(409, "Review the selected action again")
+                self.server.pending = None
                 try:
                     gui.launch(plan.args, plan.checkout)
                 except OSError as error:
@@ -187,6 +196,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, KeyError):
             return self.send_error(400)
 
+        self.server.pending = None
         task = gui.OPTIONS[index]
         local = sys.platform == "linux" or not task.ssh
         remote = fields.get("remote", "").strip()
@@ -254,7 +264,8 @@ class Handler(BaseHTTPRequestHandler):
                 checked = "checked" if key == step else ""
                 body += (
                     f'<label><input type="radio" name="step" value="{key}" {checked}>'
-                    f"<b>{escape(gui.STEP_LABELS.get(key, key.title()))}</b><small>{escape(description)}</small></label>"
+                    f"<b>{escape(gui.STEP_LABELS.get(key, key.title()))}</b>"
+                    f"<small>{escape(description)}</small></label>"
                 )
             checked = "checked" if ram else ""
             body += (

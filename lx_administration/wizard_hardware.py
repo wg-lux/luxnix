@@ -21,11 +21,8 @@ class Disk(BaseModel):
         return f"{self.path}  serial {self.serial}  {self.size} bytes"
 
 
-class Hardware(BaseModel):
+class DiskReport(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    memory_mib: int = Field(gt=0)
-    cpu_threads: int = Field(gt=0)
-    nvidia: bool
     uefi: bool
     disks: list[Disk]
 
@@ -37,6 +34,12 @@ class Hardware(BaseModel):
         if any(not d.serial.strip() or re.search(r"-part[0-9]+$", d.path) for d in self.disks):
             raise ValueError("Expected whole disks with serials")
         return self
+
+
+class Hardware(DiskReport):
+    memory_mib: int = Field(gt=0)
+    cpu_threads: int = Field(gt=0)
+    nvidia: bool
 
     def advice(self):
         yield f"{self.cpu_threads} CPU threads, {self.memory_mib} MiB RAM, {len(self.disks)} blank disk candidates"
@@ -97,9 +100,10 @@ def probe():
     )
 
 
-def layout(hardware, selection, level, settings):
+def layout(hardware, selection, level):
+    settings = {}
     if not selection and not level:
-        return ""
+        return "", settings
     if (
         hardware is None
         or not hardware.uefi
@@ -120,4 +124,5 @@ def layout(hardware, selection, level, settings):
                 "storage.arrays.archive.subvolumes.storage": '"/archive"',
             }
         )
-    return f'{{ config, lib, ... }}:\nimport ../fresh-layout.nix {{ inherit config lib; device = "{root}"; }}\n'
+    layout_nix = f'{{ config, lib, ... }}:\nimport ../fresh-layout.nix {{ inherit config lib; device = "{root}"; }}\n'
+    return layout_nix, settings

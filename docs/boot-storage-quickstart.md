@@ -20,7 +20,8 @@ Configuration updates to encrypted hosts use the [deployment workflow](deploymen
 or select a registered name to resume. The guide can use a target report
 to declare one blank system disk. A plain live USB can use the
 [manual record](hardware-setup.md#fresh-installation-without-devenv).
-Once the installer and its full closure are available on the target, go to
+After guided preparation, go to [transfer the installer](#transfer-the-installer).
+If the bundle is already in the live store, go to
 [credential staging and the live preview](#stage-the-required-credentials).
 The profile and build commands below are for manual preparation only.
 
@@ -29,7 +30,7 @@ Keep the results in the private hardware record.
 
 ```sh
 test -d /sys/firmware/efi
-cat /sys/class/dmi/id/product_uuid
+sudo cat /sys/class/dmi/id/product_uuid
 lsblk --bytes --nodeps --output PATH,TYPE,MODEL,SERIAL,SIZE
 ls -l /dev/disk/by-id/
 swapon --show
@@ -123,31 +124,94 @@ Build from the controller with the same reviewed file.
 devenv shell luxnix install --profile /absolute/host.yml
 ```
 
-Preparation prints `/nix/store/.../bin/luxnix-install`. Copy its **complete store
-closure** to trusted installer media; it carries the system, the Disko script and
-its Python runtime, so the installer needs no checkout. Set `bundle` to the printed
-store directory and use that path wherever the examples show `/bundle`.
-For a signed offline Nix cache on separate media, use
-`nix copy --to "file://$cache" "$bundle"` on the controller and
-`nix copy --from "file://$cache" "$bundle"` on the live installer. Set
-`cache` to the absolute mount path of the approved cache on each system and
-`bundle` to the same store directory on both. Use the organization's trusted
-signing and import process for local builds. Stop on any trust error. Compare
-the recursive path list from `nix-store -qR "$bundle" | LC_ALL=C sort` on
-both machines and verify the media before use.
+### Build a host-specific ISO
+
+**Experimental.** The ISO build and a physical boot still need verification.
+For the existing upstream live USB route, use [cache transfer](#transfer-the-installer).
+Both routes use the same reviewed profile and guarded installer. The ISO
+can save a separate cache drive and the live-store import. You still need
+independent persistent state and encrypted credentials.
+
+On the controller choose **i** at **Export the installer cache** or use
+the reviewed profile directly instead of the bundle-only build.
+
+```sh
+devenv shell luxnix install --profile /absolute/host.yml --iso
+```
+
+- **Build.** Use a controller with sufficient RAM and store space for both
+  systems and the compressed image. The ISO command requests one local
+  job, one core and one concurrent substitution. These settings do not cap
+  memory. Defer the build if the controller is actively swapping.
+- **Verify.** Record the printed store path, byte count and SHA-256 digest.
+  Keep a durable copy before garbage collection. Compare `sha256sum` on any
+  transferred copy with the trusted controller result. The image includes
+  the reviewed source, hardware identifiers and target closure. Protect it
+  as host-specific material. Keep provisioning credentials off the image.
+- **Write and boot.** The build writes no USB. Use an image writer with
+  verification after checking the disposable stick's identity and size.
+  Writing the image erases that stick. Boot it in UEFI mode and compare the
+  host and revision with the reviewed release. SSH is disabled on this live
+  image. Anyone with physical console access can obtain root.
+- **Start.** Run `sudo luxnix-install --guide` at the local console.
+  For the manual commands below, use a root shell and replace
+  `"${bundle:?Set bundle}/bin/luxnix-install"` with `luxnix-install`.
+  Continue with [credential staging](#stage-the-required-credentials).
+  Booting the ISO does not start installation. Preserve the same image
+  for recovery.
+
+### Transfer the installer
+
+If you booted the [host-specific ISO](#build-a-host-specific-iso), skip
+cache transfer and [stage the credentials](#stage-the-required-credentials).
+
+The [NixOS USB](getting-started.md#start-on-bare-metal) boots the target.
+The bundle carries the pinned system, Disko script and Python runtime.
+The live session needs Nix and enough writable store space for the import.
+It can run the bundle without a checkout or Devenv. Keep the live USB
+connected. Reserve an empty, unmounted `/mnt` for the installed system.
+
+On both machines set `bundle` to the exact printed store directory,
+omitting `/bin/luxnix-install`. If you built in this live session, skip the
+transfer. Otherwise use trusted, writable data media for the Nix cache.
+The guide exports to `luxnix-cache` under the mount point. Use a simple
+absolute mount path without spaces and set `media` to it on each machine.
+The paths can differ.
+
+1. **Controller.** Use **Export the installer cache** or run the first
+   command manually. Keep the sorted path list for comparison.
+
+   ```sh
+   nix copy --to "file://${media:?Set media}/luxnix-cache" "${bundle:?Set bundle}"
+   nix-store -qR "$bundle" | LC_ALL=C sort
+   ```
+
+2. **Live target, root shell.** After safely ejecting the cache drive on
+   the controller, mount it outside `/mnt`. Set `media` and `bundle` again.
+   Follow the approved signing and trust process for local builds. Export
+   alone does not sign a bundle. Stop on any import or trust failure.
+
+   ```sh
+   nix --extra-experimental-features nix-command copy --from "file://${media:?Set media}/luxnix-cache" "${bundle:?Set bundle}"
+   nix-store -qR "$bundle" | LC_ALL=C sort
+   ```
+
+3. Compare the full lists before continuing. Matching names alone cannot
+   authenticate the contents. Keep signature checks enabled. After a live
+   reboot, check the bundle again and repeat the import if needed.
 
 ### Stage the required credentials
 
-The guide already lists the required paths. To repeat that list from the prepared bundle, use the command below. This reads the public plan without opening credential files or
-probing target disks. Use a newly built bundle for this option.
+The guide lists the required paths. Repeat the list from the same bundle
+without opening credentials or probing disks.
 
 ```sh
-"$bundle/bin/luxnix-install" --list-credentials
+"${bundle:?Set bundle}/bin/luxnix-install" --list-credentials
 ```
 
 For a new administrator password, leave both the admin hash and its optional
 source absent. Keep the private encrypted credential directory even if empty.
-The installer prompts twice during `--apply`, verifies the password and saves
+After you choose to proceed, the installer prompts twice, verifies the password and saves
 the matching hashes there before erasure approval. Cancelling leaves the hashes
 in place for a retry. See [first password setup](admin-passwords.md#6-install-on-a-new-machine).
 
@@ -167,16 +231,58 @@ Keep its parent root-owned and mode 0700. Use a new state location for a new
 attempt and retain it across interruptions. Never replace a failed journal
 to force another erase.
 
-From a root terminal in the live installer, with the credential media unlocked:
+The examples use `/recovery` for the journal parent and `/custody` for
+encrypted credentials. Both must be independent of all disks to erase.
+They can share an encrypted drive if you use separate directories and
+adjust the commands consistently. In a live root shell, unlock the
+credential media and check the mounts before previewing.
+
+### Live installation wizard
+
+On the target, run the command printed by the controller. On the host ISO
+use `sudo luxnix-install --guide`. With a transferred bundle use
+`sudo "${bundle:?Set bundle}/bin/luxnix-install" --guide` from the live session.
+
+1. Compare the displayed host, revision and serials against the hardware
+   record. The wizard checks UEFI, the live session and hardware identities.
+2. Press **p** to change the journal and credential directories. Use absolute
+   paths without symlinks. Keep them separate. Press **Enter** to check them.
+   Validation can tighten private permissions on these media. If a check
+   fails, correct the reported problem and retry. **q** exits.
+3. With a fresh journal location the wizard validates the selected disks,
+   independent media and staged credentials. Check the erase list. **c**
+   starts password setup or verification and the existing approval workflow.
+   Only typing the displayed erasure phrase allows formatting.
+4. An existing journal selects recovery. The wizard verifies the checkpoint
+   and mounted layout before offering to continue without formatting.
+   For a completed journal it offers verification only. If you expected a
+   journal and none appears, stop and [restore the original mounts](#continue-an-interrupted-fresh-installation).
+
+Do not add `--apply` or `--resume` to `--guide`. After success follow the
+[first boot checks](getting-started.md#first-boot-and-registration).
+
+### Manual preview and installation
+
+To use explicit paths without the wizard, run the preview in a live root shell.
 
 ```sh
-/bundle/bin/luxnix-install --state /recovery/install-state --credentials /custody/credentials
-/bundle/bin/luxnix-install --state /recovery/install-state --credentials /custody/credentials --apply
+"${bundle:?Set bundle}/bin/luxnix-install" --state /recovery/install-state --credentials /custody/credentials
 ```
 
-The first command checks the target hardware and live environment. The second verifies hardware and credentials,
-tests the administrator password, shows the host and disk serial, and asks once for
-typed erasure approval. Disko then asks for the disk passphrase; keep it
+Compare the host, revision, by-id paths, serials, byte counts and any
+arrays with your hardware record. The preview checks the live environment
+and target disks only. Verify the journal and credential filesystems
+separately.
+
+**Only if every listed disk can be erased**, run the following command.
+It rechecks the target, validates state and credentials, verifies the
+administrator password and asks for typed erasure approval.
+
+```sh
+"${bundle:?Set bundle}/bin/luxnix-install" --state /recovery/install-state --credentials /custody/credentials --apply
+```
+
+Disko then asks for the disk passphrase. Keep it
 off-machine, separate from account passwords and backups. Match the displayed
 hostname and every serial before confirming. For additional data disks, retain
 each original passphrase for secondary key enrollment. If any step fails,
@@ -191,34 +297,37 @@ access to complete cold-boot acceptance.
 
 ### Continue an interrupted fresh installation
 
-With the original bundle, journal and credential media, from the same installer:
+After a reboot, restore the original journal and credential mounts, unlock
+the existing mappings and mount every required filesystem under `/mnt`,
+including root subvolumes, EFI and any data mounts, exactly as declared.
+Do this before the recovery preview, without Disko.
+
+Preview with the original bundle, journal and credential media in the live session.
 
 ```sh
-/bundle/bin/luxnix-install --state /recovery/install-state --credentials /custody/credentials --resume
-/bundle/bin/luxnix-install --state /recovery/install-state --credentials /custody/credentials --resume --apply
+"${bundle:?Set bundle}/bin/luxnix-install" --state /recovery/install-state --credentials /custody/credentials --resume
 ```
 
-The first command previews recovery without writing credentials. It checks the
-bundle, hardware, disk and filesystem identities, and existing credentials.
-For an interrupted installation, use the second command to approve copying
+The preview checks the bundle, hardware, disk and filesystem identities,
+and existing credentials. Only after a verified checkpoint, approve copying
 missing credentials and retrying the same installation without formatting.
+
+```sh
+"${bundle:?Set bundle}/bin/luxnix-install" --state /recovery/install-state --credentials /custody/credentials --resume --apply
+```
 
 If the journal already records completion, both commands require every credential
 to match the original media. A missing or conflicting file stops verification
 even with `--apply`. Preserve the journal and investigate the discrepancy.
 Neither command repairs a completed installation.
 
-After a reboot, unlock the custody media and the existing root mapping, then mount
-the root subvolumes and EFI partition at `/mnt` exactly as the host profile
-describes, without Disko. Recovery verifies the mounted layout against the journal.
-
 Without a verified storage checkpoint, formatting may have stopped part-way. Keep
 the journal and have an administrator inspect that disk from trusted media; a new
 destructive installation is a separate, reviewed operation.
 
 Fresh installation discards the old contents only. Keep every key, identity and
-dataset still needed elsewhere. Consent to erase comes from this operation's
-profile alone.
+dataset still needed elsewhere. The profile selects the intended disks.
+Only typed approval in the live installer authorizes erasure.
 
 ## Preserve an existing installation
 

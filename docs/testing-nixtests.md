@@ -87,7 +87,10 @@ It exercises interrupted installation, resume, UEFI boot, LUKS2 unlock and
 PAM login. The offline installed guest must have its expected hostname,
 machine ID, readable Ed25519 host public key and registered system closure.
 There is no network adapter on this boot, so DHCP can time out before the
-multi-user target. This does not enroll a production site or test physical hardware.
+multi-user target. The test guest already contains the installer bundle.
+Verify USB boot, cache import and physical disk identities separately on the
+[actual target](boot-storage-quickstart.md#fresh-installation). Site enrollment
+also has separate tests.
 
 On a Linux controller with KVM and a user systemd instance, first check
 `free -h`, `cat /proc/pressure/memory` and `df -h "$HOME" /nix/store`.

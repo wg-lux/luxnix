@@ -71,6 +71,12 @@ For [administrator operations](#administrator-operations), use the other section
    in that terminal. **Finish** closes the launcher and leaves the workflow
    running.
 
+For a registered machine, choose **Check installation progress** and
+**Show result here** to see controller evidence and the next step. Review
+the host and checkout, then choose **Continue preparation** to open that
+host's guide in the terminal. The profile check also offers an inline result. **Build a bootable installer
+ISO** starts the experimental build on the selected Linux controller.
+
 For **Encrypt in place**, select the step once in the window. **Status**
 is the default. **Show result here** displays saved progress or the result
 of **Verify**. Choose the terminal option if SSH or a hardware check needs
@@ -91,9 +97,10 @@ when there is no application data to preserve or you have tested a recent
 independent backup. Choose `start` to make the copy. Both paths check recovery
 access and ask for approval before disk changes.
 
-For a disposable installer stick, first choose **Setup → Encrypt in place →
+For in-place encryption with a spare disposable stick, choose **Setup → Encrypt in place →
 Prepare recovery USB**. This separate step [erases the whole stick](boot-storage-quickstart.md#prepare-a-disposable-usb-stick)
-after typed approval. Skip it for an existing recovery drive.
+after typed approval and creates a recovery filesystem. It does not create
+bootable media. Skip it for an existing recovery drive or a fresh install.
 
 Connect the recovery drive to the **target**. Run `lsblk -fp` there and enter
 its ext4 or Btrfs filesystem path in **Recovery device**. Leave the field blank
@@ -164,11 +171,21 @@ Linux checkout with XWayland. Never distribute operator credentials.
 
 ## Start on bare metal
 
+For a fresh install, the NixOS USB boots the target. The LuxNix guide
+builds a host-specific program that runs **inside** that live session.
+If the target hardware is already recorded, you can build an
+[experimental installer ISO](boot-storage-quickstart.md#build-a-host-specific-iso)
+on the controller and skip the upstream image. Otherwise, prepare the USB
+in steps 1 and 2 to measure the target and use the controller for steps 3–5.
+The repository's legacy `systems/x86_64-install-iso/` definitions include
+preset access settings and are outside this workflow.
+
 1. On a working computer, back up anything on the destination disk and
    USB stick. Download the [NixOS graphical ISO](https://nixos.org/download/)
    for the target architecture. Verify the download against its published
    checksum. Use an image writer to write the ISO to the USB stick, then
-   boot it from the target's UEFI boot menu. Connect Ethernet or Wi-Fi.
+   boot it from the target's UEFI boot menu. Connect to the network if
+   you need downloads or remote assistance.
 2. Choose your starting environment.
    - **Fresh LuxNix install** — Open a terminal in the live session. It
      already has Nix. Skip the graphical installer. Keep inventory changes,
@@ -179,7 +196,7 @@ Linux checkout with XWayland. Never distribute operator credentials.
      and partition changes before installing. Reboot without the USB stick.
      Use the existing-system workflow to keep this installation. A later
      fresh installation would erase the selected disks.
-   - **Existing Linux controller** — Skip the USB steps. If Nix is missing
+   - **Existing Linux controller** — The controller itself needs no USB boot. If Nix is missing
      on a systemd machine with SELinux disabled and sudo available, download
      and review the [official multi-user installer](https://nixos.org/download/).
      Run these commands as your normal user and open a fresh terminal afterward.
@@ -223,7 +240,7 @@ Linux checkout with XWayland. Never distribute operator credentials.
 ## Who this is for
 
 - You are installing or reprovisioning a LuxNix host.
-- You have local console access for installation. A controller can be added later.
+- You have local console access for installation. The live machine can also serve as the controller with persistent storage.
 - You want one reliable path from clone to first successful deploy.
 
 ## Components you need
@@ -362,16 +379,15 @@ continue with [Development](development.md).
    checks see [study client](#study-client) and [laptop](#laptop).
 4. Have the guide generate the configuration and declare the target disks.
    Inspect the generated imports and [hardware files](hardware-setup.md).
-   Review the full Git release including new files, then commit it.
-5. The guide evaluates the clean revision before building the installer.
-   Local preparation works before the machine has a permanent SSH identity.
-   Keep the commit and lock-file digest for recovery.
-
-6. Choose [how to set the first admin password](admin-passwords.md#6-install-on-a-new-machine).
+5. Choose [how to set the first admin password](admin-passwords.md#6-install-on-a-new-machine).
    You can enter it on the live system. Keep controller keys off the target.
-7. Follow the [live installation checklist](boot-storage-quickstart.md#stage-the-required-credentials)
-   with the prepared bundle, independent journal and encrypted credential media.
-8. Remove installer media after the installer reports success. Keep the
+6. Review the full Git release including new files, then commit it.
+   The guide evaluates the clean revision before building the installer.
+   Keep the commit and lock-file digest for recovery.
+7. [Transfer the bundle](boot-storage-quickstart.md#transfer-the-installer) and follow the live checklist
+   with the independent journal and encrypted credential media.
+8. After success, shut down, disconnect the removable media and
+   [boot from the installed disk](#first-boot-and-registration). Keep the
    journal, custody media and matching bundle available for recovery.
 
 ### Manual preflight
@@ -392,8 +408,7 @@ nix eval '.#nixosConfigurations.<host>.config.system.build.toplevel.drvPath'
 nix build '.#nixosConfigurations.<host>.config.system.build.toplevel' --no-link
 ```
 
-This builds the host system only. Use the guide to prepare live installation
-media. Before remote operations on a pinned host, run
+This builds the host system only. Use the guide to build the installer bundle. Before remote operations on a pinned host, run
 `devenv shell check-connectivity <host>`.
 
 ## Inventory wizard
@@ -450,6 +465,9 @@ devenv shell luxnix install
    render step and review the Autoconf prompt. It can regenerate other hosts.
 5. At **Declare the target disks**, press Enter. For a blank UEFI system
    disk, type `here` only if you are physically working on the target.
+   For a plain live USB without Devenv, enter `manual` on the controller
+   and follow the [hardware prompts](hardware-setup.md#fresh-installation-without-devenv).
+   After reviewing the diff, continue at step 6.
    On a separate target with a checkout and Devenv, run the following there.
 
    ```bash
@@ -461,8 +479,7 @@ devenv shell luxnix install
    Compare the whole-disk ID, serial and byte count with the target console.
    Select its number. With a report, supply the target UUID to save a private
    profile outside Git, or press Enter to measure later. Review the disk diff
-   before approving. For a plain live USB without Devenv, use the
-   [manual hardware record](hardware-setup.md#fresh-installation-without-devenv).
+   before approving.
    For arrays start with [Hardware and RAID](#hardware-and-raid) before registration.
 6. If **Prepare administrator credentials** appears, press **s** to
    [set the first password on the target](admin-passwords.md#6-install-on-a-new-machine).
@@ -473,8 +490,10 @@ devenv shell luxnix install
    generated files. Review `git diff --cached`, commit and return to the guide.
    Keep hardware reports, profiles and credentials outside Git.
 8. Press Enter for each remaining step. Verify the profile against the target,
-   then build and copy the installer. Use **o** to revisit steps or **q** to
-   stop. Resume with the same install command and the registered name.
+   then build the bundle. At **Export the installer cache**, choose **Enter**
+   for a cache, **i** for a bootable ISO, or **s** if the live session already
+   contains the bundle. Use **o** to revisit steps or **q** to stop. Resume
+   with the same install command and the registered name.
 
 | Step | Counts as done when |
 | --- | --- |
@@ -485,17 +504,23 @@ devenv shell luxnix install
 | Evaluate | This exact revision evaluated and fits the installer |
 | Measure the hardware | A valid profile names this host and checkout |
 | Build the installer | The bundle matches the revision and the profile |
-| Copy to media | The copied path list matches the bundle |
+| Export the installer cache | The matching ISO is still present or a cache receipt records matching store paths at export time |
 
 After inventory edits, use **o** to repeat generation. The guide detects
 existing files but cannot tell whether you regenerated them. New commits
 repeat evaluation and build. If the profile is still missing, measure on
-the target or choose **Use a profile measured on the target**. Skip media
-copy only if the target already has the installer and its full closure.
+the target or choose **Use a profile measured on the target**. Skip export
+if the complete bundle is already in the live Nix store. An export receipt
+cannot tell you whether the drive is still present or readable.
 
-The guide ends by listing the required credentials and the installer commands.
-It cannot erase a disk. The installer does that after its own checks and typed
-approval. See the [installation checklist](boot-storage-quickstart.md#stage-the-required-credentials).
+Inspect progress at any time with `devenv shell luxnix wizard continue <host> --status`.
+It reads the checkout and saved evidence without building or contacting the
+target. Optional administrator setup can wait until installation.
+
+The final screen lists the required credentials and the live command. Use
+**e** to export again, **i** to build an ISO, **o** to revisit steps or Enter
+to finish. The controller cannot erase the target. [Transfer the bundle](boot-storage-quickstart.md#transfer-the-installer)
+and [start the live wizard](boot-storage-quickstart.md#live-installation-wizard).
 
 ### Edit an existing machine
 
@@ -801,8 +826,10 @@ and retain console recovery for changes that could break remote access.
   - `logs/connectivity-*.log`
   - `tests/eval-logs/*.log`
 
-For an installer failure, leave the target in the installer, preserve the
-in-place conversion journal, and follow the interrupted-conversion recovery procedure before retrying.
+For a [fresh installation failure](boot-storage-quickstart.md#continue-an-interrupted-fresh-installation),
+keep the live session, original bundle, journal and credential media.
+For [in-place conversion](boot-storage-quickstart.md#preserve-an-existing-installation),
+keep the conversion journal and follow that workflow's recovery instructions.
 For an activation failure on an existing installation, select the previous
 NixOS generation in the boot menu or run `nh os rollback` in a terminal at the
 host's console (`safe-switch` rolls back on its own; see
