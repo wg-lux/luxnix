@@ -537,7 +537,7 @@ def test_network_local_trust(machine, tmp_path, monkeypatch, capsys):
     assert not known.exists()
     visit(key + " ignored comment\ntrust s-01\n")
     assert "SHA256:" in capsys.readouterr().err
-    entry = f"s-01,s-01.intern,172.16.255.1 {key}\n"
+    entry = f"s-01,s-01.intern,172.16.255.11 {key}\n"
     assert known.read_text() == entry and stat.S_IMODE(known.stat().st_mode) == 0o600
     assert not wizard.SSH_REGISTRY.exists()
 
@@ -547,8 +547,8 @@ def test_network_local_trust(machine, tmp_path, monkeypatch, capsys):
     assert known.read_text() == entry
     known.write_text(f"# preserve\ns-01 {key}")
     visit("trust s-01\n")
-    assert known.read_text() == f"# preserve\ns-01 {key}\ns-01.intern,172.16.255.1 {key}\n"
-    known.write_text(f"172.16.255.1 {public_key()}\n")
+    assert known.read_text() == f"# preserve\ns-01 {key}\ns-01.intern,172.16.255.11 {key}\n"
+    known.write_text(f"172.16.255.11 {public_key()}\n")
     run(["ssh-keygen", "-H", "-f", known], check=True, capture_output=True)
     before = known.read_bytes()
     with pytest.raises(SystemExit):
