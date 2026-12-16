@@ -71,10 +71,12 @@ def test_keycloak_dependency_uses_the_configured_vpn_service_name() -> None:
     )
     cheatsheet = (REPO_ROOT / "LxCheatsheet.md").read_text(encoding="utf-8")
 
+    # Follow the active aglnet role: the VPN server (h-01) has the client role disabled.
     assert (
-        'vpnServiceName = "openvpn-${config.roles.aglnet.client.networkName}.service";'
-        in keycloak
+        "if config.roles.aglnet.host.enable then config.roles.aglnet.host "
+        "else config.roles.aglnet.client;" in keycloak
     )
+    assert 'vpnServiceName = "openvpn-${aglnetRole.networkName}.service";' in keycloak
     assert keycloak.count("= keycloakServiceDependencies;") == 2
     assert "openvpn-aglNet.service" not in keycloak
     assert "openvpn-aglnet.service" in cheatsheet
@@ -268,7 +270,8 @@ def test_postgres_listener_overrides_keep_firewall_and_policy_consistent() -> No
             }) ];
           }).config;
         in {
-          firewall = c.networking.firewall.allowedTCPPorts;
+          firewall = c.networking.firewall.interfaces.${c.services.ssh.network.vpnInterface}.allowedTCPPorts;
+          globalFirewall = c.networking.firewall.allowedTCPPorts;
           setupPort = c.systemd.services.postgres-endoreg-setup.environment.PGPORT;
           sharedPortValid = (builtins.filter (a: !a.assertion
             && f.inputs.nixpkgs.lib.hasPrefix "PostgreSQL shared" a.message)
@@ -288,6 +291,7 @@ def test_postgres_listener_overrides_keep_firewall_and_policy_consistent() -> No
     for case in cases.values():
         assert 5545 in case["firewall"]
         assert 5432 not in case["firewall"]
+        assert 5545 not in case["globalFirewall"]
         assert case["setupPort"] == "5545"
     assert cases["shared"]["sharedPortValid"] is False
     assert cases["independent"]["sharedPortValid"] is True
