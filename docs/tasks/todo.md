@@ -57,7 +57,8 @@ Order matters: make the checks trustworthy first, then require them.
   - Candidates: s-01 (primary) and gs-01 (redundancy), only if neither carries
     production secrets; otherwise a dedicated machine.
 
-- [ ] **Decide: should encrypted-storage checks block guarded services?**
+- [ ] **URGENT — decide: should encrypted-storage checks block guarded services?**
+  [Issue #174](https://github.com/wg-lux/luxnix/issues/174), assigned to maxhild.
   `183acbd8` ("gate relaxation", 2026-12-04) changed the checks from `requires`
   to `wants`, so a guarded service now starts even when its storage check
   fails. The `operator-storage-migration` VM test still expects it to be
