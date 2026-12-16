@@ -382,6 +382,10 @@ def launch(state: Path, step: setup.NextStep, controller: str | None) -> None:
                     raise
                 raise boot_stop("RAM staging failed") from error
             verify_oneshot()
+            print(
+                f"After restart, verify {step.host} on the console and follow its BOOT UNVERIFIED prompt. "
+                f"At the RAM shell run `{setup.RAM_RUN}`. The image selects the host."
+            )
             phrase = f"REBOOT {step.host}"
             if (
                 input(f"Type {phrase} now or press Enter to leave it armed: ").strip()
@@ -421,9 +425,7 @@ def run(
     setup.show_target(spec)
     if backup is not None:
         migration_data.describe(backup, host)
-    elif not preflight_only:
-        print("Before conversion, preserve PostgreSQL first and application files "
-              "second. See `luxnix backup plan` or add `--backup [DIR]`.")
+
     recovery_media.setup(spec, state, apply=True, device=device)
     if preflight_only:
         plan = setup.saved_plan(state)
@@ -450,6 +452,9 @@ def run(
             migration.publish_source(state, plan)
     step = setup.next_step(state)
     if step.action == setup.Action.ASSESS and step.stage == "recovery":
+        if backup is None:
+            print("Before conversion, preserve PostgreSQL first and application files "
+                  "second. See `luxnix backup plan` or add `--backup [DIR]`.")
         with migration.state_lock(state):
             recovery_stage(spec, state, custody)
     if backup is not None:

@@ -204,6 +204,7 @@ def test_fleet_boot_contract():
       guard = c.system.preSwitchChecks ? encryptedStorage;
       rootDetector = c.boot.initrd.systemd.services."systemd-cryptsetup@cryptroot".serviceConfig.ExecStart;
       rootPrompt = c.boot.initrd.luks.devices.cryptroot.crypttabExtraOpts;
+      usb = c.luxnix.storage.operatorUnlocked.usbKeyUnlock;
       rootKeyFile = c.boot.initrd.luks.devices.cryptroot.keyFile;
       bootKeyTools = builtins.filter (p:
         builtins.match ".*boot-decryption.*" (p.name or "") != null)
@@ -218,7 +219,7 @@ def test_fleet_boot_contract():
                             cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stderr
     hosts = json.loads(result.stdout)
-    assert len(hosts) == 14
+    assert len(hosts) == 15 and "h-01" in hosts
     for host, cfg in hosts.items():
         assert not cfg["failures"], (host, cfg["failures"])
         assert cfg["root"] == "/dev/mapper/cryptroot"
@@ -238,7 +239,9 @@ def test_fleet_boot_contract():
         assert cfg["guard"] is False
         assert cfg["rootDetector"][0] == ""
         assert cfg["rootDetector"][1].endswith("/bin/luxnix-root-device attach")
-        assert cfg["rootKeyFile"] is None, host
+        usb = cfg["usb"]
+        expected = f"/{usb['keyPath']}:UUID={usb['filesystemUuid']}" if usb["enable"] else None
+        assert cfg["rootKeyFile"] == expected, host
         assert cfg["bootKeyTools"] == [], host
         assert not any(
             option.startswith(("fido2-", "tpm2-", "pkcs11-", "keyfile-"))

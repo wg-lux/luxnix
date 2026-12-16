@@ -154,3 +154,35 @@ def test_other_actions_hide_steps_that_do_not_apply(machine, monkeypatch):
 def test_backing_out_of_the_copy_question_starts_nothing(machine, monkeypatch):
     answers(monkeypatch, "", "b", "q")
     assert guide.choose(SPEC, machine.state) is None
+
+
+def test_booted_bridge_explains_the_next_prompt(machine, monkeypatch):
+    import json
+
+    contract = {"host": "demo", "layout": "boot-luks",
+                "initrd": {"systemd": True, "unlocks_root": True, "plaintext_bridge": True}}
+    monkeypatch.setattr(guide.socket, "gethostname", lambda: "demo")
+    monkeypatch.setattr(guide.Path, "read_text", lambda p: json.dumps(contract))
+    assert "Plymouth" in guide.booted_root_hint("demo")
+    assert not guide.booted_root_hint("other")
+    machine.encrypted = True
+    assert "After acceptance" in guide.booted_root_hint("demo")
+    contract["initrd"]["plaintext_bridge"] = False
+    assert not guide.booted_root_hint("demo")
+
+
+def test_install_phase_is_not_a_repeat_conversion(machine):
+    machine.action = ACTION.PREPARE_ACCESS
+    machine.started = True
+    view = guide.detect(SPEC, machine.state, None, [DRIVE])
+    assert "finish installation" in view.action
+    assert not view.ask_copy and view.command == RAM
+
+
+def test_encrypted_machine_hides_first_run_choices_even_without_plan(machine):
+    machine.encrypted = True
+    (machine.state / "plan.json").unlink()
+    assert guide.FIRST_RUN <= guide.detect(SPEC, machine.state, None, [DRIVE]).hidden
+    machine.mounted = False
+    for drives in ([], [DRIVE]):
+        assert guide.FIRST_RUN <= guide.detect(SPEC, machine.state, None, drives).hidden

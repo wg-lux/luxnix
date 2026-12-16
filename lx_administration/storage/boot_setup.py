@@ -239,9 +239,10 @@ def show_target(spec: dict, *, stream: TextIO | None = None) -> None:
     migration.require_in_place(spec)
     mode = "in-place"
     message = (
-        "ENCRYPT EXISTING DATA IN PLACE. Hardware failure can damage data. "
-        "Older boot entries stop working once root is encrypted. "
-        "The target disk is preserved in place."
+        "Keep existing data. Encryption changes the selected disk in place. "
+        "Hardware failure can damage data. "
+        "Only generations with a matching LUKS2 initrd can unlock encrypted root. "
+        "Root unlock does not depend on disk swap."
     )
     print(f"Data policy ({mode}): {message}", file=stream)
     print(
@@ -293,7 +294,7 @@ def confirmation(plan: dict, *, recover: bool = False) -> None:
                 terminal.write(f"{device}: {action} if plaintext. Existing LUKS is preserved.\n")
         show_target(plan["spec"], stream=terminal)
         terminal.write(
-            "Old boot generations cannot open an encrypted root. "
+            "A plaintext-only generation cannot unlock encrypted root. "
             "Keep independent credentials and recovery media.\nType exactly: "
             + phrase
             + "\n> "
@@ -593,8 +594,8 @@ def require_staged_boot(plan: dict) -> None:
 def hold_boot(state: Path, plan: dict, initial: dict) -> dict:
     """Before the root changes, point the boot default back at this environment.
 
-    No installed generation boots a partly or fully encrypted root before the
-    planned system is installed, so a reboot must land where conversion resumes.
+    A bridge generation can unlock a completed LUKS2 root, but an interrupted
+    conversion must return to the migration environment.
     """
     from lx_administration.storage import migration_boot
 
@@ -614,7 +615,7 @@ def hold_boot(state: Path, plan: dict, initial: dict) -> dict:
         print(
             "WARNING: this environment was not started from the staged LuxNix "
             "migration boot entry, so a reboot before installation finishes will "
-            "start the old system, which cannot boot the encrypted root. Do not "
+            "try the previous system before its compatibility is verified. Do not "
             "reboot until the install step reports the new boot default."
         )
     return hold
@@ -647,7 +648,10 @@ def verify_hardware(state: Path) -> dict:
         migration.load_progress(state, plan)
         root = Path("/mnt") if os.path.ismount("/mnt") else Path("/")
         result = migration.verify_root_guard(plan, root, action="dry-activate")
+    from lx_administration.storage import generation_check
+
     print(f"The disk matches the planned encrypted root: {json.dumps(result)}")
+    generation_check.report(plan, root)
     return result
 
 
@@ -768,9 +772,9 @@ def next_step(state: Path) -> NextStep:
                 **base,
                 action=Action.PREPARE_ACCESS,
                 stage="prepared",
-                reason="Prepare access (existing credentials are preserved), then "
-                "the automated review checks the target before install. "
-                f"{error}",
+                reason="Root encryption is complete. Preserve credentials and run "
+                "the automatic review before installation."
+                + (f" Rechecking prior evidence: {error}" if "prepared" in progress["attestations"] else ""),
                 required_checks=sorted(migration.required_checks("prepared", plan)),
             )
         return NextStep(

@@ -958,6 +958,8 @@ def status(spec: dict, root: Path = Path("/")) -> int:
         f"{seen['signature'] or 'unknown'}; state: {partition_kind}"
     )
     print(f"Mounted root state: {mounted_kind}")
+    if spec["initrd"]["plaintext_bridge"] and spec["initrd"]["unlocks_root"]:
+        print("Bridge enabled. The initrd tries LUKS2 first. A failed unlock never boots plaintext.")
     if seen.get("accepted"):
         print(f"Last accepted EFI entry matches this contract: {seen['accepted']}")
     print("Retained generations (declared root layouts; boot success is unverified):")
