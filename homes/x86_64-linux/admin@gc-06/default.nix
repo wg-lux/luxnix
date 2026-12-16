@@ -2,6 +2,9 @@
 _: {
   cli = {
     programs = {
+      gh = {
+        enable = true;
+      };
       git = {
         allowedSigners = "SHA256:LNfWnvEthO0QL8DzUxtxHD4VnLxvCZWFmcDhZodk29o";
         email = "tlux14@googlemail.com";
