@@ -65,12 +65,163 @@ Times are CET on 2026-12-16. Who: **operator** (at a console) or **gc-06** (from
 | 20:12 | gc-06 | Resumed `nix copy` through `/root/nix-daemon-signed` | Finished 20:14, exit 0 |
 | 20:15 | gc-06 | Compared `nix-store -qR <bundle>` on gc-06 and s-01; ran `nix-store --verify-path` on the whole closure on s-01 | 3,847 paths on both sides, identical. Contents verified on s-01. Live store 21 of 24 GiB used |
 | 20:15 | gc-06 | Preview on s-01 (no terminal, changes no disks): `luxnix-install --state /media/custody/s-01-installation/state/install-state-ssh --credentials /media/custody/s-01-installation/custody/credentials` | `Target verified. No changes made; add --apply to install.` Exit 0. The new state directory is not created by the preview |
+| 20:15–20:36 | operator | `ssh -t … luxnix-install --state …/state/install-state-ssh --credentials …/custody/credentials --apply`: admin password verified against the existing hashes, hostname `s-01` and serial `NKS108Q006595P111D` checked before typed erasure approval, new disk passphrase set | Installation reported successful by the operator. Installer output and journal were not copied into this log |
+| 20:37 | gc-06 | SSH to `192.168.178.41` | Timed out: s-01 has left the live installer. The bundle, `/root/nix-daemon-signed` and the installer key on s-01 were in RAM and are gone |
 
-## Remaining steps
+## Outcome
 
-1. Run `--apply` in `ssh -t`. Erasure approval and disk passphrase are typed
-   by the operator.
-2. First boot at the console, then register the permanent SSH host key.
-3. Clean up on gc-06: remove `~/.ssh/known_hosts.s-01-installer` (the live installer key is
-   temporary), the one-off signing key `~/.local/share/luxnix-s01-ssh-signing/` and the release
-   worktree (`git worktree remove ~/dev/luxnix-s01-release`).
+- s-01 is installed from revision `64cea8c3` with the fixed boot configuration (no `resume=`,
+  zram swap). Cold-boot acceptance is still open (task 1 below).
+- Installing over SSH works with the supported installer. Compared with the USB method it needs:
+  a verified temporary SSH identity, a one-off signing key for locally built paths (the target
+  daemon treats `ssh-ng` clients as untrusted), and enough live RAM for the whole closure.
+- The target's hash check found damaged paths in gc-06's own store before anything was
+  installed. Cause and fix are tracked separately: Python tools write `__pycache__` into store
+  paths when they run on a writable store. Proposed fix: start them with `python3 -B`.
+- Journal of this attempt: `s-01-installation/state/install-state-ssh` on the custody stick.
+  The first attempt's journal `state/install-state` is kept unchanged.
+
+## Tasks for 2026-12-17
+
+Context for all tasks: s-01 used to be the AGLNet OpenVPN server (`172.16.255.1`) and the
+gateway of the `L1` site network (`192.168.179.1`). That role moved to h-01 in a quick
+migration (`5c4207a8`, "Re-implement the h-01 Hetzner server migration"). The new s-01 is a
+different machine with a different purpose. It is a VPN **client** at `172.16.255.11`, and
+`aglnet.client` is still forced off in `host_vars/s-01.yml`. Every fact the inventory still
+carries from the old s-01 must be checked before it is trusted. gs-02 becomes the controller.
+
+Rules that apply throughout (from `CLAUDE.md` and the linked docs):
+
+- OpenVPN certificates are **not** distributed by the controller vault. The vault lists
+  `openvpn_cert` as a client secret type, but refuses to generate it. The only supported path
+  is `devenv shell luxnix wizard network`, run on the machine each step names. It never copies
+  credentials between hosts; move files yourself over an authenticated, encrypted channel.
+- Remote activation only with `devenv shell safe-switch <host>`. Run
+  `devenv shell check-connectivity <host>` before any remote change. Activations that can cut
+  SSH (starting the VPN client) need console access.
+- `vault-bootstrap`, `validate-admin-passwords` and `sync-secrets` change sensitive state and
+  need operator confirmation each time.
+
+### 1. Finish s-01 acceptance (s-01 console, gc-06)
+
+1. Cold boot s-01: unlock the disk, log in as `admin`, test `sudo`. Check
+   `cat /proc/cmdline` (no `resume=`), `swapon --show` (one `zram` device),
+   `systemctl --failed`, and note the LAN address with `ip -4 addr`.
+2. Read the permanent SSH host key at the console:
+   `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` and
+   `sudo cat /etc/ssh/ssh_host_ed25519_key.pub`. Never register the installer key
+   (`SHA256:d2Yw…`); it belonged to the live system only.
+3. Clean up on gc-06: `rm ~/.ssh/known_hosts.s-01-installer`,
+   `rm -r ~/.local/share/luxnix-s01-ssh-signing`, `git worktree remove ~/dev/luxnix-s01-release`.
+   Move `~/s-01.yml` (it contains the hardware UUID) to the custody stick or delete it.
+4. Store the custody stick again. It holds the admin hashes and both install journals.
+
+### 2. Prepare gs-02 as controller ([vault setup](https://github.com/wg-lux/luxnix/blob/main/docs/vault-setup.md#set-up-the-controller-vault), [admin passwords](https://github.com/wg-lux/luxnix/blob/main/docs/admin-passwords.md#controller-workflow))
+
+1. From gc-06 (on the VPN): `devenv shell check-connectivity gs-02`, then SSH to gs-02.
+2. On gs-02: use the durable deployment checkout (`~/dev/luxnix`). Fetch and check out
+   `feature/hetzner-h01-migration` at the pushed revision. The tree must be clean, with a
+   `.env` as in [Getting Started](https://github.com/wg-lux/luxnix/blob/main/docs/getting-started.md#start-on-bare-metal).
+3. Check custody: does `~/.lxv` exist, and is `~/.lxv.key` present and backed up? There is no
+   controller vault so far (the old one was on old s-01, which had an empty `~/.lxv`).
+   If none exists anywhere, create it once on gs-02:
+   `devenv shell vault-bootstrap --local-hostname gs-02` (synchronises the whole inventory).
+   Back up `~/.lxv.key` separately, offline. Never create a second vault elsewhere.
+4. Import the **same** s-01 admin password that was entered at installation. The controller
+   cannot recover it from the installer hash. Follow steps 2 to 4 of the controller workflow:
+   private password input, then `devenv shell vault-bootstrap --vault-dir ~/.lxv
+   --vault-key ~/.lxv.key --local-hostname gs-02 --skip-sync --admin-passwords <file>`, then
+   `devenv shell validate-admin-passwords --vault-dir ~/.lxv --vault-key ~/.lxv.key
+   --admin-passwords <file> --vault-id luxnix-master` (must exit 0), then export with
+   `--skip-sync --export`.
+5. Register the s-01 host key ([SSH host identity](https://github.com/wg-lux/luxnix/blob/main/docs/ssh-host-identity.md#register-a-new-machine)):
+   `devenv shell luxnix wizard --guide s-01`, add
+   `s-01,s-01.intern,172.16.255.11 ssh-ed25519 <key>` to `conf/ssh-host-keys/known_hosts`,
+   compare `ssh-keygen -F s-01 -f conf/ssh-host-keys/known_hosts -l` with the console value
+   from task 1.2, then commit.
+
+### 3. Clean up what the quick h-01 migration left behind (read-only first)
+
+1. **Find the AGLNet CA.** Every signing step needs the existing EasyRSA PKI (`ca.crt`,
+   `private/ca.key`, `issued/`, `reqs/`), run by its owner. The repository does not record
+   where it lives. If it was on old s-01, it is gone with that disk; look for the PKI backup.
+   **If the CA key is lost, stop.** Do not create a replacement CA to join the existing VPN
+   ([network architecture](https://github.com/wg-lux/luxnix/blob/main/docs/network-architecture.md#enroll-a-vpn-client)). A new CA means
+   re-enrolling every client and is a separate, planned change.
+2. **Inspect h-01's server identity** (read-only, over the VPN or the Hetzner key from
+   `group_vars/hetzner_server.yml`): `sudo openssl x509 -in /etc/openvpn/crt.crt -noout
+   -subject -issuer -enddate -ext extendedKeyUsage -fingerprint -sha256`, the CA fingerprint of
+   `/etc/openvpn/ca.pem`, `sudo ls /etc/openvpn/ccd`, whether `/etc/openvpn/crl.pem` exists,
+   and `systemctl status openvpn-aglnet`. Record whether h-01 runs with a certificate copied
+   from old s-01 (subject `CN=s-01`).
+3. **Expect a naming conflict for `s-01`.** In the CA, check `<pki>/issued/` for an existing
+   `s-01.crt`. If old s-01's certificate is there, especially its server certificate, the wizard
+   cannot help: `sign` stops with "Client already issued. Use renew", `renew` needs the old key
+   (lost with the disk), and `revoke` accepts only client-only certificates. Resolving it needs
+   a manual EasyRSA revocation by the CA owner, after a PKI backup, followed by
+   `generate-crl` and `publish` (wizard option 8). Check
+   [`scripts/manual-operations.yml`](https://github.com/wg-lux/luxnix/blob/main/scripts/manual-operations.yml)
+   first and record the operation there.
+4. **If h-01 uses old s-01's server certificate**, plan a dedicated `h-01` server certificate
+   with the CA owner, then revoke the old one and publish the CRL. Clients check
+   `remote-cert-tls server` and the CA, not the name, so this can follow s-01's enrollment
+   without blocking it. Enforcing revocation needs `aglnet.host.checkRevocations: "true"` on h-01
+   and a safe-switch with console access.
+5. **Stale inventory facts about old s-01** (`group_vars/all/30-nix.yml`, `host_vars/s-01.yml`,
+   `hosts.ini`):
+   - `s_01.ip_local: 192.168.179.1` and `s_01.network_cluster: L1` describe the old gateway.
+     Hosts in `L1` (s-02, s-03) trust that address in their early-boot firewall rules
+     (`modules/nixos/luxnix/network-access`) and resolve s-01 to it. Set them to s-01's real
+     site and address, or remove both.
+   - `s_01.syncthing_id` is old s-01's device. Replace it after the new identity exists, or turn
+     Syncthing off for s-01.
+   - Review s-01's groups against its new purpose: `base_server`, `tmux_hosts`,
+     `high_rmem_wmem`, `hub_enrollment_admin_access`, `managed`, `operator_unlocked_secrets`,
+     `active_clients`. Review its roles as well: `desktop`, `wg-lux-mcp`, `postgres`, the cloud
+     package bundle, and the SSH key restricted to gs-02.
+   - The `hosts.ini` comment "s-01 moves to its own address in a later change" is done (s-01 is
+     `172.16.255.11`). Remove it.
+   - Not s-01, but from before h-01: `traefikHostIp` points at s-02, and s-02 still carries the
+     `nginx`, `cloud` and `keycloak` domains. Check them against `serviceHosts` (nginx and
+     keycloak are on h-01).
+   - Regenerate with `devenv tasks run autoconf:check` and `autoconf:generate`, then evaluate,
+     build and commit.
+
+### 4. Enroll s-01 in AGLNet ([network architecture](https://github.com/wg-lux/luxnix/blob/main/docs/network-architecture.md#enroll-a-vpn-client))
+
+Order: request on s-01, sign at the CA, reserve on h-01, install on s-01, enable the client, then
+connect. The wizard checks that exactly one `openvpn_host` (h-01) matches `serviceHosts.openvpn`
+at `172.16.255.1`, and that `172.16.255.11` is reserved only once.
+
+1. **s-01**: clone the checkout to `~/dev/luxnix` (the configured `configurationPath`), at the
+   same revision as gs-02, with `.env`. Run `devenv shell luxnix wizard network`, option **5 →
+   request**. It creates `/etc/openvpn/key.key`, which stays on s-01, and `/etc/openvpn/s-01.req`.
+   Note the CSR SHA256.
+2. **CA owner**: back up the PKI. Stage the request as `<pki>/reqs/s-01.req`. Run the wizard,
+   option **6 → sign**, and compare the CSR SHA256 with s-01 through an independent channel.
+   The result is `<pki>/issued/s-01.crt`. Task 3.3 must be resolved first.
+3. **h-01**: needs a checkout of the same revision, because `reserve` runs locally on the server.
+   Stage `s-01.crt` in `/etc/openvpn/incoming` (directory root 0700, files root 0600), check the
+   CA fingerprint and the proposed `ifconfig-push 172.16.255.11`, then option **6 → reserve**
+   creates `/etc/openvpn/ccd/s-01`.
+4. **s-01**: stage the certificate as `crt.crt`, plus `ca.pem` and the shared `tls.pem` from the
+   VPN operator, in `/etc/openvpn/incoming`. Compare the CA SHA256 with h-01's, then option
+   **5 → install**.
+5. **Enable the client**: remove `aglnet.client.enable: "lib.mkForce false"` from
+   `host_vars/s-01.yml`, regenerate, evaluate and build s-01, then commit and push.
+6. **Activate at the s-01 console.** gs-02 cannot reach s-01 before the tunnel exists, so
+   safe-switch is not possible for this first activation. At the console, in the reviewed
+   checkout, run `sudo nixos-rebuild switch --flake .#s-01`. Then use wizard **5 → connect**
+   and **7** (check); the check pings `172.16.255.1`.
+7. **gs-02**: `devenv shell check-connectivity s-01`.
+
+### 5. After the tunnel works (gs-02)
+
+1. First managed secret sync, after task 2.4 has passed:
+   `devenv shell sync-secrets --limit s-01` (operator confirmation required).
+2. From now on, activate s-01 only with `devenv shell safe-switch s-01`
+   ([safe remote activation](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-guide.md#safe-remote-activation)).
+3. Update this log and the [first installation log](s-01-installation-steps.md) with the results.
+4. Separate follow-ups: the `python3 -B` fix for bytecode written into store paths, and the
+   failing test `test_shared_git_identity_changes_only_opted_in_homes`, which expects h-01 in
+   `group_home_git_maddonix`.
