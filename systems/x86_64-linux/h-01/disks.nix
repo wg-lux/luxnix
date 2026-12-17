@@ -1,76 +1,92 @@
-{
+# Hetzner cloud VM: a single virtio-scsi disk. Root is unlocked by the
+# operator at boot (Hetzner console or remote unlock), like every active host.
+{ config, lib, ... }:
+(import ../encrypted-layout.nix { inherit config lib; }) {
   disko.devices = {
     disk = {
-      nvme0n1 = {
+      main = {
         type = "disk";
-        device = "/dev/nvme0n1";
+        device = "/dev/sda";
         content = {
           type = "gpt";
           partitions = {
             ESP = {
-              label = "boot0";
-              name = "ESP0";
-              size = "512M";
+              label = "boot";
+              name = "ESP";
+              size = "1G";
               type = "EF00";
               content = {
                 type = "filesystem";
                 format = "vfat";
-                mountpoint = "/boot"; # Mount point for primary ESP
-                mountOptions = [ "defaults" ];
+                mountpoint = "/boot";
+                mountOptions = [
+                  "umask=0077"
+                ];
               };
             };
-            main = {
-              label = "main0";
+            luks = {
               size = "100%";
+              label = "luks";
               content = {
-                type = "btrfs";
-                extraArgs = [ "-L" "nixos" "-f" ];
-                subvolumes = {
-                  "/root" = {
-                    mountpoint = "/";
-                    mountOptions = [ "subvol=root" "compress=zstd" "noatime" ];
-                  };
-                  "/home" = {
-                    mountpoint = "/home";
-                    mountOptions = [ "subvol=home" "compress=zstd" "noatime" ];
-                  };
-                  "/nix" = {
-                    mountpoint = "/nix";
-                    mountOptions = [ "subvol=nix" "compress=zstd" "noatime" ];
-                  };
-                  "/persist" = {
-                    mountpoint = "/persist";
-                    mountOptions = [ "subvol=persist" "compress=zstd" "noatime" ];
-                  };
-                  "/log" = {
-                    mountpoint = "/var/log";
-                    mountOptions = [ "subvol=log" "compress=zstd" "noatime" ];
-                  };
-                  "/swap" = {
-                    mountpoint = "/swap";
-                    swap.swapfile.size = "16G";
+                type = "luks";
+                name = "cryptroot";
+                extraOpenArgs = [
+                  "--allow-discards"
+                ];
+                content = {
+                  type = "btrfs";
+                  extraArgs = [
+                    "-L"
+                    "nixos"
+                    "-f"
+                  ];
+                  subvolumes = {
+                    "/root" = {
+                      mountpoint = "/";
+                      mountOptions = [
+                        "subvol=root"
+                        "compress=zstd"
+                        "noatime"
+                      ];
+                    };
+                    "/home" = {
+                      mountpoint = "/home";
+                      mountOptions = [
+                        "subvol=home"
+                        "compress=zstd"
+                        "noatime"
+                      ];
+                    };
+                    "/nix" = {
+                      mountpoint = "/nix";
+                      mountOptions = [
+                        "subvol=nix"
+                        "compress=zstd"
+                        "noatime"
+                      ];
+                    };
+                    "/persist" = {
+                      mountpoint = "/persist";
+                      mountOptions = [
+                        "subvol=persist"
+                        "compress=zstd"
+                        "noatime"
+                      ];
+                    };
+                    "/log" = {
+                      mountpoint = "/var/log";
+                      mountOptions = [
+                        "subvol=log"
+                        "compress=zstd"
+                        "noatime"
+                      ];
+                    };
+                    "/swap" = {
+                      mountpoint = "/swap";
+                      swap.swapfile.size = "2G";
+                    };
                   };
                 };
-              };
-            };
-          };
-        };
-      };
-      
-      nvme1n1 = {
-        type = "disk";
-        device = "/dev/nvme1n1";
-        content = {
-          type = "gpt";
-          partitions = {
-            storage = {
-              label = "storage1";
-              size = "100%";
-              content = {
-                type = "btrfs";
-                extraArgs = [ "-L" "storage" "-f" ];
-                mountpoint = "/storage";
-                mountOptions = [ "compress=zstd" "noatime" ];
               };
             };
           };
@@ -79,7 +95,6 @@
     };
   };
 
-  # Ensure these filesystems are available during boot
   fileSystems."/persist".neededForBoot = true;
   fileSystems."/var/log".neededForBoot = true;
 }

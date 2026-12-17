@@ -1,0 +1,37 @@
+version: 1
+tier: domain
+path: kubernetes
+parent: ../structure.yml
+summary: Alternative declarative LX-Annotate deployment manifests.
+responsibilities:
+  - Compose namespace, workload, storage and ingress resources
+  - Keep deployment interfaces aligned with LX-Annotate contracts
+boundaries:
+  - Do not apply resources as part of validation
+  - Do not store production secret values in manifests
+entrypoints:
+  - name: offload
+    file: lx-annotate/offload.py
+    purpose: Render opt-in single-delivery server Jobs from the reviewed worker pools.
+  - name: browser-media-proxy
+    file: lx-annotate/media-proxy.yml
+    purpose: Serve per-pod release assets and application-authorized video ranges without exposing media directories.
+  - name: kustomization
+    file: lx-annotate/kustomization.yaml
+    purpose: Inspect kustomization ownership and interfaces.
+dependencies:
+  internal:
+    - modules/nixos/services/lx-annotate-local
+  external:
+    - Kubernetes
+    - Kustomize
+    - LX-Annotate
+submodules: []
+contracts:
+  - name: cloud-workload-mobility
+    doc: ../docs/lx-annotate-cluster-readiness.md
+  - name: deployment-interfaces
+    doc: ../docs/deploying-services-lx-annotate-style.md
+tests:
+  directory: ../tests/lx-annotate
+  command: python -m pytest -q tests/lx-annotate/test_lx_annotate_kubernetes_contract.py

@@ -1,0 +1,6 @@
+# Local PostgreSQL is captured first. Include existing application roots second.
+reserve_gib: 10
+file_candidates:
+  - /var/lib/lx-annotate/data
+  - /home/admin/endoreg-db/data
+  - /home/admin/endoreg-db/storage

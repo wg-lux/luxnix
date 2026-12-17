@@ -1,0 +1,15 @@
+# Dependabot proposes updates for the commit-pinned GitHub Actions.
+# Version updates target prototype like any other change (BRANCHING.md);
+# GitHub sends security updates to the default branch, which branch-policy.yml allows.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: prototype
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore

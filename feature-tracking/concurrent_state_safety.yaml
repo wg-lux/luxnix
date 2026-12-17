@@ -1,0 +1,447 @@
+schema_version: '1.0'
+id: concurrent_state_safety
+name: Concurrent state safety
+description: Require separate evidence across LuxNix admission, EndoReg native decisions, PostgreSQL,
+  Celery and physical hosts. Never infer one layer from another.
+owners:
+- LuxNix maintainers
+- LX-Annotate maintainers
+production_critical: true
+tracking:
+  state: active
+  history: []
+source_documents:
+- path: docs/lx-annotate-cluster-readiness.md
+  disposition: reference
+  note: Concurrency verification matrix and ownership boundaries.
+definition_of_done:
+- id: unsafe
+  category: security
+  title: Pure Rust forbids unsafe code
+  acceptance:
+  - Build endoreg-state with forbid(unsafe_code) and review separation from PyO3 and I/O.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: miri
+  category: testing
+  title: Pure reducers under Miri
+  acceptance:
+  - Run the locked state tests under the reviewed nightly Miri toolchain without native FFI.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: audit
+  category: documentation
+  title: Native dependency and unsafe boundary audit
+  acceptance:
+  - Record locked cargo audit, deny and geiger reports and review every unsafe boundary and exception.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: pyo3
+  category: testing
+  title: PyO3 stress
+  acceptance:
+  - Repeat allocation, invalid conversions, panic policy and shutdown tests without leaks or process failure.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: sanitizers
+  category: security
+  title: Supported target sanitizers
+  acceptance:
+  - Record ASan and TSan results separately with the actual extension, interpreter and target.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: lifecycle
+  category: testing
+  title: Lifecycle properties
+  acceptance:
+  - Check generated transitions preserve terminal and failure invariants for every reducer.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: fence
+  category: requirements
+  title: Lease and fence invariants
+  acceptance:
+  - Test the production reducer for deterministic ownership, monotonic claims, owner and attempt equality,
+    expiry equality and no stale publication.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: parity
+  category: testing
+  title: Python and Rust differential decisions
+  acceptance:
+  - Compare generated fixtures against an independent reference. Document intentional rejections.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: progress
+  category: functionality
+  title: Progress flag transitions
+  acceptance:
+  - Enumerate all valid and forbidden progress combinations and verify the semantic writer policy.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: invalid
+  category: security
+  title: Invalid inputs and exhaustion
+  acceptance:
+  - Reject malformed authority, out of range values and exhausted claim tokens without wrapping or mutation.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: loom
+  category: testing
+  title: Loom synchronization coverage
+  acceptance:
+  - Inventory shared Rust synchronization. Exercise production synchronization under bounded interleavings
+    or record reviewed absence for pure code.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: threads
+  category: testing
+  title: Concurrent Python calls
+  acceptance:
+  - Run independent native decision calls from multiple threads with mixed valid and invalid inputs.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: heartbeat
+  category: operations
+  title: Heartbeat cancellation
+  acceptance:
+  - Stop during renewal, join cleanly and surface database and ownership failures before publication.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: fork
+  category: testing
+  title: Fork and restart
+  acceptance:
+  - Exercise fresh database connections after fork and worker replacement without inherited synchronization
+    or stranded work.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: claims
+  category: testing
+  title: PostgreSQL claim race
+  acceptance:
+  - Barrier synchronize 32 independent connections and competing processes. Exactly one claim commits
+    per generation.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: stale
+  category: security
+  title: Stale ownership
+  acceptance:
+  - Reject stale renewal and completion after takeover while preserving the authoritative row.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: expiry
+  category: testing
+  title: Expiry race
+  acceptance:
+  - Race renewal with reconciliation at database expiry. Never revive an expired attempt.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: cancel
+  category: testing
+  title: Cancellation and publication
+  acceptance:
+  - Race cancellation with completion and require exactly one consistent terminal outcome.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: delivery
+  category: testing
+  title: Duplicate delivery and transaction rollback
+  acceptance:
+  - Replay Celery deliveries, abort an uncommitted claim and fail broker publication after commit. Verify
+    bounded recovery.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: go_race
+  category: testing
+  title: Coordinator race detector
+  acceptance:
+  - Run shuffled Go race tests twenty times plus vet and protocol fuzzing.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: admission
+  category: functionality
+  title: Admission expiry
+  acceptance:
+  - Verify loss of fresh grants stops consumption after expiry and warm shutdown preserves active work.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: capacity
+  category: testing
+  title: Capacity and drain
+  acceptance:
+  - Race same-identity registration and policy changes. Enforce ceilings and zero grants after effective
+    drain.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: restart
+  category: operations
+  title: Coordinator restart
+  acceptance:
+  - Recover limits and previous session fences, invalidate health and require a new report.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: site
+  category: security
+  title: Site isolation
+  acceptance:
+  - Reject foreign site, cluster, certificate and processor grants on the real admission path.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: partition
+  category: operations
+  title: Selective partitions
+  acceptance:
+  - Disconnect one link at a time between worker, coordinator, broker, database and storage. Verify unaffected
+    paths and lease boundaries.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: outages
+  category: operations
+  title: Broker and database interruptions
+  acceptance:
+  - Restart disposable PostgreSQL during heartbeat and interrupt broker publication. Prove no unauthorized
+    renewal and durable recovery.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: artifacts
+  category: security
+  title: Stale artifacts
+  acceptance:
+  - After takeover verify original worker cannot replace, delete or promote the winning attempt or change
+    model metadata.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: gpu
+  category: testing
+  title: GPU admission race
+  acceptance:
+  - Race requests against physical device quotas and verify release on crash without oversubscription.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: physical
+  category: operations
+  title: Physical gs-01 and gs-02
+  acceptance:
+  - Complete the live coordination criteria with synthetic stateless host evidence and restoration records.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: model
+  category: requirements
+  title: Bounded lease protocol
+  acceptance:
+  - Run TLC with two workers, failures and takeover. Verify admission, valid publication, monotonic fencing
+    and one authoritative result.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the concurrency matrix in docs/lx-annotate-cluster-readiness.md. Cite mapped EndoReg
+      evidence where applicable. Record tested revision, EndoReg pin, toolchain, command, scope and redacted results.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []

@@ -1,0 +1,39 @@
+name: Coordinator safety
+
+on:
+  pull_request:
+  push:
+    branches: [main, prototype]
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coordinator-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coordinator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+      - name: Exercise coordinator races and bounded admission model
+        run: |
+          nix build --no-link --print-build-logs \
+            .#checks.x86_64-linux.go-coordinator-race \
+            .#checks.x86_64-linux.distributed-lease-model
+      - name: Fuzz coordinator admission and audit Go dependencies
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        shell: nix develop .#coordinator-audit --command bash -eu {0}
+        run: |
+          cd packages/lx-cluster
+          export GO111MODULE=off
+          go test -run="^$" -fuzz=FuzzAdmission -fuzztime=60s .
+          staticcheck ./...
+          go build -o "$RUNNER_TEMP/lx-cluster" .
+          govulncheck -mode=binary "$RUNNER_TEMP/lx-cluster"

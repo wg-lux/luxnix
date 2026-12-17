@@ -1,0 +1,233 @@
+schema_version: '1.0'
+id: durable_infrastructure_state
+name: Durable infrastructure state boundary
+description: Keep host-infrastructure recovery state recoverable without PostgreSQL, Celery or the lx-cluster
+  coordinator, consolidate existing LuxNix journals under one durable record contract, and keep application
+  and compute-job state in EndoReg DB. External reference - repository endoreg-db, folder docs, guide
+  "endoreg_db - State Management", section "Boundary to Host Infrastructure and Cluster Coordination".
+owners:
+- LuxNix maintainers
+- EndoReg DB maintainers
+production_critical: true
+tracking:
+  state: active
+  history: []
+source_documents:
+- path: docs/infrastructure-state-boundary.md
+  disposition: reference
+  note: Ownership table, existing journal inventory, durable record requirements and signal semantics.
+- path: docs/lx-annotate-cluster-readiness.md
+  disposition: reference
+  note: lx-cluster admission leases, persisted limits and live fault drills.
+definition_of_done:
+- id: storage_dependency_verified
+  category: requirements
+  title: PostgreSQL storage dependency is verified on each compute host
+  acceptance:
+  - The read-only commands in docs/infrastructure-state-boundary.md are run on gs-01 and gs-02 and record
+    the PostgreSQL data directory, its mount source, the encrypted device and the systemd mount dependencies.
+  - Every host whose PostgreSQL depends on encrypted storage that infrastructure tooling recovers is listed,
+    and no recovery path for that storage requires PostgreSQL.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run the documented read-only commands on each host and record redacted output. Do not
+      mount, unlock or restart anything.
+    timeout_seconds: 900
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: code
+      reference: systems/x86_64-linux/gs-01/default.nix
+    - kind: code
+      reference: systems/x86_64-linux/gs-02/default.nix
+    note: '2026-12-14: at HEAD 8bf594cc both gs-01 and gs-02 bind /var/lib/postgresql onto luxnix-app-storage
+      and list postgresql in operator-unlocked guardedServices. On gc-02, postgresql.service has RequiresMountsFor=/var/lib/postgresql
+      and findmnt shows /dev/mapper/cryptroot (btrfs). The live gs-01/gs-02 read-only commands have not
+      been run.'
+    assessed_by: claude-luxnix-infra-state-9d41 (agent)
+    assessed_at: '2026-12-14T12:37:18.374625Z'
+- id: journal_inventory_consolidated
+  category: requirements
+  title: Existing infrastructure journals are inventoried and consolidated
+  acceptance:
+  - Every durable infrastructure record (boot-storage setup journals, boot migration progress, migration
+    lifecycle, in-place consolidation state, provisioning receipts and lx-cluster limits) is listed with
+    its writer, location, mutability and pre-unlock readability.
+  - New infrastructure operations use one shared record contract; no parallel journal, generic infrastructure
+    database, second job scheduler or second job-lease system is introduced.
+  required: true
+  verification:
+    kind: manual
+    instructions: Compare the inventory in docs/infrastructure-state-boundary.md with writers under lx_administration/storage
+      and modules/nixos/services/lx-cluster.
+    timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: document
+      reference: docs/infrastructure-state-boundary.md
+    note: '2026-12-14: six existing records inventoried from code; mutability, pre-unlock readability
+      and consolidation decisions are outstanding.'
+    assessed_by: claude-luxnix-infra-state-9d41 (agent)
+    assessed_at: '2026-12-14T12:37:19.986825Z'
+- id: state_ownership
+  category: requirements
+  title: Infrastructure tooling never persists application or clinical state
+  acceptance:
+  - No infrastructure journal stores application jobs, attempts, retries, artifacts, annotation state
+    or clinical data.
+  - lx-cluster and infrastructure tooling hold no EndoReg DB credentials and never write Django-managed
+    tables.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review journal schemas, service credentials and database grants.
+    timeout_seconds: 600
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: recovery_independence
+  category: functionality
+  title: Local recovery runs without PostgreSQL, Celery or the coordinator
+  acceptance:
+  - Storage, encryption and activation recovery complete from recovery media or an early-boot environment
+    with PostgreSQL, Celery, Redis and lx-cluster stopped or absent.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run the recovery path on an authorized staging host with those services masked and record
+      the result.
+    timeout_seconds: 3600
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: durable_publication
+  category: functionality
+  title: Recovery records survive interruption and power loss
+  acceptance:
+  - Writers synchronize content, publish immutable receipts without replacement, synchronize the parent
+    directory, hold one exclusive lock per journal and carry a rejected-if-unknown schema_version.
+  - Startup recovery removes only unpublished temporary files and never deletes published records.
+  - Guarantees are demonstrated on the deployed encrypted btrfs root and luxnix-app-storage filesystems.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review the shared writer and run the interruption tests from journal_interruption_tests.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: idempotent_operations
+  category: functionality
+  title: Repeated commands return existing receipts
+  acceptance:
+  - Repeating an operation with the same identifier returns its existing receipt and performs no duplicate
+    external effect.
+  required: true
+  verification:
+    kind: manual
+    instructions: Exercise each consolidated operation twice and compare receipts and external effects.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: journal_interruption_tests
+  category: testing
+  title: Interruption and power-loss tests cover every phase
+  acceptance:
+  - Automated tests terminate the writer at every phase and before and after each synchronization and
+    publication step; recovery resumes or fails visibly without duplicate effects.
+  - A virtual-machine hard reset or block-device fault test covers power loss on the deployed filesystems.
+  - Recovery inspects interrupted external effects before repeating them; a recorded stage alone is not
+    treated as proof of disk state.
+  required: true
+  verification:
+    kind: manual
+    instructions: Record the test commands, filesystem and result counts.
+    timeout_seconds: 3600
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: pre_unlock_isolation
+  category: security
+  title: Pre-unlock journals contain only sanitized operation records
+  acceptance:
+  - Records readable before encrypted storage is unlocked contain only operation identifiers, phases and
+    sanitized receipts; no patient data, media, sensitive metadata, keys, credentials, command arguments,
+    environment variables, job payloads or application identifiers.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review the record schema and inspect recovery-media journals from a staging run.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: privilege_separation
+  category: security
+  title: Network-facing coordination cannot run privileged commands
+  acceptance:
+  - lx-cluster and any network-reachable component cannot trigger storage, encryption or activation operations;
+    those require a local operator or a typed, authenticated local interface.
+  - Shared Rust or Python code introduces no runtime dependency on EndoReg DB; endoreg_atomic_stage is
+    not reused as a journal because it deletes published files on startup and drop.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review service units, sockets, privileges and the dependency closure.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: coordinator_and_admission_boundaries
+  category: operations
+  title: Node loss affects admission only; admission does not bypass application checks
+  acceptance:
+  - Losing an lx-cluster heartbeat stops admissions and drains consumers; it never marks EndoReg attempts
+    failed, lost or retried. Only EndoReg DB lease reconciliation does.
+  - A free-slot report never bypasses local readiness, the EndoReg GPU check or attempt fencing. Concurrent
+    admissions competing for one GPU are serialized or reserved by the admitting service.
+  required: true
+  verification:
+    kind: manual
+    instructions: Cross-check with the worker_loss, partition and coordinator_loss drills in lx_cluster_live_acceptance.yaml.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: reproducible_pins
+  category: operations
+  title: Nix pins every infrastructure binary and contract
+  acceptance:
+  - Infrastructure tools, journal schema versions and shared library versions are fixed by the flake lock
+    and evaluated host configuration.
+  required: true
+  verification:
+    kind: manual
+    instructions: Inspect flake.lock and the evaluated closure for each host.
+    timeout_seconds: 600
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: boundary_documentation
+  category: documentation
+  title: The state boundary is documented in both repositories
+  acceptance:
+  - docs/infrastructure-state-boundary.md and the endoreg-db state-management boundary section agree on
+    ownership, signals, the existing journal inventory and the durable record requirements.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review both documents against code in lx_administration/storage, lx-cluster and EndoReg
+      DB services/jobs.
+    timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: document
+      reference: docs/infrastructure-state-boundary.md
+    note: '2026-12-14: LuxNix contract written; the endoreg-db section was corrected so it no longer suggests
+      endoreg_atomic_stage as a journal. Human cross-repository review is outstanding.'
+    assessed_by: claude-luxnix-infra-state-9d41 (agent)
+    assessed_at: '2026-12-14T12:37:19.239819Z'

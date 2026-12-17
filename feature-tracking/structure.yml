@@ -1,0 +1,44 @@
+version: 1
+tier: tool
+path: feature-tracking
+parent: ../structure.yml
+summary: Authoritative readiness evidence, feature locks, and agent message coordination.
+responsibilities:
+- Store feature records and their example as .yaml; policy and context manifests remain .yml
+- Validate readiness criteria and durable assessments
+- Coordinate overlapping work with stable owner identities
+boundaries:
+- Percentages are not release approval
+- Do not mark readiness complete without verified criteria and an assessor
+entrypoints:
+- name: concurrent-state-safety
+  file: concurrent_state_safety.yaml
+  purpose: Independent evidence for native, database, admission and distributed safety properties.
+- name: cluster-live-acceptance
+  file: lx_cluster_live_acceptance.yaml
+  purpose: Require live multi-host evidence for each production coordination fault scenario.
+- name: durable-infrastructure-state
+  file: durable_infrastructure_state.yaml
+  purpose: Keep infrastructure recovery independent of PostgreSQL and consolidate local journals under one durable record contract.
+- name: cloud-workload-mobility
+  file: lx_annotate_cloud_workload_mobility.yaml
+  purpose: Track remote annotation delivery, partner isolation, and multi-node staging acceptance separately from production approval.
+- name: tracker
+  file: tracker.py
+  purpose: Inspect tracker ownership and interfaces.
+- name: policy
+  file: policy.yml
+  purpose: Inspect policy ownership and interfaces.
+dependencies:
+  internal:
+  - lx_administration
+  external:
+  - PyYAML
+  - Pydantic
+submodules: []
+contracts:
+- name: README
+  doc: README.md
+tests:
+  directory: .
+  command: python -m pytest -q feature-tracking/test_tracker.py

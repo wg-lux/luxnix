@@ -1,0 +1,82 @@
+schema_version: 1
+ruff_version: 0.14.14
+rules:
+- E
+- F
+- W
+line_length: 120
+scope:
+- lx_administration
+- scripts
+- feature-tracking/tracker.py
+- feature-tracking/test_*.py
+- tests
+baseline:
+  "lx_administration/activation.py":
+    E501: {"373d5875b820ddf5a1782b7768d42861": 1, "59f47749d6a3f502b3b5cce6d934152e": 1, "831e9752c0e5fba5cced94e1dd3dfff5": 1, "b65b36a599d38835b78416fa1060ae20": 1, "d72b85d5d31970b4aad4ba35df34386b": 1, "f1aa0a58e6360f4148e92d63125344e8": 1}
+  "lx_administration/secure_boot.py":
+    E501: {"512996bdc3b62ac961647ba2fcddef26": 1, "6d5b852a3a74124da203d84b3972eaff": 1, "9cad0853a0fde5642efd54b11ac8e236": 1, "c6926b0341e41db798d55c5c4785217e": 1, "e31eb659798f41a3e722123111b551f4": 1, "ee2fa62ca33fd340b48a4cbc91692911": 1}
+  "lx_administration/storage/boot.py":
+    E501: {"b96f6e520ccf1f829fc11f929856b37f": 1}
+  "lx_administration/storage/local_enrollment.py":
+    E501: {"021cb1d2b16ad3a5c87cda955d740aa3": 1, "4f41069f4370f124f265eba0e44294ba": 1, "905b9bbfe3e067b056025eb9827ecdaa": 1, "a7d4b48aaa037b5755314dd5967f4fe9": 1, "fc30a9c6cff70b7d459c55c1978e443c": 1}
+  "lx_administration/storage/migration_policy.py":
+    E501: {"3792e0b61acf7e5d457710b08b656b52": 1}
+  "lx_administration/storage/openbao_enroll.py":
+    E501: {"416df025114e2a90f3cd3c50ca14d44b": 1}
+  "lx_administration/storage/openbao_local.py":
+    E731: {"eb5a5b6818ebddd2b1f06bf121836fd8": 1}
+  "lx_administration/storage/operator_migration.py":
+    E501: {"87bafd4b8cba6befeaaca0d1bb125a39": 1, "b1be0e31f0bf198465febc43f75123be": 1}
+  "lx_administration/storage/provision.py":
+    E501: {"39b5495873985d410dd6f1e9619f0102": 1, "54544d7bd453aebec2e74bdf12c6d564": 1, "817cdfcdac056a2810777bba4c92ba58": 1, "8caafe478fbea820fcdc5693da34f3b1": 1, "ef29e3207a8c166bd38d89b5791f6b8f": 1}
+  "lx_administration/storage/readiness.py":
+    E501: {"13e1ea417801276c61d8ba45004f5d50": 1, "78e5ea4d0057dac92f4375b6a0f1169c": 1, "c1ab526760159bcf8e5922862167e506": 1, "db491c79b1a3071a77938f5edf074fe6": 1, "e2b51512678493081fc108274f758aea": 1}
+  "tests/lx-annotate/test_hls_startup_ordering.py":
+    E501: {"1b203b580b7e48b7a5af103a071e7467": 1, "cae12098959831b2d4cf5574822d5956": 1}
+  "tests/lx-annotate/test_lx_annotate_data_cleanup.py":
+    E501: {"09adb420586ce6079502ea648bda77bb": 1, "cbf8204c49a8ca32ff6138531bc481d9": 1}
+  "tests/lx-annotate/test_lx_annotate_data_recovery_repair_gate.py":
+    E501: {"2b96fd856f798d750235675ecfc498af": 1}
+  "tests/lx-annotate/test_lx_annotate_module_layout.py":
+    E501: {"de4d15b7746714deacdd36b6d6841414": 1}
+  "tests/lx-annotate/test_lx_annotate_nix_eval_contract.py":
+    E501: {"10e152952a64779d232efb76c1c5f70a": 1, "18722b5d57cc08e2eac5c697c93d66af": 1, "1ed124fe2525bd6c24df35f437357ad2": 1, "1f7992d537120aa680aeedaa2fae06ad": 1, "2109c872638f65628bcf443305384bde": 1, "34b796f51dc68e13e2b661f1f6793e70": 1, "382e2d1e09d347f12db59d81db346819": 1, "64b7727b368ca717cb2fa05e93269d17": 1, "7558e46487cb629ecb2f1769d29caeac": 1, "79d59ae4a54a58dd01f51d60570b1c31": 1, "9a0079a6a1bd084de3ddce70cd513c26": 1, "a9a382de9e7df7f27a2a8d27d27dd758": 1, "ad3ca7e8d1853bf6ae86ae31ee5dbb60": 1, "b41e1b54dacf57749d1af0a7a69d5dec": 1, "fca8bb09cd2f9f969968a06e489a17e0": 1, "fd68fe81e0c24b74d2be41327638058d": 1}
+  "tests/lx-annotate/test_lx_annotate_wheel_runtime_install.py":
+    E501: {"4c840bc28b91939714aaa16a98cded9b": 1, "70d6198a9eb25f34068e044a2afe7636": 1, "77980030bd640c8c2f2c853cebf22598": 1, "7826d5a9ac4925cb1d0ca1043491375d": 1, "788fa6e8bbbfeec98c58520f185a04b9": 1}
+  "tests/lx-annotate/test_persisting_storage_contract.py":
+    E501: {"4883f716a388250ea7702c403966c38e": 1, "6a2adac1e230afa0659b744963623c00": 1}
+  "tests/lx-annotate/test_postgresql_collation_repair.py":
+    E501: {"110f92c53187738889a3c3e495d5f9fc": 1, "294b13fbe2b5049e40884dd8e82414ef": 2, "7536b2d92e2fe42b29f3bd1323c77233": 2, "f21bb28c6a9b123b3f2951d5faca6461": 1}
+    F401: {"728eebe9cac2fa4465d9e729d322602a": 1}
+  "tests/test_activation.py":
+    E501: {"0b44f68cf29f2a6826ded92df15c0efb": 1, "2c902329e648a0da31e65971453b6dc3": 1, "36f6377f738a1c4a804c8d2a4812e284": 1}
+    E702: {"064bd9c7f9f9cebaf8e3080f6ebc289c": 2, "2cc519658297d0145d421dd9d26d8b8f": 1, "33e36f2cb6dc426f833121f1d6dc39b5": 1, "3d19c67e785d302074273f4b32a3d3b5": 1, "44c4c053fb4cbbb8913764e9b60e80c2": 1, "83d81698bcecacf1afa0eab913ce2387": 1, "85a6c25ead12561f586ccc916c918014": 1, "afc24cb964c6a2d8690b4ffdf18a5bf9": 1, "e9186db7db5dac6c3f2d79d5a0e02a02": 1, "f18035b76730e4bbb02f95a153ffb5e4": 1}
+  "tests/test_boot_stick_setup.py":
+    F401: {"5e7caea187d0bab9cffb3deed8430450": 1, "832f77bde1d34cda7aabe0b2b735874b": 1}
+  "tests/test_boot_storage.py":
+    E402: {"28ff7fd0a140f9cde413f4c0136979a0": 1}
+    E501: {"0e50afd54e7ce59f4c179863726d7cd3": 1, "4051942286d36379b896aeaceda40c99": 1, "e6f97c5c86ae30db69751380b4fc3514": 1}
+  "tests/test_ca_trust.py":
+    E501: {"1bcfc7abf357945600b3586f7021bb7f": 1, "21e1222aeb42d6216806de882bf918e6": 1}
+  "tests/test_encryption_primitives.py":
+    F401: {"728eebe9cac2fa4465d9e729d322602a": 1}
+  "tests/test_local_enrollment.py":
+    E501: {"4e0264487a4042e1baa5a98d8881f64c": 1, "60966818b395d7d77e166e8c029d4a06": 1}
+    E731: {"32f5d01dbfd8a3a6caf2287c7e6bdd1d": 1}
+  "tests/test_openbao_local.py":
+    E501: {"c36427e828eb5c6fe2d06097e18251f0": 1, "ff1177896addf8f2c9a39a70355e61c8": 1}
+  "tests/test_operator_storage_migration.py":
+    E501: {"09f052be764aebf7eff57db6309e9014": 1, "3aee011ca38d7ba118e0cf6fab397d4f": 1, "64a1c2d7ef796bd6eb04b5781b1a1422": 1, "6a65af2b25981acd5f2be840f400ed84": 1, "d53206c349f11bdc2b4dfc48cdce9191": 1}
+  "tests/test_operator_unlocked_storage.py":
+    E501: {"0bc256d94002b10235622786dcf41d53": 1, "7f4d687de9db962f48bfa67f93ecd292": 1, "a07ebf7b95e06b998f3b7453998e28e8": 1}
+  "tests/test_secure_boot.py":
+    E501: {"5cd488b725bb7b5d1493531335d8c318": 1}
+  "tests/test_sops_operator_storage.py":
+    E501: {"fe9880ee964db3f6e6e9500452487863": 1}
+  "tests/test_storage_login_access.py":
+    E501: {"681f20908f0254f50c2fd4b0940eb143": 1, "ad7baf7b04ea72bd8e536dc72120488b": 1, "beb0b29c2194633add239e4e8348a3e9": 1, "bf5f43c930a520253a69455f9077bef0": 1}
+  "tests/test_storage_readiness.py":
+    E501: {"80f1b5fd645962c5a67cbd2a95b901e4": 1, "8eaa6b62b6db23032dd59ff3db595719": 1}
+  "tests/test_vault_server_tls_rotation.py":
+    E501: {"fec5e45f73d67b9a6a5c0333ef04ae6d": 1}
