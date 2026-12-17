@@ -18,6 +18,9 @@ boundaries:
 - Runtime dependency versions belong to the selected application artifact, not independent source inputs
 - Preserve database ownership, encrypted storage and least-privilege secret contracts
 entrypoints:
+- name: hls-backfill
+  file: subservices/lx-annotate-hls-backfill.nix
+  purpose: Schedule full HLS reconciliation through the boot and hourly timer so job failures remain independent of system activation.
 - name: site-monitor
   file: scripts.nix
   purpose: Bind the two site monitoring operations to the personal sudo caller and deployed runtime.

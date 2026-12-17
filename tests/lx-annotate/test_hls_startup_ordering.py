@@ -23,6 +23,7 @@ def test_hls_reconciliation_runs_after_web_and_queue_prerequisites() -> None:
           backfill = select cfg.systemd.services.lx-annotate-hls-backfill;
           worker = select cfg.systemd.services.lx-annotate-celery-ffmpeg-worker;
           timer = cfg.systemd.timers.lx-annotate-hls-backfill.timerConfig;
+          timerTargets = cfg.systemd.timers.lx-annotate-hls-backfill.wantedBy;
         }
         """
     )
@@ -42,7 +43,10 @@ def test_hls_reconciliation_runs_after_web_and_queue_prerequisites() -> None:
     ):
         assert prerequisite in backfill["after"]
         assert prerequisite in backfill["requires"]
-    assert "multi-user.target" in backfill["wantedBy"]
+    assert backfill["wantedBy"] == []
+    assert "timers.target" in units["timerTargets"]
+    assert units["timer"]["OnBootSec"] == "15m"
+    assert units["timer"]["Persistent"] is True
     assert units["timer"]["Unit"] == backfill_name
     assert units["timer"]["OnUnitInactiveSec"] == "1h"
     assert "lx-annotate-preflight.service" not in backfill["requires"]
