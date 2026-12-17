@@ -690,6 +690,25 @@ runtime secret delivery. Use `requires` for external units that must start
 first, such as a local broker or secret provisioner. The module adds both
 `Requires` and `After`. The host owns storage guards and account creation.
 
+### Match limits to the host
+
+Keep the application under `group_services` and set limits per machine under
+`host_services`. Unset limits leave the systemd defaults in place.
+
+```yaml
+host_services:
+  luxnix.nativeApps.reports.resources.memoryMax: '"2G"'
+  luxnix.nativeApps.reports.celery.workers.ingest.concurrency: 4
+  luxnix.nativeApps.reports.celery.workers.ingest.resources.memoryMax: '"8G"'
+  luxnix.nativeApps.reports.celery.workers.ingest.resources.cpuQuota: '"400%"'
+```
+
+`resources` accepts `memoryHigh`, `memoryMax`, `cpuQuota`, `cpuWeight` and
+`ioWeight`. Application limits apply to each unit separately, not to their
+total. A worker value replaces the application value for the same setting.
+For `protectedApps`, set `memoryMax` (for example `"2g"`) and `cpus` on the
+application. Podman enforces these on the container.
+
 ### Add a scheduler, manual worker or installer
 
 Merge the desired keys into the same inventory mapping.

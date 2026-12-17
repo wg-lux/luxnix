@@ -45,6 +45,10 @@ let
               records =
                 app
                 // lib.optionalAttrs (variant == "missing") { dataMount = "/srv/absent"; }
+                // lib.optionalAttrs (variant == "local") {
+                  memoryMax = "2g";
+                  cpus = 3;
+                }
                 // lib.optionalAttrs (builtins.elem variant [
                   "proxy"
                   "local"
@@ -81,6 +85,16 @@ in
 assert !failed evaluation;
 assert container.ports == [ ];
 assert ports local == [ "127.0.0.1:8100:8080" ];
+assert lib.all
+  (option: builtins.elem option local.virtualisation.oci-containers.containers.records.extraOptions)
+  [
+    "--memory=2g"
+    "--cpus=3"
+  ];
+assert
+  !lib.any (
+    option: lib.hasPrefix "--memory=" option || lib.hasPrefix "--cpus=" option
+  ) container.extraOptions;
 assert !local.services.nginx.enable;
 assert ports proxy == ports local;
 assert proxy.services.nginx.enable && site.forceSSL;

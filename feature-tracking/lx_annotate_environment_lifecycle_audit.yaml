@@ -353,7 +353,7 @@ definition_of_done:
       settings with endoreg_db consumers.
     timeout_seconds: 600
   assessment:
-    status: blocked
+    status: in_progress
     evidence:
     - kind: command
       reference: isolated settings_prod probe using tests/system/test_production_celery_routing.py::_production_settings_environment
@@ -368,10 +368,16 @@ definition_of_done:
       reference: /home/admin/dev/lx-annotate/lx_annotate/checks.py and lx_annotate/file_watcher.py
       note: LX_DTYPES_KB_REGISTRY and LX_ANNOTATE_DEFAULT_CENTER retain direct os.environ fallbacks instead
         of an explicit settings conversion.
-    note: At least one production path value, MODEL_TRAINING_STAGING_ROOT, is provisioned but ignored
-      by its Django consumer.
-    assessed_by: codex-lx-env-audit-20260831
-    assessed_at: '2026-08-31T16:00:00+02:00'
+    - kind: test
+      reference: 'lx-annotate tests/system/test_endoreg_settings_contract.py: 8 passed 2026-12-16; compares
+        installed endoreg_db 1.9.9 settings reads with production exports'
+    note: '2026-12-16: MODEL_TRAINING_STAGING_ROOT is exported; the earlier blocker is resolved. lx-annotate
+      now also exports strict Celery, secure broker, watcher fallback, hub gateway, report snapshot, training
+      mode and transcode quality settings. Uncommitted and not deployed. Central hubs now fail system
+      checks without rediss://, amqps:// or a confirmed secure broker; gs-02 and s-04 set that confirmation.
+      Removing direct os.environ reads from application code was not reviewed.'
+    assessed_by: claude-backlog-20261216
+    assessed_at: '2026-12-16T13:48:43.608389Z'
 - id: runtime_secret_verification_complete
   category: security
   title: Runtime initialization verifies secret material and identity

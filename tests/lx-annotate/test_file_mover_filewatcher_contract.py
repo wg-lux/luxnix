@@ -715,3 +715,28 @@ def test_no_legacy_hardcoded_watcher_destinations_bypass_intake_dirs() -> None:
     ):
         assert legacy_path not in evaluated_contract
         assert legacy_path not in module_sources
+
+
+def test_sap_batch_reports_failed_conversion_and_skips_links(tmp_path: Path) -> None:
+    script = LX_ANNOTATE_CONFIG_SOURCE.read_text().split("    wait_for_stable_zip()", 1)[1]
+    script = "wait_for_stable_zip()" + script.split("  '';", 1)[0]
+    script = script.replace("${pkgs.coreutils}/bin/", "").replace("sleep 5", ":")
+    script = script.replace("${effectiveRuntimePackage}/bin/lx-annotate-import-sap", "convert")
+    for folder in ("drop", "processed", "failed", "output"):
+        (tmp_path / folder).mkdir()
+    first = tmp_path / "drop/first.zip"
+    first.touch()
+    (tmp_path / "drop/second.zip").touch()
+    (tmp_path / "drop/alias.zip").symlink_to(first)
+    setup = """
+sap_drop_dir=drop sap_processed_dir=processed sap_failed_dir=failed sap_output_dir=output
+convert() { test "$1" = drop/second.zip; }
+"""
+    result = subprocess.run(
+        ["bash", "-eu", "-c", setup + script], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert result.returncode == 1
+    assert (tmp_path / "failed/first.zip").is_file()
+    assert (tmp_path / "processed/second.zip").is_file()
+    assert (tmp_path / "drop/alias.zip").is_symlink()
+    assert ".zip" not in result.stderr

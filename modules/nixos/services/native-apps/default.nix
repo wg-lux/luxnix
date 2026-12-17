@@ -42,7 +42,8 @@ let
         after = (unit.after or [ ]) ++ app.requires;
         inherit (app) requires;
         serviceConfig =
-          unit.serviceConfig
+          services.resourceLimits.render app.resources
+          // unit.serviceConfig
           // {
             User = app.user;
             NoNewPrivileges = true;
@@ -80,6 +81,11 @@ in
               type = types.listOf types.nonEmptyStr;
               default = [ ];
               description = "External systemd units to require and start before each application unit.";
+            };
+            resources = mkOption {
+              type = types.submodule { inherit (services.resourceLimits) options; };
+              default = { };
+              description = "Resource limits applied separately to each unit of this application.";
             };
             celery = celery.option;
             installJobs = installJobs.option;

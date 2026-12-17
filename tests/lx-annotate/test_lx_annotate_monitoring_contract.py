@@ -168,12 +168,28 @@ def test_only_inventory_targets_and_fixed_pinned_ssh_operations(monkeypatch):
     dashboard.invoke("target", "status")
     args = run.call_args.args[0]
     assert "StrictHostKeyChecking=yes" in args
+    assert args[1:3] == ["-F", "/dev/null"]
+    assert f'UserKnownHostsFile="{dashboard.SSH_REGISTRY}"' in args
+    assert "GlobalKnownHostsFile=/dev/null" in args
+    assert "UpdateHostKeys=no" in args and "HostKeyAlgorithms=ssh-ed25519" in args
     assert "BatchMode=yes" in args and "ForwardAgent=no" in args
     assert args[-2:] == [
         "/run/current-system/sw/bin/lx-annotate-site-monitor",
         "status",
     ]
     assert run.call_args.kwargs["timeout"] == 30
+    import json
+
+    counts = dict.fromkeys(
+        ("discovered_count", "eligible_count", "queued_count",
+         "already_registered_count", "skipped_count"), 0,
+    )
+    run.return_value.stdout = json.dumps(counts).encode()
+    assert dashboard.invoke("target", "offload") == counts
+    for invalid in (-1, True, "private"):
+        run.return_value.stdout = json.dumps({**counts, "queued_count": invalid}).encode()
+        with pytest.raises(ValueError, match="Invalid transfer counts"):
+            dashboard.invoke("target", "offload")
     run.return_value.stdout = b'{"sensitive":"private"}'
     with pytest.raises(ValueError):
         dashboard.invoke("target", "status")

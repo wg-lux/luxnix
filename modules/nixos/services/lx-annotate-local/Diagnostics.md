@@ -541,34 +541,35 @@ sudo journalctl -u lx-annotate-acceptance.service -n 200 --no-pager
 
 ## Intake and file triggers
 
+On the selected host, check the encrypted mount and master-key gate first.
+Inspect service results without printing intake filenames or patient data.
+
 ```bash
-sudo systemctl status lx-annotate-filewatcher.path lx-annotate-filewatcher.service
-sudo systemctl status lx-annotate-sap-import.path lx-annotate-sap-import.service
-sudo journalctl -u lx-annotate-filewatcher.service -n 200 --no-pager
-sudo journalctl -u lx-annotate-sap-import.service -n 200 --no-pager
-sudo systemctl start lx-annotate-filewatcher.service
+systemctl show lx-annotate-master-key-check.service lx-annotate-filewatcher.service lx-annotate-sap-import.service -p Id -p Result -p ExecMainExitTimestamp
+systemctl list-timers lx-annotate-filewatcher.timer lx-annotate-sap-import.timer
+systemctl show lx-annotate-filewatcher.path lx-annotate-sap-import.path -p ActiveState -p Triggers
+```
+
+With approval to process **all pending files**, use the packaged units.
+For SAP ZIP drops run the converter first. Skip that command for ordinary
+video, report and preanonymized intake.
+
+```bash
 sudo systemctl start lx-annotate-sap-import.service
-sudo systemctl show lx-annotate-filewatcher.path -p ActiveState -p SubState -p Triggers -p FragmentPath
-sudo systemctl show lx-annotate-sap-import.path -p ActiveState -p SubState -p Triggers -p FragmentPath
+sudo systemctl start lx-annotate-filewatcher.service
 ```
 
-Default watched paths:
+The converter continues through the batch and fails the unit if any conversion
+failed. Review the protected `sap_import_failed` directory under the configured
+import root before resubmitting. Unsettled files stay in place for the retry
+timer. A completed watcher scan does not establish downstream job completion.
+Inspect individual application logs only in a private session.
 
 ```bash
-sudo find /var/lib/lx-annotate/data/import -maxdepth 3 -type d -print
-sudo find /var/lib/lx-annotate/data/import/video_import -maxdepth 1 -type f -printf '%TY-%Tm-%Td %TH:%TM %s %p\n' 2>/dev/null | sort
-sudo find /var/lib/lx-annotate/data/import/report_import -maxdepth 1 -type f -printf '%TY-%Tm-%Td %TH:%TM %s %p\n' 2>/dev/null | sort
-sudo find /var/lib/lx-annotate/data/import/preanonymized_import -maxdepth 1 -type f -printf '%TY-%Tm-%Td %TH:%TM %s %p\n' 2>/dev/null | sort
-sudo find /var/lib/lx-annotate/data/import/sap_import -maxdepth 1 -type f -printf '%TY-%Tm-%Td %TH:%TM %s %p\n' 2>/dev/null | sort
+sudo journalctl --namespace=lx-annotate -b -u lx-annotate-filewatcher.service -u lx-annotate-sap-import.service -n 50 --no-pager
 ```
 
-If `move-my-files` is enabled:
-
-```bash
-sudo systemctl status move-my-files.service
-sudo journalctl -u move-my-files.service -n 200 --no-pager
-sudo find /var/lib/lx-annotate/data/import/mover-staging -maxdepth 2 -printf '%TY-%Tm-%Td %TH:%TM %m %u:%g %s %p\n' 2>/dev/null | sort
-```
+If the desktop mover is enabled, check `systemctl show move-my-files.service -p Result -p ExecMainExitTimestamp` before retrying the watcher.
 
 ## Storage and encrypted data
 
@@ -800,6 +801,16 @@ sudo systemctl restart \
   lx-annotate-celery-ffmpeg-worker.service
 ```
 
+## Identify the failed service after a reboot
+
+- For `vault-unreachable`, check the VPN route and configured listener. A TCP
+  refusal occurs before AppRole authentication. Follow the
+  [gs-02 storage, unseal and nginx checks](../../../../docs/vault-maintainer-operations.md#after-a-host-or-service-restart).
+- For `lx-annotate-identity-salt-migration.service`, use the
+  [aggregate report and review workflow](../../../../docs/center-identity-salt-activation.md#diagnose-the-latest-attempt).
+  Check the application journal namespace even when the web service is healthy.
+- For `lx-annotate-identity-salts.service`, check provisioning below.
+
 ## Center identity salt enrollment fails
 
 On hosts with `django.centerIdentitySalt = true`,
@@ -811,7 +822,7 @@ receipts are SHA-256 pins:
 sudo systemctl status vault-auth-setup.service managed-secrets-setup.service lx-annotate-identity-salts.service
 sudo journalctl -u managed-secrets-setup.service -u lx-annotate-identity-salts.service -b --no-pager
 luxnix-vault-enrollment-status
-sudo cat /etc/secrets/vault/lx_annotate_identity_keyring.yml
+sudo stat -c '%a %U:%G %F %n' /etc/secrets/vault/lx_annotate_identity_keyring.yml
 sudo ls -l /var/lib/lx-annotate-identity-salts/
 ```
 
@@ -845,3 +856,33 @@ still refuses different key bytes. Never delete or regenerate the key to repair
 permissions. Custom key paths must also be private and readable by the service.
 Verify the master-key gate before starting dependent services, following the
 startup sequence above. Passing permissions alone does not verify decryption.
+
+## Low media space
+
+On gc-10 the additional `lx-annotate-media-cleanup.timer` starts with LX-Annotate
+1.9.4. It checks the media filesystem after boot and 30 minutes after each run.
+The site setting `runtime.mediaCleanupFreePercent` is 20 on gc-10 and zero
+(disabled) elsewhere. At or above the threshold the command exits before
+scanning. The threshold triggers a full pass and does not guarantee a reserve.
+
+```bash
+df -h / /var/lib/lx-annotate/data/storage
+systemctl list-timers lx-annotate-media-cleanup.timer
+sudo journalctl --namespace=lx-annotate -u lx-annotate-media-cleanup.service -n 30
+```
+
+In the configured application environment, run
+`lx-annotate-manage reclaim_media_storage` for an unconditional dry run.
+The service adds `--below-free-percent 20` and only requests `--apply` when
+`runtime.automaticMediaCleanup` is enabled. Both modes share the periodic
+worker lock. A lock timeout fails the pass and the timer retries next cycle.
+The command checks all eligible upload jobs, including those beyond the
+worker's first 25. Each staging reaper can remove up to 250 verified entries.
+No grace period, ownership check or active lease is bypassed.
+
+Compare `free_before` and `free_after` with the individual freed byte counts.
+Concurrent writes and shared filesystem extents can change the observed gain.
+Review `source_blockers` and staging `bytes_by_decision` when space stays low.
+Do not sum staging inventory with upload source sizes as they can overlap.
+Unknown scratch files and historical streaming directories need separate
+reference, integrity and last-copy checks. Never purge the live HLS tree.

@@ -307,6 +307,11 @@ in
               unavailable.
             '';
           };
+          mediaCleanupFreePercent = mkOption {
+            type = types.ints.between 0 100;
+            default = 0;
+            description = "Run additional upload cleanup below this percentage of available space on the media filesystem. Zero disables the timer.";
+          };
           automaticMediaCleanup = mkOption {
             type = types.bool;
             default = true;

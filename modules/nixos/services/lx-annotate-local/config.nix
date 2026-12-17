@@ -957,6 +957,43 @@ let
       // serviceConfig;
     }
     // optionalAttrs (restartIfChanged != null) { inherit restartIfChanged; };
+  mkIdentitySaltService =
+    { apply }:
+    let
+      command =
+        "${effectiveRuntimePackage}/bin/lx-annotate-manage rotate_identity_salt"
+        + lib.optionalString apply " --apply --allow-partial";
+    in
+    mkLxAnnotateAppService {
+      description =
+        if apply then
+          "Migrate verified LX-Annotate identities to the active salt"
+        else
+          "Preview LX-Annotate identity salt migration";
+      wantedBy = [ ];
+      after = [
+        "lx-annotate.service"
+        "lx-annotate-master-key-check.service"
+      ];
+      requires = [
+        "lx-annotate-master-key-check.service"
+      ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart =
+          if cfg.django.identitySaltMigrationReviewFile == null then
+            command
+          else
+            pkgs.writeShellScript "lx-annotate-reviewed-identity-migration" ''
+              exec ${command} --review-file ${lib.escapeShellArg cfg.django.identitySaltMigrationReviewFile}
+            '';
+        TimeoutStartSec = "15m";
+        Nice = 10;
+        IOWeight = 10;
+        UMask = "0077";
+      };
+    };
+
   # Application setup and intake commands.
   loadBaseDataServiceScript = pkgs.writeShellScript "lx-annotate-load-base-data-service" ''
     set -euo pipefail
@@ -984,10 +1021,10 @@ let
       local current_size=""
 
       for _ in $(${pkgs.coreutils}/bin/seq 1 6); do
-        if [ ! -f "$file_path" ]; then
+        if [ ! -f "$file_path" ] || [ -L "$file_path" ]; then
           return 1
         fi
-        current_size="$(${pkgs.coreutils}/bin/stat -c %s "$file_path" 2>/dev/null || echo -1)"
+        current_size="$(${pkgs.coreutils}/bin/stat -c %s "$file_path" 2>/dev/null)" || return 1
         if [ "$current_size" = "$previous_size" ]; then
           stable_checks=$((stable_checks + 1))
           if [ "$stable_checks" -ge 2 ]; then
@@ -1002,21 +1039,24 @@ let
       return 1
     }
 
+    failed=0
     shopt -s nullglob
     for zip_path in "$sap_drop_dir"/*.zip; do
       zip_name="$(${pkgs.coreutils}/bin/basename "$zip_path")"
       if ! wait_for_stable_zip "$zip_path"; then
-        echo "SAP import zip did not become stable in time: $zip_path" >&2
+        echo "SAP archive unavailable or unsettled. Leaving it for review or retry." >&2
         continue
       fi
 
       if ${effectiveRuntimePackage}/bin/lx-annotate-import-sap "$zip_path" --output_dir "$sap_output_dir"; then
         ${pkgs.coreutils}/bin/mv "$zip_path" "$sap_processed_dir/$zip_name"
       else
-        echo "SAP import failed for $zip_path" >&2
+        failed=1
+        echo "SAP conversion failed. Check the protected failure directory." >&2
         ${pkgs.coreutils}/bin/mv "$zip_path" "$sap_failed_dir/$zip_name"
       fi
     done
+    exit "$failed"
   '';
   # Worker policy, service rendering and schedules.
   maintenanceWorkerPool = cfg.runtime.workerPools.maintenance // {
@@ -1568,6 +1608,7 @@ let
       mkForce
       mkIf
       mkLxAnnotateAppService
+      mkIdentitySaltService
       packageStaticRoot
       pkgs
       publicSslCertificatePath
@@ -1618,6 +1659,7 @@ let
       ./subservices/lx-annotate-hub-transfer-verify.nix
       ./subservices/lx-annotate-identity-salts.nix
       ./subservices/lx-annotate-identity-salt-migration.nix
+      ./subservices/lx-annotate-identity-salt-preview.nix
       ./subservices/lx-annotate-sap-import.nix
       ./subservices/lx-annotate-export-frames.nix
       ./subservices/lx-annotate.nix
@@ -1628,6 +1670,7 @@ let
       ./subservices/lx-annotate-hls-materialization.nix
       ./subservices/lx-annotate-hls-backfill.nix
       ./subservices/lx-annotate-data-cleanup.nix
+      ./subservices/lx-annotate-media-cleanup.nix
       ./subservices/lx-annotate-emergency-storage-relief.nix
       ./subservices/lx-annotate-hub-backup.nix
       ./subservices/lx-annotate-acceptance.nix

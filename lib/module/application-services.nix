@@ -6,8 +6,44 @@ let
     Restart = "on-failure";
     RestartSec = "5s";
   };
+  resourceKeys = {
+    memoryHigh = "MemoryHigh";
+    memoryMax = "MemoryMax";
+    cpuQuota = "CPUQuota";
+    cpuWeight = "CPUWeight";
+    ioWeight = "IOWeight";
+  };
 in
 {
+  # Host-specific systemd limits. Unset values render nothing.
+  resourceLimits = {
+    options =
+      let
+        inherit (lib) mkOption types;
+        optional =
+          type: description:
+          mkOption {
+            type = types.nullOr type;
+            default = null;
+            inherit description;
+          };
+        memory = types.strMatching "[1-9][0-9]*[KMGT]?|[1-9][0-9]?%|100%";
+        weight = types.ints.between 1 10000;
+      in
+      {
+        memoryHigh = optional memory "Memory use above which systemd throttles the unit.";
+        memoryMax = optional memory "Hard memory limit of the unit.";
+        cpuQuota = optional (types.strMatching "[1-9][0-9]*%") "CPU time limit; 100% is one full core.";
+        cpuWeight = optional weight "Relative CPU share under contention.";
+        ioWeight = optional weight "Relative disk share under contention.";
+      };
+    render =
+      limits:
+      lib.mapAttrs' (name: value: lib.nameValuePair resourceKeys.${name} value) (
+        lib.filterAttrs (_: value: value != null) limits
+      );
+  };
+
   celeryWorker =
     {
       command,

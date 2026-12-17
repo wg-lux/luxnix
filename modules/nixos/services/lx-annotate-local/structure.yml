@@ -18,6 +18,12 @@ boundaries:
 - Runtime dependency versions belong to the selected application artifact, not independent source inputs
 - Preserve database ownership, encrypted storage and least-privilege secret contracts
 entrypoints:
+- name: hls-backfill
+  file: subservices/lx-annotate-hls-backfill.nix
+  purpose: Schedule full HLS reconciliation through the boot and hourly timer so job failures remain independent of system activation.
+- name: media-cleanup
+  file: subservices/lx-annotate-media-cleanup.nix
+  purpose: Schedule low-space sweeps through the selected application runtime.
 - name: site-monitor
   file: scripts.nix
   purpose: Bind the two site monitoring operations to the personal sudo caller and deployed runtime.
@@ -33,6 +39,9 @@ entrypoints:
 - name: wheel-python-repair
   file: scripts/wheel-python-repair.py
   purpose: Rebind configured Python or repair collected certifi CA links using system trust while preserving downgrade evidence.
+- name: identity-salt-preview
+  file: subservices/lx-annotate-identity-salt-preview.nix
+  purpose: Check identity migration evidence on demand without applying changes.
 - name: identity-salt-enrollment
   file: subservices/lx-annotate-identity-salts.nix
   purpose: Package the shared storage verifier, preserve local generations and enroll managed center salts.

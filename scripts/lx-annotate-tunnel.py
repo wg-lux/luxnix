@@ -60,14 +60,10 @@ class Target:
         return f"https://{self.vhost}{page}"
 
 
-def inventory_hosts(inventory_path: Path) -> set[str]:
-    """Return every host declared with an address in the inventory."""
-    hosts: set[str] = set()
-    for raw_line in inventory_path.read_text(encoding="utf-8").splitlines():
-        fields = shlex.split(raw_line, comments=True)
-        if fields and any(field.startswith("ansible_host=") for field in fields[1:]):
-            hosts.add(fields[0])
-    return hosts
+def ssh_destination(host: str) -> list[str]:
+    from scripts.vault.site_enrollment_preflight import pinned_ssh_destination
+
+    return pinned_ssh_destination(REPO_ROOT, host)
 
 
 def _unquote(value: object, label: str) -> str:
@@ -89,7 +85,9 @@ def _find_key(node: Any, key: str) -> object | None:
 
 
 def resolve_target(host: str, inventory_root: Path = INVENTORY_ROOT) -> Target:
-    if host not in inventory_hosts(inventory_root / "hosts.ini"):
+    from scripts.vault.site_enrollment_preflight import HOST_PATTERN, parse_inventory
+
+    if not HOST_PATTERN.fullmatch(host) or host not in parse_inventory(inventory_root / "hosts.ini")[0]:
         raise TunnelError(f"{host!r} is not a host in ansible/inventory/hosts.ini")
 
     vhost = DEFAULT_VHOST
@@ -114,7 +112,7 @@ def certificate_fingerprint(pem: str) -> str | None:
     return ":".join(digest[i : i + 2] for i in range(0, len(digest), 2))
 
 
-def remote_preflight(target: Target) -> tuple[dict[str, str], str | None]:
+def remote_preflight(target: Target) -> tuple[dict[str, str], str]:
     """Read service states and the public certificate; changes nothing."""
     units = REQUIRED_UNITS + HUB_UNITS
     remote = (
@@ -122,7 +120,7 @@ def remote_preflight(target: Target) -> tuple[dict[str, str], str | None]:
         f"echo {CERTIFICATE_MARKER}; cat {PUBLIC_CERTIFICATE} 2>/dev/null"
     )
     result = subprocess.run(
-        ["ssh", "-T", "-o", "ConnectTimeout=10", target.host, remote],
+        ["ssh", "-T", *ssh_destination(target.host), remote],
         check=False,
         capture_output=True,
         text=True,
@@ -135,7 +133,9 @@ def remote_preflight(target: Target) -> tuple[dict[str, str], str | None]:
             f"SSH to {target.host} failed ({detail[0]}). "
             f"Run: devenv shell check-connectivity {target.host}"
         )
-    return dict(zip(units, states, strict=True)), certificate_fingerprint(certificate)
+    if result.returncode or not certificate_fingerprint(certificate):
+        raise TunnelError(f"Unable to read the public TLS certificate on {target.host}")
+    return dict(zip(units, states, strict=True)), certificate.strip()
 
 
 def free_local_port() -> int:
@@ -157,7 +157,7 @@ def ssh_tunnel_command(host: str, port: int) -> list[str]:
         "ServerAliveInterval=30",
         "-o",
         "ServerAliveCountMax=3",
-        host,
+        *ssh_destination(host),
     ]
 
 
@@ -171,7 +171,7 @@ def _receive(connection: socket.socket, size: int) -> bytes:
     return data
 
 
-def socks_connect_check(port: int, vhost: str, timeout: float = 15.0) -> None:
+def socks_connect_check(port: int, vhost: str, certificate: str, timeout: float = 15.0) -> None:
     """Ask the tunnel to open vhost:443 by name; raise when the server refuses."""
     name = vhost.encode("ascii")
     with socket.create_connection(("127.0.0.1", port), timeout=timeout) as connection:
@@ -182,7 +182,20 @@ def socks_connect_check(port: int, vhost: str, timeout: float = 15.0) -> None:
             b"\x05\x01\x00\x03" + bytes([len(name)]) + name + (443).to_bytes(2, "big")
         )
         reply = _receive(connection, 2)
-    if len(reply) < 2 or reply[1] != 0:
+        if reply == b"\x05\x00":
+            header = _receive(connection, 2)
+            length = {b"\x00\x01": 4, b"\x00\x04": 16}.get(header)
+            if header == b"\x00\x03":
+                length = int.from_bytes(_receive(connection, 1), "big")
+            if length is None or len(_receive(connection, length + 2)) != length + 2:
+                raise TunnelError("unexpected SOCKS bind reply")
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.load_verify_locations(cadata=certificate)
+            with context.wrap_socket(connection, server_hostname=vhost) as tls:
+                if tls.getpeercert(binary_form=True) != ssl.PEM_cert_to_DER_cert(certificate):
+                    raise TunnelError("tunnel TLS certificate differs from the SSH host")
+            return
+    if reply != b"\x05\x00":
         reason = (
             SOCKS_FAILURES.get(reply[1], "refused")
             if len(reply) == 2
@@ -330,13 +343,16 @@ def reload_browser_window(pid: int, environment: dict[str, str]) -> None:
     )
 
 
-def run_session(target: Target, page: str, port: int, browser: bool) -> int:
+def run_session(target: Target, page: str, port: int, browser: bool, certificate: str, check: bool = False) -> int:
     tunnel = subprocess.Popen(
         ssh_tunnel_command(target.host, port), stdin=subprocess.DEVNULL
     )
     try:
         wait_for_tunnel(tunnel, port)
-        socks_connect_check(port, target.vhost)
+        socks_connect_check(port, target.vhost, certificate)
+        if check:
+            print(f"Verified {target.host} HTTPS via scoped SSH forwarding")
+            return 0
         url = target.url(page)
         if browser:
             profile = profile_directory(target.host)
@@ -408,12 +424,14 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--port", type=int, help="local tunnel port (default: a free port)"
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="verify the forward and TLS, then exit")
+    mode.add_argument(
         "--no-browser",
         action="store_true",
         help="only hold the tunnel open and print its endpoint",
     )
-    parser.add_argument(
+    mode.add_argument(
         "--dry-run",
         action="store_true",
         help="print the resolved plan without connecting",
@@ -438,16 +456,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Tunnel: {shlex.join(ssh_tunnel_command(target.host, port))}")
             print(f"Browser profile: {profile_directory(target.host)}")
             return 0
-        if not arguments.no_browser and shutil.which("firefox") is None:
+        if not arguments.no_browser and not arguments.check and shutil.which("firefox") is None:
             raise TunnelError("firefox is not on PATH; install it or use --no-browser")
-        if not arguments.no_browser and shutil.which("xdotool") is None:
+        if not arguments.no_browser and not arguments.check and shutil.which("xdotool") is None:
             raise TunnelError(
                 "xdotool is not on PATH; run through `devenv shell lx-annotate-tunnel`"
             )
         print(f"Checking {target.host} over SSH (read-only):")
-        report_preflight(target, *remote_preflight(target))
-        return run_session(target, arguments.page, port, not arguments.no_browser)
-    except TunnelError as error:
+        states, certificate = remote_preflight(target)
+        report_preflight(target, states, certificate_fingerprint(certificate))
+        return run_session(target, arguments.page, port, not arguments.no_browser, certificate, arguments.check)
+    except (TunnelError, OSError, ValueError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
 

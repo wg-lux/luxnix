@@ -36,6 +36,16 @@ let
           }
         );
       };
+      memoryMax = mkOption {
+        type = types.nullOr (types.strMatching "[1-9][0-9]*[kmg]");
+        default = null;
+        description = "Optional Podman memory limit suited to this host, such as 2g.";
+      };
+      cpus = mkOption {
+        type = types.nullOr types.ints.positive;
+        default = null;
+        description = "Optional number of CPU cores the container may use.";
+      };
       uid = mkOption {
         type = types.ints.positive;
         description = "Stable numeric application UID with access to the mounted data.";
@@ -82,10 +92,14 @@ in
           app.http != null
         ) "127.0.0.1:${toString app.http.hostPort}:${toString app.http.containerPort}";
         user = "${toString app.uid}:${toString app.gid}";
-        extraOptions = import ./podman-security.nix ++ [
-          "--image-volume=ignore"
-          "--mount=type=bind,src=${app.dataMount},dst=/data,bind-nonrecursive"
-        ];
+        extraOptions =
+          import ./podman-security.nix
+          ++ [
+            "--image-volume=ignore"
+            "--mount=type=bind,src=${app.dataMount},dst=/data,bind-nonrecursive"
+          ]
+          ++ lib.optional (app.memoryMax != null) "--memory=${app.memoryMax}"
+          ++ lib.optional (app.cpus != null) "--cpus=${toString app.cpus}";
       }) apps;
     };
     luxnix.storage.operatorUnlocked.guardedServices = lib.mapAttrs' (

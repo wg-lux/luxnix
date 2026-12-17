@@ -5,14 +5,12 @@ import json
 import logging
 import os
 import re
+import socket
 import ssl
 import subprocess
+import sys
 from pathlib import Path
 from uuid import UUID
-
-from celery import Celery
-from celery.exceptions import Reject
-from redis import Redis, RedisError
 
 QUEUE = "lx.atomic.v1"
 MAX_RETRIES = 3
@@ -40,6 +38,7 @@ def execute(root, name, values):
         process = subprocess.run(
             [
                 "podman",
+                "--remote=false",
                 "run",
                 "--rm",
                 "--interactive",
@@ -85,7 +84,31 @@ def execute(root, name, values):
     return INVALID
 
 
+def check_local(hostname, root):
+    if socket.gethostname() != hostname:
+        raise SystemExit("Run the check on the selected host")
+    if os.geteuid() == 0:
+        raise SystemExit("Run as an unprivileged user")
+    info = subprocess.check_output(
+        ["podman", "--remote=false", "info", "--format=json"], timeout=15
+    )
+    host = json.loads(info)["host"]
+    if not host["security"]["rootless"] or host["cgroupVersion"] != "v2":
+        raise SystemExit("Rootless Podman with cgroup v2 is required")
+    missing = {"cpu", "memory", "pids"}.difference(host["cgroupControllers"])
+    if missing:
+        raise SystemExit("Missing cgroup controllers: " + ", ".join(sorted(missing)))
+    outcome = execute(root, "timeline_span", [100, 120, 171])
+    if outcome != {"status": "done", "result": 71}:
+        raise SystemExit("Local timeline_span failed. Check the catalog and user namespace")
+    print(json.dumps({"host": hostname, "local_compute": "passed"}))
+
+
 def create_app(host, port, ca, cert, key, root):
+    from celery import Celery
+    from celery.exceptions import Reject
+    from redis import Redis, RedisError
+
     if any(
         os.getenv(k)
         for k in (
@@ -151,6 +174,14 @@ def create_app(host, port, ca, cert, key, root):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--check-local"]:
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--check-local", required=True, metavar="HOST")
+        parser.add_argument("catalog", type=Path)
+        options = parser.parse_args()
+        check_local(options.check_local, options.catalog)
+        raise SystemExit(0)
+
     if "LX_CLUSTER_STATUS_FD" in os.environ:
         from celery.signals import heartbeat_sent
         from celery.worker.state import active_requests
