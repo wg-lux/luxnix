@@ -82,8 +82,8 @@ Order matters: make the checks trustworthy first, then require them.
   `ansible/roles/managed/handlers/main.yml` and update the guard test.
 - [ ] Copy the changed luxnix paragraph of BRANCHING.md to the other eight
   wg-lux repositories (the copies must stay identical).
-- [ ] After the first `prototype` → `main` merge, tag it `v<YYYY.MM.DD>` and
-  rename the old "Unreleased — 2026-11-02" heading in `docs/changelog.md`.
+- [x] First `prototype` → `main` release: `v2026.12.17` (#172, 2026-12-17); the old
+  "Unreleased — 2026-11-02" heading is renamed.
 
 ## s-01
 

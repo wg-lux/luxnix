@@ -84,7 +84,7 @@ following [nixpkgs PR #368791](https://github.com/NixOS/nixpkgs/pull/368791).
 The pinned nixpkgs already has these targets; this makes the local boot policy
 explicit and does not establish the cause of gc-09's network outage.
 
-## Unreleased — 2026-11-02
+## 2026-11-02 — Boot storage installation, recovery and LXENC v2
 
 Use these instructions with the reviewed checkout for your machine. Start new
 work with the [boot-storage operator checklist](boot-storage-quickstart.md).
