@@ -60,35 +60,21 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - Operator Change Notes: changelog.md
   - Start Here:
-      - Glossary: glossary.md
       - Getting Started: getting-started.md
-      - Development: development.md
-      - Package Management: package-management.md
-      - Maintaining Documentation: documentation.md
-      - Documentation Compose Example: docker-compose.md
-      - Nix Quality: nix-quality.md
-      - Continuous Integration: ci.md
-      - Autoconf and Local Inventory: autoconf.md
-  - Architecture:
-      - System Architecture: architecture.md
-      - Agent Context: agent_context.md
-      - Network Architecture: network-architecture.md
-      - Network Source Map: network-topology.md
-      - Network Resolution: network-resolution.md
-      - Database Ownership: database-ownership.md
-      - System Feature Tracking: system-feature-tracking.md
-      - Access Management: access-management.md
-  - Deployment and Testing:
+      - Best Practices and Workflows: best-practices.md
+      - Glossary: glossary.md
+      - Operator Change Notes: changelog.md
+  - Everyday Operations:
       - Deployment Guide: deployment-guide.md
       - Activation Failure Recovery: activation-failure-recovery.md
-      - External Storage Detection: external-storage-detection.md
-      - Hardware Setup: hardware-setup.md
-      - Virtualization: virtualization-guide.md
+      - Package Management: package-management.md
+      - Autoconf and Local Inventory: autoconf.md
       - SSH Host Identity: ssh-host-identity.md
       - AGLNet VPN Certificates: guides/aglnet-vpn-certificates.md
-      - Configuration Tests: testing-nixtests.md
+      - Hardware Setup: hardware-setup.md
+      - External Storage Detection: external-storage-detection.md
+      - Virtualization: virtualization-guide.md
       - NixOS Version Bump: nixos-version-bump.md
   - Services:
       - Service Module Pattern: deploying-services-lx-annotate-style.md
@@ -105,40 +91,58 @@ nav:
       - lx-annotate Cluster Readiness: lx-annotate-cluster-readiness.md
       - Infrastructure State Boundary: infrastructure-state-boundary.md
       - gs-02 Local Redis Recovery: operations/gs-02-local-redis-broker.md
-  - Vault:
-      - Machine Setup Secrets Checklist: machine-secrets-checklist.md
+  - Clinical Operations:
+      - Central Hub Transfer: clinical-hub-transfer-guide.md
+      - Remote Annotation Tunnel: lx-annotate-remote-tunnel.md
+  - Storage and Encryption:
       - Encrypted Storage Map: boot-storage-map.md
       - Root Encryption Quick Steps: boot-storage-quickstart.md
-      - Storage Arrays: storage-arrays.md
       - Install Wizard Handoff: install-wizard-handoff.md
       - RAM migration: migration-environment.md
       - Boot LUKS Storage Migration: boot-storage-migration.md
-      - Laptop Remote Root Unlock: remote-unlock-laptop.md
       - Boot Storage Recovery: boot-storage-recovery.md
+      - Laptop Remote Root Unlock: remote-unlock-laptop.md
+      - Storage Arrays: storage-arrays.md
       - Credential Backup: credential-backup.md
       - Unmigrated Hosts (Legacy Storage): legacy-storage-recovery.md
-      - Application Secrets with sops-nix: sops-application-secrets.md
       - Fleet Secure Boot: secure-boot.md
+      - Root Integrity Prototype: root-integrity-prototype.md
+  - Secrets and Vault:
+      - Machine Setup Secrets Checklist: machine-secrets-checklist.md
       - Setup and Bootstrap: vault-setup.md
+      - Admin Password Creation and Rotation: admin-passwords.md
+      - Application Secrets with sops-nix: sops-application-secrets.md
+      - Coordinated Secret Rotation: secret-rotation.md
       - "Secrets Server Backend: Vault or OpenBao": openbao.md
       - Hub Secret Delivery: hub-secret-delivery.md
-      - Root Integrity Prototype: root-integrity-prototype.md
-      - Maintainer Notes: vault-maintainer-operations.md
-      - Admin Password Creation and Rotation: admin-passwords.md
-      - Coordinated Secret Rotation: secret-rotation.md
       - Machine Enrollment: vault-hub-machine-enrollment.md
       - Center Identity Salt Activation: center-identity-salt-activation.md
       - Hub Export Consumer Walkthrough: lx-annotate-hub-export-mtls-consumer-walkthrough.md
       - Owner Operations: vault-owner-immediate-actions.md
+      - Maintainer Notes: vault-maintainer-operations.md
       - Server Rebuild: vault-server-rebuild.md
-  - Clinical Operations:
-      - Central Hub Transfer: clinical-hub-transfer-guide.md
-      - Remote Annotation Tunnel: lx-annotate-remote-tunnel.md
-  - Diagnostics and Reviews:
-      - Historical gc-02 Boot Repair (2026-11-04): guides/gc-02-boot-repair.md
-      - Historical gc-10 Boot Review (2026-11-05): guides/gc-10-boot-applicability.md
-      - s-01 Fresh Installation Log (2026-12-16): guides/s-01-installation-steps.md
+  - Architecture:
+      - System Architecture: architecture.md
+      - Network Architecture: network-architecture.md
+      - Network Source Map: network-topology.md
+      - Network Resolution: network-resolution.md
+      - Access Management: access-management.md
+      - Database Ownership: database-ownership.md
+      - System Feature Tracking: system-feature-tracking.md
+      - Agent Context: agent_context.md
+  - Contributing:
+      - Development: development.md
+      - Continuous Integration: ci.md
+      - Nix Quality: nix-quality.md
+      - Configuration Tests: testing-nixtests.md
+      - Maintaining Documentation: documentation.md
+      - Documentation Compose Example: docker-compose.md
+  - Logs and History:
+      - Deployment Log: deployment-log.md
       - s-01 SSH Deployment Log (2026-12-16): guides/s-01-ssh-deployment-log.md
+      - s-01 Fresh Installation Log (2026-12-16): guides/s-01-installation-steps.md
+      - Historical gc-10 Boot Review (2026-11-05): guides/gc-10-boot-applicability.md
+      - Historical gc-02 Boot Repair (2026-11-04): guides/gc-02-boot-repair.md
       - gc-02 Memory Protection: guides/gc-02-memory-protection.md
       - CUDA Source Builds: guides/cuda-source-builds.md
       - Configuration Ownership Audit: guides/lx-annotate-configuration-ownership-audit.md

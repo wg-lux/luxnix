@@ -39,10 +39,10 @@ entrypoints:
   purpose: Historical read-only gc-10 boot staging assessment against live storage, generation and activation evidence.
 - name: s01-installation-steps
   file: guides/s-01-installation-steps.md
-  purpose: Dated s-01 fresh installation log, signed offline cache, live-installer credential generation and remaining custody steps.
+  purpose: Superseded first s-01 fresh installation log (boot hang), signed offline cache and live-installer credential generation, kept as history.
 - name: s01-ssh-deployment-log
   file: guides/s-01-ssh-deployment-log.md
-  purpose: Dated s-01 reinstallation over SSH from gc-06, resume-device boot hang cause, action log, outcome and next tasks (gs-02 controller, AGLNet enrollment after the h-01 migration).
+  purpose: Dated s-01 reinstallation over SSH from gc-06 - status table, resume-device boot hang cause, action logs, outcome, open tasks paused in issue #177, and the PR #167 review appendix (gs-02 controller, AGLNet enrollment after the h-01 migration).
 - name: gc02-boot-repair
   file: guides/gc-02-boot-repair.md
   purpose: Historical evidence, credential flow and operator acceptance/recovery for the recovered gc-02 generation.
@@ -52,6 +52,12 @@ entrypoints:
 - name: aglnet-vpn-certificates
   file: guides/aglnet-vpn-certificates.md
   purpose: Step-by-step AGLNet client enrollment with the CA on a separate drive - request, sign, reserve, install, activate, verify - and the name-conflict procedure.
+- name: best-practices
+  file: best-practices.md
+  purpose: Ten operating rules and step-by-step everyday workflows (change, local and remote activation, failed switch diagnosis, release, package placement) with real commands.
+- name: deployment-log
+  file: deployment-log.md
+  purpose: Fleet-wide chronological deployment log (activations, installations, releases, incidents), newest first, with an entry template and links to detailed per-host logs.
 - name: continuous-integration
   file: ci.md
   purpose: CI workflows and triggers, sharded flake evaluation, the Python known-failure baseline and how to read a failing pull request.

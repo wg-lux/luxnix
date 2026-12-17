@@ -1,5 +1,29 @@
 # Operator change notes
 
+## 2026-12-17 (hotfix) — LX-Annotate 1.9.4, Claude Code 2.1.332, Proton and Obsidian
+
+- **LX-Annotate 1.9.4 is the default wheel** for every host in wheel mode, and
+  gc-06 gates switches on its live acceptance check
+  ([PR #178](https://github.com/wg-lux/luxnix/pull/178)). gc-06 already ran
+  1.9.4 from an unmerged branch, so switching it from `v2026.12.17` failed with
+  `Refusing shared-runtime downgrade: lx-annotate 1.9.4 -> 1.9.3`. Hosts on
+  1.9.4 must switch from this release or newer. Corpus reconciliation now runs
+  on its timer instead of during activation.
+- **Claude Code 2.1.332** for every home with `cli.programs.claude-code`
+  (admin on s-01, s-02 and gc-06). The Obsidian integration needs 2.1.281 or
+  newer; `nixos-26.05` ships 2.1.223, so the module takes the package from the
+  locked `nixpkgs-unstable` input and the build fails below 2.1.281. Run
+  `claude --version` after switching. See
+  [package management](package-management.md#a-newer-version-than-the-stable-channel).
+- **Proton Mail, Pass, Authenticator and Obsidian** on s-01 and gc-06
+  ([PR #179](https://github.com/wg-lux/luxnix/pull/179)). Proton Authenticator
+  joined the `custom_packages.protonmail` bundle, which also installs Proton
+  Mail Bridge and Planify. Obsidian is a system-wide machine package.
+- **Documentation:** a [best practices](best-practices.md) page with everyday
+  workflows and examples, a fleet-wide [deployment log](deployment-log.md),
+  navigation grouped by task, and corrected deployment steps now that h-01 is
+  the VPN server.
+
 ## 2026-12-17 — CI gates, temporary s-01 LAN SSH, VPN certificate guide
 
 - **CI now finishes and judges only new failures.** Flake evaluation runs in

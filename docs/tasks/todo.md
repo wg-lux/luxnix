@@ -102,3 +102,41 @@ Order matters: make the checks trustworthy first, then require them.
 - [ ] Decide about `fix/vpn-only-keycloak-postgres` (3b0c3764, maxhild): its
   Keycloak and PostgreSQL firewall changes are already on `prototype`; only its
   s-02 end-to-end test is not.
+
+## Documentation (from the review on 2026-12-17)
+
+Done in the same change: best-practices page, fleet deployment log, navigation
+grouped by task, landing page rewritten, deployment guide corrected for h-01 as
+VPN server, s-01 logs given a status table.
+
+- [ ] **Getting Started (840 lines) reads in the wrong order.** It opens with
+      the desktop wizard and only later says who it is for and what you need.
+      Reorder: who it is for, components, the quick path for a new machine, then
+      the wizard menus as reference. Keep the anchors that tests and other
+      guides link to (`#start-on-bare-metal`, `#continue-a-fresh-installation`).
+- [ ] **Overlapping encryption guides.** `boot-storage-quickstart.md`,
+      `boot-storage-migration.md`, `migration-environment.md` and
+      `install-wizard-handoff.md` (about 2,200 lines together) repeat
+      prerequisites. Keep one procedure per task and link the rest.
+- [ ] **Vault guides for owner, maintainer and rebuild** overlap with
+      `vault-setup.md`. Decide one entry page per role.
+- [ ] **Very long single pages:** `vault-hub-machine-enrollment.md` (855),
+      `lx-annotate-configuration-ownership-audit.md` (841),
+      `lx-annotate-cluster-readiness.md` (811). Add a short "do this" summary at
+      the top of each, or split reference material out.
+- [ ] **Deployment guide still mixes policy and procedure.** "Production source
+      and temporary-file policy" belongs in best practices; "Updating an existing
+      LX-Annotate host" should use `nh os switch` at the console and
+      `safe-switch` remotely instead of a raw `nixos-rebuild switch`.
+- [ ] **Stale inventory facts in docs about old s-01** (L1 gateway, Syncthing
+      ID): fix together with the inventory cleanup in issue #177.
+- [ ] **Usage examples:** add an "Example" block with real host names and
+      expected output to `autoconf.md`, `ssh-host-identity.md` and
+      `vault-setup.md`.
+- [ ] **Move dated reviews** (`guides/clinical-readiness-review.md`,
+      `guides/lx-annotate-configuration-ownership-audit.md`,
+      `guides/gc-02-memory-protection.md`, `guides/cuda-source-builds.md`) under
+      "Logs and history" in the navigation once their open findings are tracked
+      elsewhere.
+- [ ] Ask an unfamiliar colleague to follow `best-practices.md` once
+      (first-reader test in `documentation.md`).

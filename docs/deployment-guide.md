@@ -9,10 +9,33 @@ Before restarting or shutting down an LX-Annotate host, follow the central
 Shutdown waits for workers to stop within their configured grace periods,
 including the longer FFmpeg allowance; plan maintenance around active tasks.
 
-## Upgrading existing s-01 and s-02 servers
+## Scope
 
-Schedule separate console windows. Keep the VPN on `s-01` available while
-upgrading `s-02` first. If `s-02` is unreachable, check the provider console,
+- Example host names: `gc-02`, `s-02`, etc.
+- Existing-host root conversion: in-place LUKS2, followed by install-only boot configuration
+- Control machine: host where this repository is cloned
+
+## Which procedure do I need?
+
+| Situation | Procedure |
+| --- | --- |
+| Activate the machine you are sitting at | [Best practices: activate the machine you are sitting at](best-practices.md#workflow-activate-the-machine-you-are-sitting-at) |
+| Activate one remote machine | [Safe remote activation](#safe-remote-activation) |
+| Roll out one reviewed revision to all reachable clients | [Release to reachable machines](#release-to-reachable-machines) |
+| Upgrade the central servers | [Upgrading the central servers](#upgrading-the-central-servers-h-01-and-s-02) |
+| Update an LX-Annotate host | [Updating an existing LX-Annotate host](#updating-an-existing-lx-annotate-host) |
+| Install a new machine | [Add a new host](#add-a-new-host) |
+| A switch failed | [Best practices: find out why a switch failed](best-practices.md#workflow-find-out-why-a-switch-failed) |
+
+Record every activation in the [deployment log](deployment-log.md).
+
+## Upgrading the central servers (h-01 and s-02)
+
+h-01 is the AGLNet OpenVPN server (`172.16.255.1`) since 2026-12-16; s-01 is
+now a VPN client and no longer belongs to this procedure.
+
+Schedule separate console windows (the Hetzner console for h-01). Keep the VPN
+on `h-01` available while upgrading `s-02` first. If `s-02` is unreachable, check the provider console,
 instance identity, public ingress target and authoritative Keycloak database
 before powering it on. Public DNS and a working login page cannot identify the
 backend. Keep a superseded instance offline.
@@ -35,7 +58,7 @@ backend. Keep a superseded instance offline.
    A live-switch watchdog cannot recover a failed disk unlock.
 5. After an attended reboot, check storage, failed units and a fresh SSH login.
    Verify Keycloak login and database continuity on `s-02`, then test VPN
-   connectivity from a separate client after upgrading `s-01`. If boot fails,
+   connectivity from a separate client after upgrading `h-01`. If boot fails,
    select the previous compatible generation at the console. Rolling back a
    generation leaves database changes in place.
 
@@ -162,12 +185,6 @@ The refusal names the units and the safe route. It admits only:
 `safe-switch` for those hosts. The guard ships in the incoming generation, so
 it protects every switch from the first generation that contains it.
 
-## Scope
-
-- Example host names: `gc-02`, `s-02`, etc.
-- Existing-host root conversion: in-place LUKS2, followed by install-only boot configuration
-- Control machine: host where this repository is cloned
-
 ## Production Source And Temporary-File Policy
 
 LuxNix is a fleet repository: shared modules and defaults can affect every
@@ -241,6 +258,14 @@ verified. Preserve structured deployment and acceptance logs, but move them to
 the approved audit-log location rather than leaving them in `/tmp`.
 
 ## Updating an existing LX-Annotate host
+
+> **Check the pinned LX-Annotate version first.** The shared wheel runtime
+> refuses a downgrade (`Refusing shared-runtime downgrade`), because the
+> database may already have the newer schema. Build only from a branch that
+> pins the version the host runs or a newer one:
+> `systemctl show -p ExecStart lx-annotate-wheel-runtime.service` shows the
+> running version, and `nix eval --raw '.#nixosConfigurations.<host>.config.systemd.services.lx-annotate-wheel-runtime.serviceConfig.ExecStart'`
+> the version of the checkout.
 
 Use `nixos-rebuild switch` for a persistent live update after the source, build,
 connectivity, and target checks above. Run on the explicitly selected host from
