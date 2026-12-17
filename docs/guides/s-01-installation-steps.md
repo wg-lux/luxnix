@@ -1,5 +1,10 @@
 # s-01 fresh installation: log and remaining steps (2026-12-16)
 
+> **Superseded.** This installation hung at first boot (it waited for a resume
+> device). s-01 was reinstalled the same evening; see the
+> [reinstallation log](s-01-ssh-deployment-log.md). The remaining steps below are
+> kept as history and are not the current plan.
+
 > Dated operator log for one fresh installation of s-01 onto its own system disk.
 > The general procedure is the [fresh installation quickstart](https://github.com/wg-lux/luxnix/blob/main/docs/boot-storage-quickstart.md#fresh-installation)
 > and [Getting Started](https://github.com/wg-lux/luxnix/blob/main/docs/getting-started.md#continue-a-fresh-installation). Where they differ, follow them.

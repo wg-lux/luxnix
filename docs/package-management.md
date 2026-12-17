@@ -42,7 +42,9 @@ The GitHub CLI is a Home Manager program (`cli.programs.gh`, enabled for
 Claude Code is a per-user Home Manager program too (`cli.programs.claude-code`,
 enabled per home through `host_home_cli`). It installs only the package and
 leaves `~/.claude/settings.json` and `CLAUDE.md` unmanaged, because Claude Code
-writes those files itself. Existing bundle
+writes those files itself. Its package comes from `nixpkgs-unstable`; see
+[a newer version than the stable channel](#a-newer-version-than-the-stable-channel).
+Existing bundle
 names remain supported. A role contribution is a package list, not a role-enable
 switch: keep it inside `mkIf cfg.enable` in Nix, or in the intended inventory group.
 Use distinct group keys so membership in several groups retains all contributions.
@@ -94,6 +96,45 @@ Do not repeat bundle contents in a host file. The package aggregator removes
 identical derivations appearing in multiple scopes; it does not resolve two
 different versions exposing the same executable. Choose one package version at
 its source instead of relying on installation order or ignoring collisions.
+
+## A newer version than the stable channel
+
+The fleet follows `nixos-26.05`. When a stable package is too old, take that
+one package from the locked `nixpkgs-unstable` input inside the module that
+owns it, and fail the build if the version requirement is not met. Do not
+switch the whole host to unstable.
+
+Example: the Obsidian integration of Claude Code needs version 2.1.281 or
+newer, while `nixos-26.05` ships 2.1.223.
+`modules/home/cli/programs/claude-code/default.nix` therefore uses:
+
+```nix
+unstablePkgs = import inputs.nixpkgs-unstable {
+  system = pkgs.stdenv.hostPlatform.system;
+  config.allowUnfree = true;
+};
+# option default: cli.programs.claude-code.package = unstablePkgs.claude-code;
+assertions = [{
+  assertion = versionAtLeast cfg.package.version "2.1.281";
+  message = "... the Obsidian integration needs 2.1.281 or newer.";
+}];
+```
+
+The version changes only when the lock file changes. Check what an update
+would bring before you run it, then update only that input:
+
+```bash
+nix eval --raw '.#nixosConfigurations.gc-06.config.home-manager.users.admin.programs.claude-code.package.version'
+nix flake update nixpkgs-unstable
+```
+
+Updating `nixpkgs-unstable` also moves the other packages taken from it (Ollama,
+llama.cpp, devenv). Evaluate and build all affected hosts before you commit the
+new `flake.lock`. Claude Code's built-in updater stays disabled; new versions
+arrive only through the lock file.
+
+The same pattern is used for Ollama (`modules/nixos/services/ollama`) and
+llama.cpp (`modules/nixos/services/glm-5-2`).
 
 ## Custom flakes and local packages
 
