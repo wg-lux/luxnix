@@ -14,7 +14,7 @@ from pydantic import AnyHttpUrl
 
 from .auth import KeycloakTokenVerifier
 from .config import settings
-from .tools import context, features, repos, search
+from .tools import context, features, recall, repos, search
 
 instructions = (
     "Read-only, progressively disclosed development context for explicitly allowlisted "
@@ -95,6 +95,21 @@ def find_symbol(repo: str, symbol: str, max_results: int = 20) -> dict[str, obje
 def get_related_tests(repo: str, path: str, max_results: int = 20) -> dict[str, object]:
     """Find test files related to a source path, returning compact provenance."""
     return search.get_related_tests(repo, path, max_results)
+
+
+@mcp.tool()
+def recall_features(repo: str, query: str, max_results: int = 5) -> dict[str, object]:
+    """Recall prior decisions, evidence and blockers for files or terms before searching code.
+
+    Reads feature YAML committed at HEAD, not deployed readiness.
+    """
+    return recall.recall_features(repo, query, max_results)
+
+
+@mcp.tool()
+def get_committed_requirement(repo: str, feature_id: str, requirement_id: str) -> dict[str, object]:
+    """Retrieve one recalled requirement from committed YAML with acceptance and evidence."""
+    return recall.get_committed_requirement(repo, feature_id, requirement_id)
 
 
 @mcp.tool()

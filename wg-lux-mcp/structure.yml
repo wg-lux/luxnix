@@ -13,6 +13,9 @@ entrypoints:
   - name: repository-boundary
     file: src/wg_lux_mcp/repo.py
     purpose: Enforce sensitive-path exclusions and bounded committed-blob access independently of repository allowlisting.
+  - name: feature-recall
+    file: src/wg_lux_mcp/tools/recall.py
+    purpose: Rank and retrieve feature requirements from committed YAML, separate from deployed feature state.
   - name: server
     file: src/wg_lux_mcp/asgi.py
     purpose: Inspect server ownership and interfaces.

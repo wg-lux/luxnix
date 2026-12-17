@@ -39,6 +39,8 @@ Test with the MCP Inspector or the SDK client.
 - `search_code`: find ranked code matches with repository, commit, path, and line provenance.
 - `find_symbol`: locate Python definitions by simple or class-qualified name.
 - `get_related_tests`: find tests related to a source file without returning their full contents.
+- `recall_features`: rank feature requirements committed at HEAD for file paths or terms.
+- `get_committed_requirement`: retrieve one recalled requirement with acceptance and evidence.
 - `get_agent_guidance`: retrieve concise durable operating rules.
 - `search_project_context`: search architecture, decisions, current work, and references.
 - `get_current_work`: retrieve the structured active-work checkpoint.
@@ -91,6 +93,11 @@ NixOS-generated `/etc/wg-lux/features/providers.json`. Immutable specifications 
 from the exact deployed package outputs; current work and assessments come from
 `/var/lib/wg-lux/features`. The tools are read-only and never fall back to a checkout.
 Repository mounts remain available only to the separate development-context tools.
+
+`recall_features` and `get_committed_requirement` are such development-context tools.
+They read `feature-tracking/*.yml` and `feature-tracking/done/*.yml` at HEAD and return
+commit, path and line provenance. Uncommitted assessments, agent locks and messages are
+not visible; use the repository's own `feature-tracking/tracker.py` for those.
 
 ## Production
 

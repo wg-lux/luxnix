@@ -62,4 +62,5 @@ Invariants:
 - Feature YAML remains authoritative for intent, readiness, requirements, and evidence.
 - Default feature retrieval excludes detailed evidence and tracking history.
 - Requirement and evidence retrieval are separate, bounded operations.
+- Recall reads committed feature YAML as repository context and never reports it as deployed state.
 - MCP never changes assessments, locks, messages, or tracker files.
