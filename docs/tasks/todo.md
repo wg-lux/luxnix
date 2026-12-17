@@ -44,7 +44,30 @@ Order matters: make the checks trustworthy first, then require them.
   - `main`: the `protect-main` ruleset requires a pull request with 0 approvals
     and no checks; require the checks and one maintainer approval, matching
     BRANCHING.md.
-- [ ] **Self-hosted runner: decide only if hosted runners prove too small.**
+- [x] **Self-hosted runner on s-01, isolated container** (decided 2026-12-17):
+  `services.luxnix.ciRunner`, enabled on s-01, not registered yet. See
+  `docs/ci.md#self-hosted-runner-on-s-01`.
+- [ ] **First workflow on the s-01 runner**: NixOS VM tests or full system
+  builds, `push` and same-repository pull requests only, after the runner is
+  registered and "Require approval for all outside collaborators" is checked.
+- [ ] **Second runner on gs-01** for redundancy, same module, once gs-01 is
+  reachable over the VPN again.
+- [ ] **Runner registration token is placed by hand.** The controller vault only
+  generates passwords; it cannot store tokens issued by GitHub. Decide whether
+  such secrets go to sops-nix (`docs/sops-application-secrets.md`) or to a new
+  external secret type in the vault.
+- [ ] **Hub site defaults without NVIDIA.** `group_vars/gpu_client.yml` mixes
+  hub transfer defaults (Vault AppRole, mTLS, node provisioning, tunnel) with
+  NVIDIA settings, and `enroll_reachable_hub_sites.yml`,
+  `deliver_hub_enrollment.yml`, `rotate_hub_enrollment.yml`,
+  `scripts/vault/site_enrollment_preflight.py` and the wizard expect
+  `gpu_client`. Move the transfer defaults into a GPU-independent group and
+  update those consumers, so s-01 (AMD graphics) can send to the gs-02 hub.
+  Generated output of the existing gc-* hosts must stay identical.
+
+Earlier notes on the runner decision:
+
+- [x] **Self-hosted runner: decide only if hosted runners prove too small.**
   The matrix above should fit GitHub's hosted runners. A self-hosted runner is
   worth it later for full system builds or NixOS VM tests. Constraints if we do
   it:

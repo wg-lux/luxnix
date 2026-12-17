@@ -40,6 +40,22 @@ key fingerprints and certificate fingerprints are fine.
 
 ## Entries
 
+### 2026-12-17 s-01: LX-Annotate and CI runner configured, not activated
+
+- **Who and where:** maintainers, in the repository (no change on s-01 yet).
+- **Source:** pull request into `prototype` from
+  `feature/s-01-lx-annotate-ci-runner`.
+- **Result:** s-01 joins `endoreg_client` with the center key
+  `university_hospital_wuerzburg` (wheel mode, CPU video encoding) and gets the
+  self-hosted CI runner in an isolated container. The configuration evaluates
+  and builds; nothing is activated.
+- **Checks after:** `nix build` of s-01; runner firewall rules exercised in a
+  throwaway network namespace on gc-06.
+- **Follow-up:** the step-by-step plan in the
+  [s-01 log](guides/s-01-ssh-deployment-log.md#next-steps-updated-2026-12-17):
+  activation at the console, host key, VPN files, controller vault on gs-02,
+  secret sync, VPN-only SSH, runner registration.
+
 ### 2026-12-17 gc-06: lx-annotate downgrade refused
 
 - **Who and where:** operator, at the gc-06 console (`nh os switch`).

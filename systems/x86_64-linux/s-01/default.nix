@@ -27,10 +27,47 @@
     };
 
     desktop.enable = true;
-    endoreg-client.enable = false;
+
+    endoreg-client = {
+      api = {
+        djangoAllowedHosts = [
+          "localhost"
+          "127.0.0.1"
+          "172.16.255.106"
+          "172.16.255.230"
+        ];
+        httpProtocol = "https";
+        language = "en-us";
+        logLevel = "WARNING";
+        maxRequestSize = "50G";
+        settingsProfile = "prod";
+      };
+
+      centralNodes = [
+        "gs-02"
+      ];
+      defaultCenterKey = "university_hospital_wuerzburg";
+      enable = true;
+    };
   };
 
   services = {
+    luxnix = {
+      ciRunner = {
+        enable = true;
+        externalInterface = "eno1";
+        labels = [
+          "luxnix"
+          "s-01"
+        ];
+      };
+
+      lxAnnotateLocal.runtime = {
+        mode = "wheel";
+        monitoring.enable = true;
+      };
+    };
+
     ssh = {
       authorizedKeys = [
         "from=\"172.16.255.22\",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHBcw5O7SQuLHz9mNyCAGFZgqQS/gUkrUfKBslRGOwX/ admin@gs-02"
@@ -288,6 +325,16 @@
       traefikHostDomain = "traefik.endo-reg.net";
       traefikHostIp = "172.16.255.12";
       transferCaPath = "/var/lib/lx-annotate/ssl/transfer_ca.crt";
+
+      virtualization = {
+        enable = true;
+        kvm = { };
+        podman = { };
+        supportedArchitectures = [ ];
+        userGroups = [ ];
+        vfio = { };
+      };
+
       vpnSubnet = "172.16.255.0/24";
     };
 
@@ -297,7 +344,7 @@
       operation = "boot";
     };
 
-    nvidia-prime.enable = false;
+    nvidia-prime.enable = lib.mkForce false;
 
     packages = {
       machine = [

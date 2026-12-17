@@ -97,6 +97,9 @@ entrypoints:
 - name: lx-package-channel
   file: services/lx-package-channel/default.nix
   purpose: Opt-in static lx-package-channel/1 host (Nginx, mandatory hub mTLS client certificates, CRL gate, GET only) with a stdlib-only operator publisher; additional package source beside shipped wheels and ZIP sharing.
+- name: ci-runner
+  file: services/ci-runner/default.nix
+  purpose: Opt-in self-hosted GitHub Actions runner in an isolated NixOS container (private network, no host bind mounts except the one-time registration token, no route to VPN, LAN or host; build users limited to DNS and public destinations).
 - name: client-profile
   file: profiles/endoreg-client/default.nix
   purpose: Inspect client profile ownership and interfaces.
