@@ -85,6 +85,18 @@ Order matters: make the checks trustworthy first, then require them.
 - [ ] After the first `prototype` → `main` merge, tag it `v<YYYY.MM.DD>` and
   rename the old "Unreleased — 2026-11-02" heading in `docs/changelog.md`.
 
+## s-01
+
+- [ ] **Revert s-01 LAN SSH** once s-01 is enrolled in AGLNet and
+  `devenv shell check-connectivity s-01` passes from gs-02 over the VPN:
+  remove `ssh.network.lanSources` from `ansible/inventory/host_vars/s-01.yml`,
+  regenerate with Autoconf, and activate with `devenv shell safe-switch s-01`.
+  Then confirm from gc-06 that `192.168.178.41:22` no longer answers. The
+  exception (2026-12-16) lets the local wired network `192.168.178.0/24` reach
+  SSH outside the VPN; every build of s-01 prints a warning while it is set.
+  Keep the `services.ssh.network.lanSources` option for the next bootstrap,
+  or remove it if no host uses it.
+
 ## Branches
 
 - [ ] Decide about `fix/vpn-only-keycloak-postgres` (3b0c3764, maxhild): its

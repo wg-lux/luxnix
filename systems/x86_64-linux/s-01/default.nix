@@ -30,9 +30,15 @@
   };
 
   services = {
-    ssh.authorizedKeys = [
-      "from=\"172.16.255.22\",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHBcw5O7SQuLHz9mNyCAGFZgqQS/gUkrUfKBslRGOwX/ admin@gs-02"
-    ];
+    ssh = {
+      authorizedKeys = [
+        "from=\"172.16.255.22\",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHBcw5O7SQuLHz9mNyCAGFZgqQS/gUkrUfKBslRGOwX/ admin@gs-02"
+      ];
+      network.lanSources = [
+        "192.168.178.0/24"
+      ];
+    };
+
     wg-lux-mcp.enable = true;
   };
 

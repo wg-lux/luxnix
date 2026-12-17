@@ -1,5 +1,22 @@
 # Operator change notes
 
+## 2026-12-17 — CI gates, temporary s-01 LAN SSH, VPN certificate guide
+
+- **CI now finishes and judges only new failures.** Flake evaluation runs in
+  four shards (`scripts/flake-eval.py`) and also covers Home Manager
+  configurations; the Python job fails only on failures outside
+  `tests/ci-known-failures.txt`. See [Continuous integration](ci.md).
+- **Encrypted-storage checks do not block guarded services** since 183acbd8
+  (2026-12-04): a service starts even when its storage check fails. The
+  `operator-storage-migration` VM test fails on this. Decision pending in
+  [issue #174](https://github.com/wg-lux/luxnix/issues/174); treat a failed
+  `luxnix-storage-check-*` unit as a stop signal until it is resolved.
+- **s-01 accepts SSH from `192.168.178.0/24`** outside the VPN
+  (`services.ssh.network.lanSources`) until it is enrolled in AGLNet; every
+  build warns while it is set. It is removed after enrollment.
+- **Enroll a VPN client step by step** with the CA on a separate drive:
+  [AGLNet VPN certificates](guides/aglnet-vpn-certificates.md).
+
 ## 2026-12-16 — Fresh-install boot fix, h-01 VPN server, git and Claude Code
 
 - **Fresh-install layout boots without waiting for a swap disk.** Machines

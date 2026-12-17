@@ -153,6 +153,9 @@ inventory instead.
 
 ### Enroll a VPN client
 
+For a worked, command-by-command walkthrough (CA on a separate drive), see
+[AGLNet VPN certificates, step by step](guides/aglnet-vpn-certificates.md).
+
 Run `devenv shell luxnix wizard network` on the machine named in each step.
 The wizard uses the standard AGLNet subnet topology, service and file paths.
 It reads the checkout's inventory and `aglnet_conf`. Reconcile any overrides
