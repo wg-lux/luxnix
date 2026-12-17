@@ -39,6 +39,10 @@ host_services:
   luxnix.ollama.enableModelBootstrap: "true"
   luxnix.ollama.models: '[ "gemma4:e2b" ]'
 
+host_nixos:
+  luxnix.packages.machine:
+    - "pkgs.obsidian"
+
 host_luxnix:
   # Live inspection confirmed the inherited legacy LUKS images are absent.
   storage.operatorUnlocked.layout: '"boot-luks"'

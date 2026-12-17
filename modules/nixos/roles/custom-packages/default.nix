@@ -85,6 +85,7 @@ let
       protonmail-bridge-gui
       protonmail-desktop
       proton-pass
+      proton-authenticator
       planify
     ]
     ++ optionals cfg.hardwareAcceleration [

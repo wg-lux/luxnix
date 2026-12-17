@@ -23,6 +23,7 @@
     custom-packages = {
       cloud = true;
       enable = true;
+      protonmail = true;
     };
 
     desktop.enable = true;
@@ -297,7 +298,13 @@
     };
 
     nvidia-prime.enable = false;
-    packages.shared = [ ];
+
+    packages = {
+      machine = [
+        pkgs.obsidian
+      ];
+      shared = [ ];
+    };
 
     storage.operatorUnlocked = {
       bindMounts = lib.foldl' lib.recursiveUpdate { } [

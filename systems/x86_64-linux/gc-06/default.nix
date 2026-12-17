@@ -427,7 +427,12 @@
       operation = "boot";
     };
 
-    packages.shared = [ ];
+    packages = {
+      machine = [
+        pkgs.obsidian
+      ];
+      shared = [ ];
+    };
 
     storage.operatorUnlocked = {
       bindMounts = { };
