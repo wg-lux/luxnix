@@ -93,6 +93,8 @@ definition_of_done:
   category: functionality
   title: WP-LN-02 Boot dispatch requires a viable worker and truthful completion semantics
   acceptance:
+  - The persistent timer owns boot and hourly dispatch. The service has no direct target installation
+    and reports failures independently of the web runtime switch.
   - Boot-time HLS dispatch cannot run before Redis and the FFmpeg queue worker are ready to accept work.
   - A dispatcher exit code means only dispatch success and is not used as evidence that artifacts became
     READY.
@@ -109,12 +111,15 @@ definition_of_done:
     status: blocked
     evidence:
     - kind: code
-      reference: modules/nixos/services/lx-annotate-local/subservices/lx-annotate-hls-backfill.nix:6-34;
-        modules/nixos/services/lx-annotate-local/subservices/lx-annotate-preflight.nix:8-37; modules/nixos/services/lx-annotate-local/scripts.nix:786-801
-      note: The boot oneshot completes after enqueueing and precedes the worker startup chain.
-    note: Current systemd ordering allows an entirely green boot while dispatched HLS work later fails.
-    assessed_by: codex-gc10-hls-investigate
-    assessed_at: '2026-09-02T09:00:00Z'
+      reference: modules/nixos/services/lx-annotate-local/subservices/lx-annotate-hls-backfill.nix
+      note: The timer dispatches after boot and hourly. The service requires Redis and the FFmpeg worker.
+    - kind: test
+      reference: tests/lx-annotate/test_hls_startup_ordering.py
+      note: Nine tests passed including timer ownership, worker ordering, import deferral and error propagation.
+    note: A missing source failed the gc-10 switch after migration and the runtime rejected a downgrade.
+      Timer-only dispatch allowed the forward switch. Cold boot and broker failure tests remain outstanding.
+    assessed_by: codex-release-1216-k47
+    assessed_at: '2026-12-16T17:06:27Z'
 - id: hls_reconciliation_and_acceptance_gate
   category: operations
   title: WP-LN-03 Hosts reconcile HLS state and gate readiness on terminal evidence

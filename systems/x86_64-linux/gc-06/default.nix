@@ -116,6 +116,7 @@
         remoteAccess.sshTunnel.enable = true;
 
         runtime = {
+          activationAcceptance.enable = true;
           ffmpegWorker.cudaVisibleDevices = "0";
           hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";
           llm.model = "gemma4:e2b";
