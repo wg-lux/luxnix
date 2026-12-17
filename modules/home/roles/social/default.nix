@@ -14,7 +14,6 @@ in
 
   config = mkIf cfg.enable {
     programs = {
-      # shotwell.enable = true;
     };
   };
 }

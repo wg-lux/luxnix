@@ -64,7 +64,3 @@ For the study-site playbook, see [LX-Annotate rollout to study machines](../../d
   validation, normally invoked through `check-connectivity`.
 - [`deploy_secrets.yml`](deploy_secrets.yml): dedicated sensitive deployment,
   normally invoked through `sync-secrets`.
-
-`managed-update-luxnix.yml` is currently incomplete and has no canonical
-wrapper. Do not treat it as the supported update workflow until its behavior,
-risk classification, and tests are completed.

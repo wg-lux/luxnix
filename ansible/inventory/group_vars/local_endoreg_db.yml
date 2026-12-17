@@ -1,4 +1,0 @@
-group_roles:
-  postgres.default.enable: "true"
-group_services: {}
-group_luxnix: {}
