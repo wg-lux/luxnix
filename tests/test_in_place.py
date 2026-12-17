@@ -947,3 +947,21 @@ def test_swap_rejects_mounted_open_or_nonpartition_targets(tmp_path, swap_comman
     with pytest.raises(in_place.InPlaceError):
         in_place.prepare_swap("/dev/swap", tmp_path, approved_kind="swap")
     assert [cmd[0] for cmd in commands] == ["lsblk"]
+
+
+@pytest.mark.parametrize("failure", ["open", "verify", "mkswap", "signature"])
+def test_failed_swap_only_closes_its_own_mapping(tmp_path, swap_commands, monkeypatch, failure):
+    commands, results = swap_commands
+    run = in_place.run
+
+    def fail(*args, **kwargs):
+        if args[0] == failure or args[:2] == ("cryptsetup", failure):
+            raise in_place.InPlaceError("injected failure")
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(in_place, "run", fail)
+    monkeypatch.setattr(boot, "verify_unlock", lambda key: fail("verify"))
+    results["/dev/mapper/cryptswap"] = ""
+    with pytest.raises(in_place.InPlaceError):
+        in_place.prepare_swap("/dev/swap", tmp_path, approved_kind="swap")
+    assert (commands[-1] == ("cryptsetup", "close", "cryptswap")) == (failure != "open")

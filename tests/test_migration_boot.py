@@ -1058,6 +1058,7 @@ def test_prepare_uses_fresh_artifacts_and_preserves_stage_gates(
         boot.main(invocation)
         assert len(set(built)) == 2
         assert ("LoaderEntryOneShot" in variables) is apply
+    assert all(not output.parent.exists() for output in built)
     assert not any("set-default" in call or "reboot" in call for call in calls)
 
 
@@ -1073,7 +1074,7 @@ def test_prepare_requires_local_target_and_explicit_console_trust(monkeypatch, e
 
 @pytest.mark.parametrize("changed_source", [False, True])
 def test_prepare_builds_reviewed_bundle_before_privileged_staging(
-    local_bundle, monkeypatch, spec, changed_source
+    local_bundle, monkeypatch, spec, changed_source, capsys
 ):
     command, bundle, args, variables, calls = local_bundle
     spec.update(boot_trust="local-console", console="tty1")
@@ -1102,8 +1103,10 @@ def test_prepare_builds_reviewed_bundle_before_privileged_staging(
         assert error.value.code == 1
         assert "LoaderEntryOneShot" not in variables
         assert not calls
+        assert boot.recovery_access(unsigned) not in capsys.readouterr().out
     else:
         boot.main(invocation)
+        assert boot.recovery_access(unsigned) in capsys.readouterr().out
         assert "LoaderEntryOneShot" in variables
         monkeypatch.setattr(boot.shutil, "copyfile", lambda *a: pytest.fail("unnecessary copy"))
         approved = []

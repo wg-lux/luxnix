@@ -17,12 +17,15 @@ class LocalRecords:
 
     def __init__(self, vault, names):
         self.key = kv.private_file(vault.key)
-        root = Path(vault.dir) / "secrets"
+        directory = Path(vault.dir).expanduser()
+        root = directory.resolve(strict=True) / "secrets"
         self.files = {}
         digest = hashlib.sha256()
         for name in names:
             (item,) = (s for s in vault.secrets if s.name == name)
             path = Path(item.file).expanduser()
+            if path.is_relative_to(directory):
+                path = root.parent / path.relative_to(directory)
             if (
                 item.secret_type not in {"password", "system_password"}
                 or path.name != name

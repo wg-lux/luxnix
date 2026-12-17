@@ -44,7 +44,8 @@ def test_vpn_host_options_are_derived_instead_of_repeated_in_group_vars() -> Non
     merged = inventory.export_merged_host_vars("s-01")["group_luxnix"]
 
     assert ".ip_vpn:" not in group_vars
-    assert merged["generic_settings.network.hosts.s_01.ip_vpn"] == '"172.16.255.1"'
+    assert merged["generic_settings.network.hosts.s_01.ip_vpn"] == '"172.16.255.11"'
+    assert merged["generic_settings.network.hosts.h_01.ip_vpn"] == '"172.16.255.1"'
     assert merged["generic_settings.network.hosts.c_01.ip_vpn"] == '"172.16.255.131"'
 
 
@@ -80,8 +81,28 @@ def test_inventory_rejects_a_second_vpn_address_source(tmp_path) -> None:
         AnsibleInventory.load_from_hosts_ini(hosts, subnet="10.20.30.")
 
 
-def test_h01_has_independent_home_and_remote_configuration() -> None:
-    home_vars = load_home_host_vars(INVENTORY_PATH.parent)
+def test_h01_is_the_remote_vpn_server_with_default_home_groups() -> None:
+    inventory = INVENTORY_PATH.read_text()
+    home_hosts = yaml.safe_load(
+        (REPO_ROOT / "ansible/inventory/home-hosts.yml").read_text()
+    )["hosts"]
+    home_vars = load_home_host_vars(REPO_ROOT / "ansible/inventory")
+    shared = yaml.safe_load(
+        (REPO_ROOT / "ansible/inventory/group_vars/all/30-nix.yml").read_text()
+    )["group_luxnix"]
+    sections: dict[str, list[str]] = {}
+    current = None
+    for line in inventory.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line.startswith("[") and line.endswith("]"):
+            current = sections.setdefault(line[1:-1], [])
+        elif line and current is not None:
+            current.append(line.split()[0])
+
+    assert "h-01 ansible_host=172.16.255.1" in inventory
+    assert sections["openvpn_host"] == ["h-01"]
+    assert shared["generic_settings.network.serviceHosts.openvpn"] == '"h-01"'
+    assert home_hosts["h-01"] == {}
     assert "h-01" in home_vars
 
     # During VPN cutover hosts.ini shares a reservation. Resolve Ansible

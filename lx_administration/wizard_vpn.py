@@ -11,6 +11,7 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -319,6 +320,30 @@ def request_key(host):
     print(f"Send only {path} to the CA operator. CSR SHA256: {csr_digest(csr)}")
 
 
+def install_credentials(files, replace):
+    """Stage under the VPN directory lock and commit the certificate last."""
+    with tempfile.TemporaryDirectory(dir=VPN) as directory:
+        stage = Path(directory)
+        for name, data in files.items():
+            save(stage / name, data)
+        created = []
+        try:
+            for name in files:
+                if name != "crt.crt":
+                    os.link(stage / name, VPN / name)
+                    created.append(name)
+            cert = stage / "crt.crt"
+            if replace:
+                cert.replace(VPN / cert.name)
+            else:
+                os.link(cert, VPN / cert.name)
+        except BaseException:
+            for name in reversed(created):
+                if (VPN / name).samefile(stage / name):
+                    (VPN / name).unlink()
+            raise
+
+
 def credentials(host, install=False):
     incoming = VPN / "incoming"
     if install:
@@ -353,11 +378,12 @@ def credentials(host, install=False):
     if replace:
         print("Replace the previous certificate only. Keep the existing private key.")
     approve("install", host)
+    files = {"crt.crt": cert.public_bytes(ser.Encoding.PEM)}
     if "ca.pem" in pending:
-        save(VPN / "ca.pem", ca.public_bytes(ser.Encoding.PEM))
+        files["ca.pem"] = ca.public_bytes(ser.Encoding.PEM)
     if "tls.pem" in pending:
-        save(VPN / "tls.pem", tls)
-    save(target, cert.public_bytes(ser.Encoding.PEM), replace=replace)
+        files["tls.pem"] = tls
+    install_credentials(files, replace)
     print("Installed. Choose 5 → connect from a local console to start or restart the client.")
 
 

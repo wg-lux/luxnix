@@ -126,12 +126,19 @@ def prepare(spec: dict, device: str | None) -> str | None:
     media.privileged("udevadm", "settle", "--timeout=15")
     media.privileged("sfdisk", "--verify", str(link))
     partition = Path(f"{link}-part1")
+
+    def partition_matches(name: str) -> bool:
+        try:
+            return name == str(partition.resolve(strict=True))
+        except OSError:
+            return False
+
     layout = recheck()
     if (
         len(layout) != 2
         or layout[1]["partn"] != 1
         or layout[1]["fstype"]
-        or layout[1]["name"] != str(partition.resolve(strict=True))
+        or not partition_matches(layout[1]["name"])
         or layout[1]["size"] <= media.MIN_FREE
     ):
         raise ValueError("Unexpected USB partition layout. No filesystem created.")
@@ -142,7 +149,7 @@ def prepare(spec: dict, device: str | None) -> str | None:
         len(final) != 2
         or final[1]["label"] != LABEL
         or final[1]["fstype"] != "ext4"
-        or final[1]["name"] != str(partition.resolve(strict=True))
+        or not partition_matches(final[1]["name"])
     ):
         raise ValueError("Unexpected USB filesystem after formatting.")
     media.privileged("e2fsck", "-fn", str(partition))

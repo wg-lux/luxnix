@@ -5,3 +5,6 @@ host_home_luxnix:
 
 group_home_editors:
   programs.nixvim.enable: false
+
+host_home_cli:
+  cli.programs.claude-code.enable: true

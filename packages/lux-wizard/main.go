@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -68,8 +69,16 @@ func observeNetwork(c *catalog) {
 	}
 }
 
+var errCancelled = errors.New("cancelled, no draft created")
+
 func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 	scanner := bufio.NewScanner(in)
+	stop := func() (answers, error) {
+		if err := scanner.Err(); err != nil {
+			return answers{}, err
+		}
+		return answers{}, errCancelled
+	}
 	taken := map[string]bool{}
 	for _, v := range c.Taken {
 		taken[v] = true
@@ -137,7 +146,7 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 				return true
 			})
 			if cancelled {
-				return answers{}, scanner.Err()
+				return stop()
 			}
 		}
 		if a.Action == "network" || a.Action == "encrypt" {
@@ -161,7 +170,7 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 				return false
 			})
 			if cancelled {
-				return answers{}, scanner.Err()
+				return stop()
 			}
 			fmt.Fprintln(out, "  1  Edit host YAML in a private copy\n  2  Change the inventory address\n  3  Validate and regenerate with Autoconf\n  4  Continue its fresh installation")
 			if !c.InventoryOnly {
@@ -190,7 +199,7 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 				return false
 			})
 			if cancelled {
-				return answers{}, scanner.Err()
+				return stop()
 			}
 			if a.Action != "address" {
 				return a, nil
@@ -231,7 +240,7 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 			})
 		}
 		if cancelled {
-			return answers{}, scanner.Err()
+			return stop()
 		}
 		prompt := "Reserved address or last octet (" + c.Prefix + "…)"
 		suggestion := ""
@@ -272,7 +281,7 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 			return err == nil && ip.Is4() && strings.HasPrefix(s, c.Prefix) && ip.As4()[3] != 0 && ip.As4()[3] != 255 && !taken[s]
 		})
 		if cancelled {
-			return answers{}, scanner.Err()
+			return stop()
 		}
 		if a.Action == "address" || a.Action == "network" {
 			return a, nil
@@ -327,8 +336,7 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 		if len(servers) > 0 {
 			a.Server = choose("Central secrets server", servers, !p.Study)
 		} else if p.Study && !cancelled {
-			fmt.Fprintln(out, "Study enrollment needs an approved server and receiver in wizard-network.yml.")
-			continue
+			return answers{}, fmt.Errorf("study enrollment needs an approved server and receiver in wizard-network.yml")
 		} else if !cancelled {
 			fmt.Fprintln(out, "  Local Ansible Vault · no server required")
 		}
@@ -420,7 +428,7 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 			}
 		}
 		if cancelled {
-			return answers{}, scanner.Err()
+			return stop()
 		}
 		fmt.Fprintf(out, "\nReview  /  %s  ·  %s  ·  %s\n  Checkout  %s\n  Groups    %s\n", a.Host, a.Address, a.Purpose, a.Repo, strings.Join(p.Groups, ", "))
 		if a.Server == "" {
@@ -464,7 +472,7 @@ func interview(in io.Reader, out io.Writer, c catalog) (answers, error) {
 		case "r":
 			continue
 		default:
-			return answers{}, scanner.Err()
+			return stop()
 		}
 	}
 }
@@ -488,7 +496,7 @@ func transfer(in io.Reader, out io.Writer, mode string, run func(string, string)
 	phrase := "publish " + binding[:12]
 	fmt.Fprintf(out, "Confirm the displayed destination, backup and record list. Type %q to create missing records only › ", phrase)
 	scanner := bufio.NewScanner(in)
-	if !scanner.Scan() || scanner.Text() != phrase {
+	if !scanner.Scan() || strings.TrimSpace(scanner.Text()) != phrase {
 		return fmt.Errorf("cancelled")
 	}
 	if _, err = run("apply", binding); err != nil {
@@ -609,7 +617,14 @@ func main() {
 	}
 	observeNetwork(&c)
 	a, err := interview(os.Stdin, os.Stderr, c)
-	if err != nil || json.NewEncoder(os.Stdout).Encode(a) != nil {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		if errors.Is(err, errCancelled) {
+			os.Exit(3)
+		}
+		os.Exit(1)
+	}
+	if json.NewEncoder(os.Stdout).Encode(a) != nil {
 		os.Exit(1)
 	}
 }

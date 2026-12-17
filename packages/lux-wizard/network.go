@@ -36,7 +36,7 @@ func (p wired) inventory(out io.Writer) {
 	fmt.Fprintln(out, "host_nixos:")
 	fmt.Fprintln(out, "  networking.networkmanager.enable: 'true'")
 	field := func(key, value string) {
-		fmt.Fprintf(out, "  networking.networkmanager.ensureProfiles.profiles.lux-wired.%s: '%q'\n", key, value)
+		fmt.Fprintf(out, "  networking.networkmanager.ensureProfiles.profiles.lux-wired.%s: {__nix_string__: %q}\n", key, value)
 	}
 	field("connection.id", "lux-wired")
 	field("connection.type", "ethernet")
@@ -94,8 +94,18 @@ func (p wired) activate(run nmCommand) error {
 	return nil
 }
 
+// Do not prefetch input for the next process (inventory or nmcli).
+type promptReader struct{ io.Reader }
+
+func (r promptReader) Read(p []byte) (int, error) {
+	if len(p) > 1 {
+		p = p[:1]
+	}
+	return r.Reader.Read(p)
+}
+
 func network(in io.Reader, out, result io.Writer, run nmCommand) error {
-	scan := bufio.NewScanner(in)
+	scan := bufio.NewScanner(promptReader{in})
 	ask := func(label string) string {
 		fmt.Fprintf(out, "\n  %s  › ", label)
 		if !scan.Scan() {
@@ -115,19 +125,15 @@ LuxNix  /  Networking     ·     :q cancels before confirmation
   6  Register a VPN client  ·  sign request or reserve server address
   7  Check VPN credentials and connectivity
   8  Renew or revoke a VPN certificate  ·  publish revocations`)
-	// Leave subsequent input for the separate inventory interview.
 	var mode string
 	for len(mode) != 1 || mode < "1" || mode > "8" {
-		fmt.Fprint(out, "\n  Choose 1–8  › ")
-		if _, err := fmt.Fscanln(in, &mode); err != nil {
-			if err == io.EOF {
-				return nil
-			}
-			mode = ""
+		words := strings.Fields(ask("Choose 1–8"))
+		if len(words) == 0 {
 			continue
 		}
+		mode = words[0]
 		if mode == ":q" || mode == "q" {
-			return nil
+			return scan.Err()
 		}
 	}
 	actions := map[string]string{

@@ -116,6 +116,7 @@
         remoteAccess.sshTunnel.enable = true;
 
         runtime = {
+          activationAcceptance.enable = true;
           ffmpegWorker.cudaVisibleDevices = "0";
           hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";
           llm.model = "gemma4:e2b";
@@ -331,7 +332,7 @@
               "s-01.intern"
             ];
             ip-local = "192.168.179.1";
-            ip-vpn = "172.16.255.1";
+            ip-vpn = "172.16.255.11";
             network-cluster = "L1";
             syncthing-id = "WTGG7YQ-AGGOG6H-PQPA54T-HQRCF4P-2T52JSI-OQTIBUG-JUCC45Y-MBCB4QS";
           };

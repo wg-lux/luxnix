@@ -547,10 +547,10 @@ def recovery_access(spec: dict) -> str:
 
 
 def build(args) -> None:
+    """Report recovery access only after verifying the reviewed RAM image and payload."""
     root = args.flake.resolve()
     spec = reviewed_spec(args, root, args.boot_trust, args.console)
     revision = spec["revision"]
-    print(recovery_access(spec))
     output = build_attribute(root, spec, "migrationBundle")
     images = list(output.glob("*.efi"))
     manifest = json.loads((output / "manifest.json").read_text())
@@ -568,6 +568,7 @@ def build(args) -> None:
     if getattr(args, "before_stage", None) and not args.sign:
         # The guide stages immediately. Reuse the verified Nix output directly.
         args.output = output
+        print(recovery_access(spec))
         return
     # Signing is only reachable for an image built above from the reviewed source.
     args.output.mkdir(parents=True, exist_ok=False)
@@ -595,6 +596,7 @@ def build(args) -> None:
             sb.run("sbverify", "--cert", keys / "db.pem", destination)
     else:
         shutil.copyfile(images[0], destination)
+    print(recovery_access(spec))
     print(
         json.dumps(
             {
@@ -632,23 +634,24 @@ def prepare(args) -> None:
             "Console-approved boot requires --allow-unverified-boot; "
             "for firmware-authenticated boot use build --boot-trust secure-boot --sign"
         )
-    if not args.before_stage:
-        directory = Path.home() / ".local/state/luxnix/migration-boot" / host
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        args.output = Path(tempfile.mkdtemp(prefix="build-", dir=directory)) / "bundle"
     args.boot_trust, args.console, args.sign = "local-console", "tty1", False
-    build(args)
-    args.bundle = args.output
     args.image = args.payload = args.sha256 = None
     if args.before_stage:
+        build(args)
         args.bundle = None
         args.image = args.output / "migration.efi"
         args.payload = args.output / "migration.squashfs"
         args.sha256 = digest(args.image)
         args.before_stage(image_spec(args.image), args.sha256)
-    local_stage(args)
-    if args.before_stage:
+        local_stage(args)
         return  # The guide verifies the entry before offering a restart.
+    directory = Path.home() / ".local/state/luxnix/migration-boot" / host
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="build-", dir=directory) as workspace:
+        args.output = Path(workspace) / "bundle"
+        build(args)
+        args.bundle = args.output
+        local_stage(args)
     if args.apply:
         print(
             "One-shot migration boot armed. Reboot when ready, approve BOOT UNVERIFIED "

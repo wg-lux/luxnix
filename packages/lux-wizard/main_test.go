@@ -16,12 +16,20 @@ func TestInterview(t *testing.T) {
 		{"1\nused\nserver-a\n1\n2\n\n\n\ny\n", answers{Purpose: "server", Host: "server-a", Address: "192.0.2.2", Repo: "/opt/lux"}},
 		{"site\nclient\n3\n/opt/lux\ny\n1\ninvalid key\ncenter_a\n\ny\n", answers{Purpose: "site", Host: "client", Address: "192.0.2.3", Repo: "/opt/lux", Center: "center_a", English: true, Server: "hub"}},
 		{"2\na\n3\n\ny\n1\nsite\ny\nr\n1\nb\n4\n\n\n\ny\n", answers{Purpose: "server", Host: "b", Address: "192.0.2.4", Repo: "/opt/lux"}},
-		{"1\n:q\n", answers{}}, {"1\na\n4\n\n\n\n", answers{}}, {"2\n", answers{}},
+		{"1\na\n4\n\n\n\nn\n", answers{}}, {"1\n:q\n", answers{}}, {"1\na\n4\n\n\n\n", answers{}}, {"2\n", answers{}},
 	} {
 		got, err := interview(strings.NewReader(tc.input), io.Discard, c)
-		if err != nil || !reflect.DeepEqual(got, tc.want) {
+		if (tc.want.Host == "" && err != errCancelled) || (tc.want.Host != "" && err != nil) || !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("got %+v (%v), want %+v", got, err, tc.want)
 		}
+	}
+}
+
+func TestMissingStudyServer(t *testing.T) {
+	c := catalog{Checkout: "/opt/lux", Prefix: "192.0.2.", Purposes: []purpose{{ID: "site", Study: true}}, Servers: []route{{Host: "other"}}}
+	_, err := interview(strings.NewReader("1\nclient\n3\n\n\n"), io.Discard, c)
+	if err == nil || !strings.Contains(err.Error(), "wizard-network.yml") {
+		t.Fatal(err)
 	}
 }
 
@@ -39,7 +47,7 @@ func TestTransfer(t *testing.T) {
 		ok                  bool
 	}{
 		{"preview", "", "preview", true}, {"verify", "", "verify", true}, {"apply", "yes", "preview", false},
-		{"apply", "publish 123456789abc", "preview apply verify", true},
+		{"apply", "publish 123456789abc  ", "preview apply verify", true},
 	} {
 		var steps []string
 		err := transfer(strings.NewReader(tc.answer), io.Discard, tc.mode, func(phase, binding string) (string, error) {
@@ -68,7 +76,6 @@ func TestExistingAndFirstMachine(t *testing.T) {
 		{"edit\nold\n5\n", "app", "old", ""},
 		{"new\n1\nnewhost\n\n\n\ny\n", "", "newhost", "192.0.2.2"},
 		{"first\n1\nnewhost\n\n\n\ny\n", "", "newhost", "192.0.2.2"},
-		{"edit\n:q\n", "", "", ""},
 	} {
 		var out strings.Builder
 		got, err := interview(strings.NewReader(tc.input), &out, c)
@@ -117,7 +124,7 @@ func TestDeferVPN(t *testing.T) {
 
 func TestQuitSettings(t *testing.T) {
 	got, err := interview(strings.NewReader("1\n1\nq\n2\n"), io.Discard, catalog{Existing: []string{"host"}})
-	if err != nil || !reflect.DeepEqual(got, answers{}) {
+	if err != errCancelled || !reflect.DeepEqual(got, answers{}) {
 		t.Fatal(got, err)
 	}
 }

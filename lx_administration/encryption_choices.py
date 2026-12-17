@@ -15,7 +15,10 @@ STEPS = {
     "resume": ("Continue without making another application copy.", ("migrate",)),
     "verify": ("Check the disk against the saved plan.", ("verify",)),
     "start-no-backup": ("Skip the local database and file copy. Recovery checks still run.", ("migrate",)),
-    "format-usb": ("Erase a disposable USB drive and verify one ext4 partition. Stops before encryption.", ("storage", "format-usb")),
+    "format-usb": (
+        "Erase a disposable USB drive and verify one ext4 partition. Stops before encryption.",
+        ("storage", "format-usb"),
+    ),
 }
 RAM_STEPS = {"start", "resume", "start-no-backup"}
 RAM_HINT = "Offer one-shot RAM boot and a separately confirmed reboot. Leave off for Secure Boot."
@@ -28,7 +31,7 @@ def usb_path(device: str) -> str:
 
 
 def device_args(step: str | None, device: str | None) -> list[str]:
-    if device is None:
+    if device is None or (not device.strip() and (step is None or STEPS[step][1][0] == "migrate")):
         return []
     if step == "format-usb":
         return ["--device", usb_path(device)]

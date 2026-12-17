@@ -33,7 +33,16 @@ nix-ld only through its explicit `extraLibraries` interface.
 | Repository development shell | `devenv/packages.nix` | Shell packages, not deployed system packages |
 
 The common role retains ownership of its small `roles.common.packages` baseline;
-it contributes that list through `luxnix.packages.roles.common`. Existing bundle
+it contributes that list through `luxnix.packages.roles.common`. The baseline
+includes `git`, so root, Ansible `become` and deployment checkouts have it on
+every host; per-user git settings stay in Home Manager (`cli.programs.git`).
+The GitHub CLI is a Home Manager program (`cli.programs.gh`, enabled for
+`group_home_cli`). It declares `gh` as git's credential helper because
+`gh auth login` cannot write the read-only, Home Manager-owned git config.
+Claude Code is a per-user Home Manager program too (`cli.programs.claude-code`,
+enabled per home through `host_home_cli`). It installs only the package and
+leaves `~/.claude/settings.json` and `CLAUDE.md` unmanaged, because Claude Code
+writes those files itself. Existing bundle
 names remain supported. A role contribution is a package list, not a role-enable
 switch: keep it inside `mkIf cfg.enable` in Nix, or in the intended inventory group.
 Use distinct group keys so membership in several groups retains all contributions.

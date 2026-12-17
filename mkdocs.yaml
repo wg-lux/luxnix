@@ -36,6 +36,7 @@ theme:
 docs_dir: ./docs
 exclude_docs: |
   vault-rebuild-ceremony-2026-08-11.md
+  tasks/
 
 plugins:
   - search:
@@ -66,6 +67,7 @@ nav:
       - Maintaining Documentation: documentation.md
       - Documentation Compose Example: docker-compose.md
       - Nix Quality: nix-quality.md
+      - Continuous Integration: ci.md
       - Autoconf and Local Inventory: autoconf.md
   - Architecture:
       - System Architecture: architecture.md
@@ -83,6 +85,7 @@ nav:
       - Hardware Setup: hardware-setup.md
       - Virtualization: virtualization-guide.md
       - SSH Host Identity: ssh-host-identity.md
+      - AGLNet VPN Certificates: guides/aglnet-vpn-certificates.md
       - Configuration Tests: testing-nixtests.md
       - NixOS Version Bump: nixos-version-bump.md
   - Services:
@@ -132,6 +135,8 @@ nav:
   - Diagnostics and Reviews:
       - Historical gc-02 Boot Repair (2026-11-04): guides/gc-02-boot-repair.md
       - Historical gc-10 Boot Review (2026-11-05): guides/gc-10-boot-applicability.md
+      - s-01 Fresh Installation Log (2026-12-16): guides/s-01-installation-steps.md
+      - s-01 SSH Deployment Log (2026-12-16): guides/s-01-ssh-deployment-log.md
       - gc-02 Memory Protection: guides/gc-02-memory-protection.md
       - CUDA Source Builds: guides/cuda-source-builds.md
       - Configuration Ownership Audit: guides/lx-annotate-configuration-ownership-audit.md

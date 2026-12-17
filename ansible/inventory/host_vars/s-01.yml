@@ -6,7 +6,11 @@ host_roles:
   aglnet.client.enable: "lib.mkForce false"
   ssh_access.dev_01.enable: "true"
 
-host_services: {}
+host_services:
+  # TEMPORARY: SSH from the local wired network until s-01 is enrolled in AGLNet.
+  # Remove after the VPN tunnel works (docs/tasks/todo.md, "Revert s-01 LAN SSH").
+  ssh.network.lanSources:
+    - "192.168.178.0/24"
 host_luxnix:
   generic_settings.hostPlatform: '"x86_64-linux"'
   generic_settings.systemStateVersion: '"23.11"'
@@ -29,6 +33,6 @@ host_luxnix:
     - "sd_mod"
   generic_settings.linux.supportedFilesystems:
     - "btrfs"
-  generic_settings.linux.resumeDevice: '"/dev/disk/by-label/nixos"'
+  generic_settings.linux.resumeDevice: '""'
   generic_settings.linux.kernelParams: []
   generic_settings.linux.kernelModulesBlacklist: []

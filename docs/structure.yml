@@ -37,12 +37,27 @@ entrypoints:
 - name: gc10-boot-applicability
   file: guides/gc-10-boot-applicability.md
   purpose: Historical read-only gc-10 boot staging assessment against live storage, generation and activation evidence.
+- name: s01-installation-steps
+  file: guides/s-01-installation-steps.md
+  purpose: Dated s-01 fresh installation log, signed offline cache, live-installer credential generation and remaining custody steps.
+- name: s01-ssh-deployment-log
+  file: guides/s-01-ssh-deployment-log.md
+  purpose: Dated s-01 reinstallation over SSH from gc-06, resume-device boot hang cause, action log, outcome and next tasks (gs-02 controller, AGLNet enrollment after the h-01 migration).
 - name: gc02-boot-repair
   file: guides/gc-02-boot-repair.md
   purpose: Historical evidence, credential flow and operator acceptance/recovery for the recovered gc-02 generation.
 - name: operator-change-notes
   file: changelog.md
-  purpose: Operator actions for storage workflow updates, existing installations and interrupted migrations.
+  purpose: Dated operator change notes; the entry for a release is written on prototype before it merges into main.
+- name: aglnet-vpn-certificates
+  file: guides/aglnet-vpn-certificates.md
+  purpose: Step-by-step AGLNet client enrollment with the CA on a separate drive - request, sign, reserve, install, activate, verify - and the name-conflict procedure.
+- name: continuous-integration
+  file: ci.md
+  purpose: CI workflows and triggers, sharded flake evaluation, the Python known-failure baseline and how to read a failing pull request.
+- name: task-list
+  file: tasks/todo.md
+  purpose: Maintainer working task list (CI/CD follow-ups, release and branch decisions); excluded from the published site through mkdocs exclude_docs.
 - name: lx-annotate-remote-tunnel
   file: lx-annotate-remote-tunnel.md
   purpose: Operator workflow and sshd contract for annotating and starting hub exports on another host through the scoped SSH tunnel.

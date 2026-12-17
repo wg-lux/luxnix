@@ -87,3 +87,18 @@ def test_no_key_export(wave):
     with pytest.raises(ValueError):
         handoff.run(path, "preview", "")
     assert not store.writes
+
+
+def test_vault_alias_preserves_record_boundary(wave, tmp_path):
+    _, vault, _ = wave
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path, target_is_directory=True)
+    vault.dir = alias
+    record = vault.secrets[0]
+    handoff.LocalRecords(vault, [record.name])
+    record.file = alias / "secrets" / record.name
+    handoff.LocalRecords(vault, [record.name])
+    record.file.unlink()
+    record.file.symlink_to(vault.key)
+    with pytest.raises(ValueError, match="Invalid source"):
+        handoff.LocalRecords(vault, [record.name])

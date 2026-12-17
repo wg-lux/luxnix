@@ -51,7 +51,10 @@ entrypoints:
     purpose: Inspect tmux ownership and interfaces.
   - name: ci
     file: .github/workflows/nix-quality.yml
-    purpose: Inspect ci ownership and interfaces.
+    purpose: Source checks, renderer contracts, sharded flake evaluation, the Python suite against its known-failure baseline, and MCP contracts.
+  - name: dependabot
+    file: .github/dependabot.yml
+    purpose: Weekly updates of the commit-pinned GitHub Actions, targeting prototype.
   - name: branching-strategy
     file: BRANCHING.md
     purpose: Branch roles, pull request targets and release flow.

@@ -2,6 +2,9 @@
 _: {
   cli = {
     programs = {
+      gh = {
+        enable = true;
+      };
       git = {
         allowedSigners = " SHA256:nN5Ha+k2duMh/XZnKqa3Bs7jkUorUpsKzF+aqhTMMGg ";
         enable = true;
