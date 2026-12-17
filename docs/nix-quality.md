@@ -49,8 +49,12 @@ contracts` job and always uploads `nix-quality-generators-junit.xml` as the
 `nix develop .#default` only supplies the pinned CI tool environment; the pytest
 test command itself performs no Nix evaluation.
 
-Pull requests, main-branch pushes, scheduled runs, and manual runs execute full
-flake evaluation and the repository Python and tracker contracts. Python uses
+Pull requests, pushes to `main` and `prototype`, scheduled runs, and manual
+runs execute full flake evaluation and the repository Python and tracker
+contracts. In CI, flake evaluation runs `scripts/flake-eval.py` in four shards
+instead of one `nix flake check`, which exceeds a hosted runner's memory; the
+Python job fails only on failures outside `tests/ci-known-failures.txt`. See
+[Continuous integration](ci.md). Python uses
 the committed dependency lock, and JUnit results are uploaded even on failure.
 The independent MCP suite runs in a separate job with its own locked development
 dependencies and JUnit artifact, keeping its environment separate from LuxNix.

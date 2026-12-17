@@ -1,5 +1,17 @@
 { repoRoot, ... }:
 let
+  # A module's config may be one mkIf or a mkMerge of several; return the
+  # fileSystems definitions of whichever part declares them.
+  moduleFileSystems =
+    moduleConfig:
+    let
+      parts = moduleConfig.contents or [ moduleConfig ];
+      declaring = builtins.filter (part: (part.content or { }) ? fileSystems) parts;
+    in
+    if declaring == [ ] then
+      throw "operator-storage-migration test: module declares no fileSystems"
+    else
+      (builtins.head declaring).content.fileSystems;
   storageNode =
     {
       config,
@@ -14,14 +26,15 @@ let
       networking.hostName = lib.mkForce "gc-09";
       # The VM module replaces fileSystems; retain the module-generated test mounts.
       virtualisation.fileSystems =
-        (import "${repoRoot}/modules/nixos/luxnix/operator-unlocked-storage" {
-          inherit
-            config
-            lib
-            pkgs
-            utils
-            ;
-        }).config.content.fileSystems;
+        moduleFileSystems
+          (import "${repoRoot}/modules/nixos/luxnix/operator-unlocked-storage" {
+            inherit
+              config
+              lib
+              pkgs
+              utils
+              ;
+          }).config;
     };
   # gc-09 shape: the real permission services order nested binds at boot.
   privateRootsNode =
@@ -35,14 +48,15 @@ let
     {
       imports = [ "${repoRoot}/modules/nixos/luxnix/storage-access/private-roots.nix" ];
       virtualisation.fileSystems =
-        (import "${repoRoot}/modules/nixos/luxnix/storage-access/private-roots.nix" {
-          inherit
-            config
-            lib
-            pkgs
-            utils
-            ;
-        }).config.content.fileSystems;
+        moduleFileSystems
+          (import "${repoRoot}/modules/nixos/luxnix/storage-access/private-roots.nix" {
+            inherit
+              config
+              lib
+              pkgs
+              utils
+              ;
+          }).config;
     };
 in
 {

@@ -220,16 +220,30 @@ def test_ci_runs_full_evaluation_and_python_contracts_on_pull_requests() -> None
     )
 
     assert "scripts/nix-quality.py --json" in workflow
-    assert "scripts/nix-quality.py --full --json" in workflow
     assert "workflow_dispatch" in workflow
     jobs = yaml.safe_load(workflow)["jobs"]
-    assert "if" not in jobs["full"]
+    # Full evaluation runs in shards; "Full flake evaluation" requires all of them.
+    shards = jobs["flake-eval"]
+    assert "if" not in shards
+    assert shards["strategy"]["matrix"]["shard"] == [1, 2, 3, 4]
+    assert shards["strategy"]["fail-fast"] is False
+    assert shards["timeout-minutes"] > 0
+    shard_run = next(step["run"] for step in shards["steps"] if "run" in step)
+    assert 'scripts/flake-eval.py --shard "$SHARD/4"' in shard_run
+    assert jobs["full"]["name"] == "Full flake evaluation"
+    assert jobs["full"]["needs"] == "flake-eval"
+    assert jobs["full"]["if"] == "always()"
     assert jobs["full"]["timeout-minutes"] > 0
     python_job = jobs["python"]
     assert "if" not in python_job
     run = next(step["run"] for step in python_job["steps"] if "run" in step)
     assert "uv run --locked pytest" in run
     assert "tests feature-tracking/test_tracker.py" in run
+    baseline = next(
+        step for step in python_job["steps"] if "check-test-baseline.py" in step.get("run", "")
+    )
+    assert baseline["if"] == "always()"
+    assert "tests/ci-known-failures.txt" in baseline["run"]
     artifact = python_job["steps"][-1]
     assert artifact["if"] == "always()"
     assert artifact["with"]["path"] == "luxnix-python-junit.xml"
@@ -364,7 +378,7 @@ def test_generator_quality_gate_is_non_evaluating_and_always_uploads_junit() -> 
     workflow = (REPO_ROOT / ".github/workflows/nix-quality.yml").read_text(
         encoding="utf-8"
     )
-    generator_job = workflow.split("  generators:\n", 1)[1].split("\n  full:\n", 1)[0]
+    generator_job = workflow.split("  generators:\n", 1)[1].split("\n  flake-eval:\n", 1)[0]
 
     assert "name: Generated Nix renderer contracts" in generator_job
     assert "nix develop .#default --command uv run pytest -q" in generator_job
