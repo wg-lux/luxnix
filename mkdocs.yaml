@@ -69,6 +69,7 @@ nav:
       - Maintaining Documentation: documentation.md
       - Documentation Compose Example: docker-compose.md
       - Nix Quality: nix-quality.md
+      - Continuous Integration: ci.md
       - Autoconf and Local Inventory: autoconf.md
   - Architecture:
       - System Architecture: architecture.md

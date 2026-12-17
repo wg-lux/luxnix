@@ -12,6 +12,7 @@
   - [Maintaining Documentation](docs/documentation.md)
   - [Documentation Compose Example](docs/docker-compose.md)
   - [Nix Quality](docs/nix-quality.md)
+  - [Continuous Integration](docs/ci.md)
   - [Autoconf and Local Inventory](docs/autoconf.md)
 - **Architecture**
   - [System Architecture](docs/architecture.md)

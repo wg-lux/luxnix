@@ -52,6 +52,9 @@ entrypoints:
 - name: aglnet-vpn-certificates
   file: guides/aglnet-vpn-certificates.md
   purpose: Step-by-step AGLNet client enrollment with the CA on a separate drive - request, sign, reserve, install, activate, verify - and the name-conflict procedure.
+- name: continuous-integration
+  file: ci.md
+  purpose: CI workflows and triggers, sharded flake evaluation, the Python known-failure baseline and how to read a failing pull request.
 - name: task-list
   file: tasks/todo.md
   purpose: Maintainer working task list (CI/CD follow-ups, release and branch decisions); excluded from the published site through mkdocs exclude_docs.

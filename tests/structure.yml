@@ -11,6 +11,12 @@ boundaries:
   - Source checks do not prove deployment readiness
   - Nix evaluation and VM tests are separate from the fast Python lane
 entrypoints:
+  - name: ci-known-failures
+    file: ci-known-failures.txt
+    purpose: Known failures of the CI Python job; only entries may be removed.
+  - name: ci-scripts
+    file: test_ci_scripts.py
+    purpose: Verify the sharded flake evaluator and the known-failure baseline check.
   - name: desktop-monitor
     file: test_gui_monitor.py
     purpose: Verify the desktop workflow to build personal monitoring and inventory connectivity commands.

@@ -4,7 +4,9 @@
 
 Order matters: make the checks trustworthy first, then require them.
 
-- [ ] **Make "Full flake evaluation" finish.** It has failed on every recent run:
+- [x] **Make "Full flake evaluation" finish** (2026-12-17: `scripts/flake-eval.py`,
+  four shards plus a summary job; it also found the broken
+  `operator-storage-migration` check). It has failed on every recent run:
   the GitHub runner is killed about 4 minutes into `nix flake check --no-build`
   (exit 143, no output). Measured on gc-06: the whole check needs 10.7 GB in one
   process; one host needs 1.9 GB and about 20 s.
@@ -15,22 +17,24 @@ Order matters: make the checks trustworthy first, then require them.
   - Keep the non-host flake checks in a separate small job.
   - Update `nix-quality.yml` and [nix-quality.md](../nix-quality.md) to match.
   - Done when the job is green on `prototype`.
-- [ ] **Give the Python suite a baseline.** 103 tests fail on `prototype` (89
+- [x] **Give the Python suite a baseline** (2026-12-17:
+  `tests/ci-known-failures.txt`, `scripts/check-test-baseline.py`). Next: burn
+  the list down. 103 tests fail on `prototype` (89
   failed, 14 errors in PR #170), so the job is always red.
   - Record the known failures in a tracked list; fail CI only on a new failure
     or on a listed test that now passes (so the list only shrinks).
   - Assign owners and burn the list down; never add to it to make CI green.
-- [ ] **Write `docs/ci.md`:** every workflow, its triggers, which checks are
+- [x] **Write `docs/ci.md`** (2026-12-17): every workflow, its triggers, which checks are
   required, the GitHub apps that post checks (GitGuardian, Graphify, CodeRabbit),
   how to read a failing pull request, and how to rerun jobs. Register it in
   `mkdocs.yaml` and `docs/structure.yml`.
-- [ ] **Test `prototype` after merges:** add `push` to `prototype` in
+- [x] **Test `prototype` after merges** (2026-12-17): add `push` to `prototype` in
   `nix-quality.yml` and `coordinator.yml`.
-- [ ] **Pin actions to commit hashes** (`actions/checkout`,
+- [x] **Pin actions to commit hashes** (2026-12-17) (`actions/checkout`,
   `actions/upload-artifact`, `DeterminateSystems/determinate-nix-action`) and add
   `.github/dependabot.yml` for `github-actions`. BRANCHING.md and
   `branch-policy.yml` already expect Dependabot branches.
-- [ ] **Separate scheduled runs** from push runs in the `nix-quality.yml`
+- [x] **Separate scheduled runs** (2026-12-17) from push runs in the `nix-quality.yml`
   concurrency group, so a scheduled run cannot cancel a push run on `main`.
 - [ ] **Add a Nix binary cache to CI** so the five jobs stop rebuilding the dev
   shell (FlakeHub cache through the Determinate action, or Cachix).
@@ -52,6 +56,17 @@ Order matters: make the checks trustworthy first, then require them.
     Vault access or production data.
   - Candidates: s-01 (primary) and gs-01 (redundancy), only if neither carries
     production secrets; otherwise a dedicated machine.
+
+- [ ] **URGENT — decide: should encrypted-storage checks block guarded services?**
+  [Issue #174](https://github.com/wg-lux/luxnix/issues/174), assigned to maxhild.
+  `183acbd8` ("gate relaxation", 2026-12-04) changed the checks from `requires`
+  to `wants`, so a guarded service now starts even when its storage check
+  fails. The `operator-storage-migration` VM test still expects it to be
+  blocked and fails at `locked.fail("systemctl start locked-consumer.service")`.
+  The test had not evaluated since that commit, so nobody saw it. Either
+  restore fail-closed checks or update the test and the docs to the fail-open
+  design; this is a security decision (maddonix, maxhild). Then consider
+  running the VM tests in CI (self-hosted or larger runner).
 
 ## Releases
 
