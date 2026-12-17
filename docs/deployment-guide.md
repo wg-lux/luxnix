@@ -90,7 +90,12 @@ devenv shell safe-switch gc-05                 # live switch with rollback watch
 devenv shell safe-switch gc-05 --action boot   # stage for the next reboot only
 ```
 
-`safe-switch` builds the host on the controller, copies the closure over
+`safe-switch` checks that the remote short hostname matches the inventory name
+before building. If the reviewed system is already running, a live switch
+also checks the system profile. A mismatch stops the command and preserves
+the staged generation for review before reboot.
+
+The controller builds the system locally, copies the closure over
 pinned SSH, lists the SSH, network, VPN and firewall units a live switch would
 restart, refuses a live kernel change, and asks you to type the host name. It
 then starts `luxnix-safe-activate` on the host:
@@ -103,6 +108,9 @@ then starts `luxnix-safe-activate` on the host:
   switch. If the network does not come back, nothing can acknowledge and the
   host rolls back on its own. Do not intervene while it waits.
 - Declared acceptance units must pass first; a failure rolls back at once.
+- Check the activation ID in the status record before retrying. Only
+  `rolled-back` confirms restoration. A `recovering` record can persist if
+  recovery fails, and `rejected` indicates refusal before switching.
 
 **Policy: remote access outranks data continuity.** Automatic rollback does
 not undo database or shared-virtualenv changes. A rollback after a release that
@@ -393,53 +401,41 @@ independently verified compatible application/database pair. Preserve the
 downgrade and migration checks; recover using a reviewed compatible persistent
 generation. Older generations do not acquire this new pre-switch check.
 
-## Prerequisites
+## Add a new host
 
-- Nix + flakes enabled on the control machine
-- SSH keypair on control machine (`~/.ssh/id_ed25519` by default)
-- Target machine booted into NixOS installer
-- Existing host inputs are present in the Ansible inventory, or you are ready
-  to add them in the next section.
+Use [Getting Started](getting-started.md#install-a-host) for the full checklist.
+If any contents must survive, choose the [preservation workflow](boot-storage-quickstart.md#preserve-an-existing-installation)
+before preparing disks. For an already encrypted system, run
+`devenv shell luxnix inspect <host>` on that host and review the results before
+deploying changes.
 
-## 1. Prepare target machine (NixOS installer)
+### Prepare a fresh installation
 
-On target machine:
+On the target, boot a verified NixOS USB in UEFI mode and collect the
+[hardware record](hardware-setup.md#fresh-installation-without-devenv) at the
+console. Local installation requires no SSH login. If you arrange remote
+assistance, verify the live system's temporary SSH fingerprint independently.
+The installed host gets its own identity.
 
-```bash
-passwd
-ip a
-mkdir -p ~/.ssh
-chmod 700 ~/.ssh
-nano ~/.ssh/authorized_keys
-chmod 600 ~/.ssh/authorized_keys
-```
+On a trusted controller with Nix, flakes and Devenv, run
+`devenv shell luxnix install`. Choose **+** to register a host or its name to
+resume preparation. The guide builds a host-specific bundle and can export
+a Nix cache to separate data media. Keep the boot USB available.
 
-On control machine, copy your key if needed:
+### Review the host configuration
 
-```bash
-cat ~/.ssh/id_ed25519.pub
-```
+Review the guide’s changes on the controller. If preparing the host manually,
+use the same inputs and generation steps.
 
-Verify SSH access from control machine:
-
-```bash
-ssh nixos@<target-ip>
-```
-
-## 2. Prepare host configuration
-
-On the control machine:
-
-1. Add a new remote target to `ansible/inventory/hosts.ini` and its appropriate
-   inventory groups. Existing hosts should already be present there.
+1. Check the target and its groups in `ansible/inventory/hosts.ini`.
 2. Put durable host values in `ansible/inventory/host_vars/<host>.yml` and
    shared defaults below `ansible/inventory/group_vars/`.
 3. When Home Manager is needed, add the host to
    `ansible/inventory/home-hosts.yml` and its values below
    `ansible/inventory/host_vars/home/<host>.yml`. A Home-only host does not need
    a fake remote inventory entry.
-4. Run `devenv tasks run autoconf:check`, then
-   `devenv tasks run autoconf:generate`.
+4. For manual generation, run `devenv tasks run autoconf:check`, then
+   `devenv tasks run autoconf:generate`. Review changes across all hosts.
 5. Review the generated outputs without editing them directly:
    - `systems/x86_64-linux/<host>/default.nix`: Required for every exported
      NixOS host configuration.
@@ -454,27 +450,20 @@ On the control machine:
 8. If the entry point imports `disks.nix`, confirm its disk identifiers match
    the target hardware.
 
-## 3. Prepare managed admin credentials
+### Credentials and local preflight
 
-Follow [Admin Password Creation and Rotation](admin-passwords.md) for private
-input creation, paired import, mandatory validation and encrypted export.
-For a new installation, follow its runtime-hash staging procedure before first
-activation. A missing hash fails activation; no shared fallback is installed.
-For an existing account, use its scoped rotation workflow and acceptance checks.
+Choose a [first administrator password](admin-passwords.md#6-install-on-a-new-machine)
+on the target or stage the managed hash on encrypted media. A new password
+does not replace other required credentials. Keep controller vault keys off
+the live system.
 
-## 4. Preflight checks
-
-Run before deployment:
+Review and commit the release. For independent verification, replace
+`<host>` with the registered name and run these checks on the controller.
+They build the system only. The guide prepares the installer separately.
 
 ```bash
-# Host evaluates
 nix eval ".#nixosConfigurations.<host>.config.system.build.toplevel.drvPath"
-
-# Host builds
 nix build ".#nixosConfigurations.<host>.config.system.build.toplevel" --no-link
-
-# Connectivity via Ansible inventory
-devenv shell check-connectivity <host>
 ```
 
 Optional full validation for all configured hosts:
@@ -483,79 +472,31 @@ Optional full validation for all configured hosts:
 ./tests/run-configuration-tests.sh
 ```
 
-Record the evaluation, build, connectivity, and hardware checks before
-continuing. If any check fails, stop, correct the canonical inventory or
-template input, regenerate, and repeat the preflight; do not start an
-installer deployment from a failed or stale result.
+### Install and verify at the console
 
-## 5. Install encrypted storage
+Follow the [fresh installation checklist](boot-storage-quickstart.md#fresh-installation).
+Make the bundle available on the live system, stage credentials and persistent
+state, then use the [live wizard](boot-storage-quickstart.md#live-installation-wizard)
+to check the host, release and every selected disk. Type the approval phrase
+only if all listed contents can be erased.
 
-Fresh LUKS2 installation is the default for new or explicitly disposable machines.
-Run `devenv shell luxnix` for non-destructive setup guidance, then prepare the
-reviewed bundle with `devenv shell luxnix install --profile /absolute/host.yml`.
-Follow the [installation checklist](boot-storage-quickstart.md) for credentials,
-trusted installer media and the separate typed erasure approval.
-
-Already encrypted machines use `devenv shell luxnix inspect <host>` before applying
-matching configuration. Existing plaintext contents that must survive use
-`devenv shell luxnix migrate`; its backup/recovery gates remain mandatory.
-Unsupported preservation layouts stop without a formatting fallback. Never reuse
-an old erase/restore plan or infer disposal approval from an earlier operation.
+After success, boot from the installed disk and follow
+[first boot and registration](getting-started.md#first-boot-and-registration).
+Verify console unlock, login, mounts and required services. Before remote
+changes, pin the installed host key, run `devenv shell check-connectivity <host>`
+on the controller and follow [safe remote activation](#safe-remote-activation).
 
 ### Deployment failure and recovery
 
-Preserve the plan, journal and independent backups. Follow the
-[interrupted setup procedure](boot-storage-migration.md#interrupted-setup) using
-the same plan. Do not delete journals or restart through a disk formatter.
-An older unencrypted boot generation cannot open a newly encrypted root.
-
-## 6. Post-install on target host
-
-```bash
-# Canonical commands
-sudo nixos-rebuild switch --flake .
-nh home switch
-
-# Aliases (if enabled)
-# nho
-# nhh
-```
-
-If using a boot decryption stick, continue with
-[Hardware Setup](./hardware-setup.md#boot-decryption-setup).
-
-Validate the active generation, SSH access, expected mounts, and critical
-services before cleanup. If activation or acceptance fails, retain the failed
-generation and logs, boot or switch to the previous known-good generation,
-restore any host-specific files from the approved backup, and repeat the
-preflight before another activation. Do not remove temporary worktrees or GC
-roots until recovery is no longer needed.
-
-### Encrypted storage
-
-The canonical client and server target is [boot LUKS storage](boot-storage-quickstart.md).
-Verify the actual disk layout before deployment: selecting this configuration
-does not encrypt an existing plaintext root. Hosts still using containers follow
-[legacy recovery](legacy-storage-recovery.md) until explicit reprovisioning and
-acceptance. Root unlock and application-secret delivery are separate gates.
-
-## 7. Add a new host checklist
-
-1. Add the remote target to `ansible/inventory/hosts.ini` and the appropriate
-   inventory groups.
-2. Add durable host inputs below `ansible/inventory/host_vars/<host>.yml` and
-   shared defaults below `ansible/inventory/group_vars/`.
-3. When an admin Home Manager configuration is needed, add the host to
-   `ansible/inventory/home-hosts.yml` and its values below
-   `ansible/inventory/host_vars/home/<host>.yml`.
-4. Add deliberately hand-maintained disk, boot, or hardware files beside the
-   system entry point only when its imports require them.
-5. Run `devenv tasks run autoconf:check`, then
-   `devenv tasks run autoconf:generate`.
-6. Review generated outputs without editing them directly. Correct their
-   Inventory, template, or Autoconf inputs instead.
-7. Run preflight checks, then follow the fresh encrypted installation checklist.
-   Select explicit preservation migration when existing contents must survive.
+- For an [interrupted fresh installation](boot-storage-quickstart.md#continue-an-interrupted-fresh-installation),
+  keep the original bundle, journal and credential media. Preview with
+  `--resume`. Never rerun formatting to bypass a missing checkpoint.
+- For an [interrupted preservation migration](boot-storage-migration.md#interrupted-setup),
+  keep the same plan, journal and independent backups. An older unencrypted
+  boot generation cannot open a newly encrypted root.
+- For a failed update, retain logs and generations and check
+  [activation status](#safe-remote-activation) before retrying. Verify
+  compatibility with current storage and application data before rollback.
 
 ### Study laptops that send to the central hub
 

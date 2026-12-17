@@ -233,12 +233,15 @@ def test_server_can_defer_vpn(machine):
 
 
 @pytest.mark.parametrize("approve", [True, False])
-def test_guided_disk_review(machine, tmp_path, monkeypatch, approve):
+@pytest.mark.parametrize("manual", [True, False])
+def test_guided_disk_review(machine, tmp_path, monkeypatch, approve, manual):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     context = setup_guide.Context(machine["Host"], Path.cwd(), tmp_path / "host.yml")
     report = tmp_path / "report.json"
     report.write_text(hardware().model_dump_json())
-    answers = iter([str(report), "1", "12345678-1234-1234-1234-123456789abc"])
+    disk = hardware().disks[0]
+    source = ["manual", "UEFI", disk.path, disk.serial, str(disk.size)] if manual else [str(report), "1"]
+    answers = iter([*source, "12345678-1234-1234-1234-123456789abc"])
     monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
     monkeypatch.setattr(wizard, "confirm", lambda prompt: approve)
     setup_guide.run_disks(context)
@@ -249,6 +252,22 @@ def test_guided_disk_review(machine, tmp_path, monkeypatch, approve):
         assert setup_guide.read_profile(context, context.profile)["disks"][0]["path"] == hardware().disks[0].path
         with pytest.raises(ValueError, match="existing"):
             setup_guide.run_disks(context)
+
+
+@pytest.mark.parametrize("record", [
+    ["BIOS"],
+    ["UEFI", "/dev/disk/by-id/usb-stick"],
+    ["UEFI", "/dev/disk/by-id/ata-disk-part1", "disk", "4096"],
+    ["UEFI", "/dev/disk/by-id/ata-disk", "disk", "4096", ""],
+])
+def test_manual_record_stops_before_a_patch(machine, tmp_path, monkeypatch, record):
+    context = setup_guide.Context(machine["Host"], Path.cwd(), tmp_path / "host.yml")
+    answers = iter(["manual", *record])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    monkeypatch.setattr(wizard, "apply_reviewed", lambda *a: pytest.fail("unexpected patch"))
+    with pytest.raises(ValueError):
+        setup_guide.run_disks(context)
+    assert not context.profile.exists()
 
 
 def hardware():
@@ -505,35 +524,43 @@ def test_network_local_trust(machine, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(subprocess, "run", network)
 
     def visit(answers):
-        monkeypatch.setattr(wizard.sys, "stdin", io.StringIO("s-01\n" + answers))
+        monkeypatch.setattr(wizard.sys, "stdin", io.StringIO("s-02\n" + answers))
         cli.main(["wizard", "network"])
 
     key = public_key()
     visit(key + "\n:q\n")
     assert not known.parent.exists()
     with pytest.raises(SystemExit):
-        visit("ssh-ed25519 " + "A" * 68 + "\ntrust s-01\n")
+        visit("ssh-ed25519 " + "A" * 68 + "\ntrust s-02\n")
     assert not known.exists()
-    visit(key + " ignored comment\ntrust s-01\n")
+    visit(key + " ignored comment\ntrust s-02\n")
     assert "SHA256:" in capsys.readouterr().err
-    entry = f"s-01,s-01.intern,172.16.255.1 {key}\n"
+    entry = f"s-02,s-02.intern,172.16.255.12 {key}\n"
     assert known.read_text() == entry and stat.S_IMODE(known.stat().st_mode) == 0o600
     assert not wizard.SSH_REGISTRY.exists()
 
     wizard.SSH_REGISTRY.parent.mkdir(parents=True)
     wizard.SSH_REGISTRY.write_text(entry)
-    visit("trust s-01\n")
+    visit("trust s-02\n")
     assert known.read_text() == entry
-    known.write_text(f"# preserve\ns-01 {key}")
-    visit("trust s-01\n")
-    assert known.read_text() == f"# preserve\ns-01 {key}\ns-01.intern,172.16.255.1 {key}\n"
-    known.write_text(f"172.16.255.1 {public_key()}\n")
+    known.write_text(f"# preserve\ns-02 {key}")
+    visit("trust s-02\n")
+    assert known.read_text() == f"# preserve\ns-02 {key}\ns-02.intern,172.16.255.12 {key}\n"
+    known.write_text(f"172.16.255.12 {public_key()}\n")
     run(["ssh-keygen", "-H", "-f", known], check=True, capture_output=True)
     before = known.read_bytes()
     with pytest.raises(SystemExit):
-        visit("trust s-01\n")
+        visit("trust s-02\n")
     assert "Conflicting SSH host key" in capsys.readouterr().err
     assert known.read_bytes() == before and wizard.SSH_REGISTRY.read_text() == entry
+
+
+def test_shared_vpn_address_cannot_be_pinned(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("builtins.input", lambda prompt: "h-01")
+    with pytest.raises(ValueError, match="shared by h-01, s-01"):
+        wizard.trust_machine(dict.fromkeys(("s-01", "h-01"), "172.16.255.1"))
+    assert not (tmp_path / ".ssh").exists()
 
 
 def test_host_key_rejects_unsafe_destination(tmp_path):

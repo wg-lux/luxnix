@@ -1,5 +1,9 @@
 # Boot storage recovery
 
+**Interrupted a fresh installation?** Keep the original bundle, journal and
+credential media. Follow [fresh installation recovery](boot-storage-quickstart.md#continue-an-interrupted-fresh-installation).
+The migration journal and recovery ISO cannot replace the original bundle.
+
 Use this page when a host stops in emergency mode after a storage change, a
 rebuild is refused by the root-storage preflight, or a migration was interrupted.
 Classifying and previewing only read. `restore --apply` changes the system profile
@@ -14,6 +18,9 @@ Build this before migrating and keep it with the recovery drive:
 nix build .#luxnix-recovery-iso
 ```
 
+Write the ISO from `result/iso/` to a separate disposable stick with an image
+writer. Check the destination first. The writer overwrites the stick, so keep
+the recovery drive containing migration state disconnected during this step.
 The image includes storage tools and `luxnix-boot-recover` independently of the
 installed system. Before changing the disk, boot the media on the target using
 its firmware menu. Verify that the keyboard and display work and that the image

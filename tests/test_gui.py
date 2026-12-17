@@ -493,3 +493,33 @@ def test_browser_inline_failure_keeps_terminal_option(browser, monkeypatch):
     assert "Open terminal" in error and "private diagnostics" not in error
     assert request("launch", review=token)[0] == 200
     launch.assert_called_once()
+
+
+def test_installation_status_is_inline_and_build_is_terminal_only():
+    task = gui.OPTIONS[admin_index("install-status")]
+    status = gui.review(task, "/repo", "admin@controller", ["demo"])
+    assert status.inline and status.args[-1].endswith("wizard continue --status demo")
+    image = next(t for t in gui.TASKS if "--iso" in t.args)
+    build = gui.review(image, "/repo", "admin@controller", ["/media/demo.yml"])
+    assert not build.inline and build.args[-1].endswith("install --iso --profile /media/demo.yml")
+
+
+def test_browser_progress_continues_only_the_reviewed_host(browser, monkeypatch):
+    import re
+
+    server, request, launch = browser
+    monkeypatch.setattr(gui, "_capture", Mock(return_value="Next <step>"))
+    _, page = request("review", task=admin_index("install-status"), checkout="/repo", remote="admin@hub", value="demo")
+    first = re.search(r'name="review" value="([^"]+)"', page)[1]
+    code, progress = request("report", review=first, value="other")
+    assert code == 200 and "Next &lt;step&gt;" in progress and "Continue preparation" in progress
+    assert not server.done
+    launch.assert_not_called()
+    second = re.search(r'name="review" value="([^"]+)"', progress)[1]
+    assert first != second
+    assert request("launch", review=second, remote="other", checkout="/other", value="other")[0] == 200
+    launch.assert_called_once()
+    args, checkout = launch.call_args.args
+    assert checkout == "/repo"
+    assert args[-2:] == ["admin@hub", "cd /repo && exec devenv shell luxnix wizard continue demo"]
+    assert request("launch", review=second)[0] == 409

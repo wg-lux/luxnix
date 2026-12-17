@@ -36,12 +36,20 @@ The initrd unlocks the LUKS2 header on the configured root partition. A host
 with legacy encrypted containers can retain `legacy-containers` until it
 migrates. The target-host preflight checks that a candidate generation matches
 the physical disk before activation. With `plaintextRootBridge`, one
-generation boots whatever the disk holds: the initrd checks the root partition,
-unlocks a LUKS2 header (a failed unlock never falls back to plaintext) and mounts
-only a plaintext root of the configured filesystem type unencrypted, with a console
-warning. Anything else is refused. The bridge can therefore stay on through the
-conversion; after acceptance, pin `rootIdentity.luksUUID`, which makes evaluation
+generation can handle both layouts. The initrd checks for LUKS2 first.
+On a LUKS2 partition it invokes systemd-cryptsetup, with Plymouth displaying
+the passphrase prompt when needed. A failed unlock never falls back to
+plaintext. Only a recognized plaintext filesystem of the configured type
+can use the bridge, with a console warning. The bridge can therefore stay on through the
+conversion. After acceptance, pin `rootIdentity.luksUUID`, which makes evaluation
 fail until the bridge is removed. See [boot storage recovery](boot-storage-recovery.md).
+
+In the RAM environment with the target and EFI mounted, `luxnix-migration verify`
+checks the planned encrypted root and reports retained EFI generations.
+Each entry
+is checked against its own stored initrd settings. A matching declaration
+cannot prove the passphrase works, that EFI will select this entry or that
+the system boots. Keep the migration boot default until installation finishes.
 
 The service storage checks are advisory. A failed check is visible in the
 journal and in `systemctl --failed`, and the service still starts when its
@@ -183,9 +191,11 @@ and each disk's exact `path`, `serial` and `size_bytes`; `paths.nix_output` name
 the clean release checkout. State lives in `boot_storage.state_root`, normally
 `/recovery/luxnix-state/<host>`.
 
-For a disposable installer stick, use the separate
+If you need to prepare a disposable **recovery data drive**, the
 [USB preparation step](boot-storage-quickstart.md#prepare-a-disposable-usb-stick)
-before migration. It erases the entire selected USB stick after confirmation.
+erases the whole selected stick after confirmation and creates one ext4
+partition. Keep [bootable recovery media](boot-storage-recovery.md#build-recovery-media-first)
+separate. Formatting a boot stick this way destroys its boot image.
 
 Migration picks an existing removable ext4 or Btrfs filesystem apart
 from the system and target disks, checks its space and mounts it at `/recovery`.

@@ -66,7 +66,7 @@ nix_suites:
     command: nix run .#nixtests -- --workers 1
   - id: configuration
     path: tests/run-configuration-tests.sh
-    scope: Evaluation and no-link builds for every exported NixOS host.
+    scope: Evaluate all or selected exported hosts, with optional no-link builds and a per-build timeout.
     command: ./tests/run-configuration-tests.sh
 independent_projects:
   - id: wg-lux-mcp

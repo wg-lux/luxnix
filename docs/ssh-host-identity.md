@@ -70,6 +70,66 @@ activation steps in [Getting Started](getting-started.md) and
 files. Keep console or an existing session available and verify a fresh login
 before closing it. See [Access Management](access-management.md) for recovery.
 
+### Recover admin access to s-01
+
+The VPN address `172.16.255.1` belongs to h-01. While `hosts.ini` and the name
+resolution still list s-01 there, `ssh admin@s-01` reaches h-01, and a
+`Permission denied` comes from h-01. Give s-01 its own address in the inventory
+first, and confirm which machine answers:
+
+```bash
+getent hosts s-01
+ssh-keyscan -t ed25519 <s-01-address> | ssh-keygen -lf -
+```
+
+Compare the fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
+on the s-01 console. Never register a key for s-01 that was read from
+`172.16.255.1`: the host-key guard would stop sshd on s-01. For the same reason
+the registry lists h-01 by name only. Add `172.16.255.1` to its entry after s-01
+has moved to its own address.
+
+If s-01 itself refuses the login after its host key matches, registering the
+server key alone cannot grant access. The methods in the error describe the
+running server. The reviewed LuxNix configuration disables keyboard-interactive
+authentication, so check which generation is active.
+
+On gc-02, compare the login key with the **proposed** admin keys and test a
+fresh connection using only the intended identity:
+
+```bash
+ssh-keygen -lf ~/.ssh/id_ed25519.pub
+nix eval --raw '.#nixosConfigurations.s-01.config.users.users.admin.openssh.authorizedKeys.keys' \
+  --apply 'builtins.concatStringsSep "\n"' | ssh-keygen -lf -
+ssh -v -o StrictHostKeyChecking=yes -o ControlPath=none -o IdentitiesOnly=yes \
+  -i ~/.ssh/id_ed25519 admin@s-01 whoami
+```
+
+The host-specific `ssh_access.dev_01.enable` setting in
+`ansible/inventory/host_vars/s-01.yml` adds gc-02's public key to the
+`admin` account alongside the common key. The role name identifies the key
+slot. Continue to log in as `admin`. Review the fingerprint again if the
+role changes.
+
+If no authorized login works, use the installed s-01 console. Check
+`hostnamectl --static`, the installed host fingerprint and the SSH logs
+above. Verify that the reviewed checkout on s-01 contains the inventory
+change, regenerated system and verified registry entry. Review the revision,
+locked inputs and other pending changes before building. Keep the console
+open. Only from a local terminal on s-01, after approving the system change,
+follow the [local activation workflow](getting-started.md):
+
+```bash
+nix build '.#nixosConfigurations.s-01.config.system.build.toplevel' --no-link
+# After a successful build, at the physical console only
+nh os switch . --accept-flake-config
+readlink -e /run/current-system /nix/var/nix/profiles/system
+```
+
+Require both paths to match. From gc-02, repeat the fresh login above and
+require `admin`, then run `devenv shell check-connectivity s-01`. If login
+still fails, inspect the active `AuthorizedKeysFile` paths and sshd journal
+from the console. Keep recovery access open until both checks pass.
+
 ## Host key registry
 
 Luxnix treats SSH host keys as host identity. The public keys live in:
@@ -77,6 +137,14 @@ Luxnix treats SSH host keys as host identity. The public keys live in:
 ```text
 conf/ssh-host-keys/known_hosts
 ```
+
+Each entry maps a group of server names and addresses to one public host
+key. A host matches an entry through its name or its inventory VPN address, so two
+hosts must never share an address that appears in the registry.
+LuxNix installs the registry as system-wide SSH client trust and uses its
+Ed25519 pin to check the local server identity before sshd starts. Editing
+the checkout leaves the running system and personal `~/.ssh/known_hosts`
+unchanged.
 
 Only public host keys belong in the repository. Private host keys must be kept in
 an operator-controlled encrypted backup outside the target host root filesystem.

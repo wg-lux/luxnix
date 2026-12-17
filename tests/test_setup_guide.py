@@ -121,6 +121,26 @@ def test_bundle_is_reused_only_for_the_same_inputs(context, monkeypatch):
     assert current(context) == "evaluate"
 
 
+def test_iso_choice_resumes_only_while_image_exists(context, monkeypatch, capsys):
+    write_profile(context)
+    bundle = "/nix/store/demo-installer"
+    image = Path("/nix/store/demo-image/iso/luxnix-demo.iso")
+    context.record(bundle=bundle, build_input=context.build_input())
+    files = {Path(bundle) / "bin/luxnix-install", image}
+    is_file = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda path: path in files or is_file(path))
+    monkeypatch.setattr(guide.fresh_install, "prepare_iso", lambda profile: image)
+    shown = []
+    monkeypatch.setattr(guide.fresh_install, "describe_iso", shown.append)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: None)
+    answers(monkeypatch, "i", "", "")
+    guide.drive(context)
+    guide.drive(context)
+    assert shown == [image, image] and "copy --from" not in capsys.readouterr().out
+    files.remove(image)
+    assert current(context) == "export"
+
+
 def test_inputs_changed_during_build_are_not_recorded(context, monkeypatch):
     write_profile(context)
     monkeypatch.setattr(guide.fresh_install, "prepare", lambda path: path.write_text("changed") or "/nix/store/x")
@@ -165,7 +185,7 @@ def test_export_refuses_the_system_disk(context, monkeypatch, tmp_path):
 def test_export_is_recorded_only_after_comparison(context, monkeypatch, complete):
     media = "/media/usb"
     monkeypatch.setattr(guide, "require_bundle", lambda context: Path("/nix/store/x"))
-    monkeypatch.setattr(Path, "is_mount", lambda self: True)
+    monkeypatch.setattr(Path, "is_mount", lambda self: str(self) == media)
     real = Path.stat
     monkeypatch.setattr(
         Path, "stat", lambda self, **k: SimpleNamespace(st_dev=-1) if str(self) == media else real(self, **k)
@@ -185,14 +205,38 @@ def test_export_is_recorded_only_after_comparison(context, monkeypatch, complete
     assert not any("--no-check-sigs" in command for command in commands)
 
 
-def test_handoff_never_runs_the_installer(context, monkeypatch, capsys):
+def test_export_rejects_redirected_cache(context, monkeypatch, tmp_path):
+    media = tmp_path / "usb"
+    media.mkdir()
+    (media / guide.CACHE).symlink_to(tmp_path)
+    monkeypatch.setattr(guide, "require_bundle", lambda context: Path("/nix/store/x"))
+    monkeypatch.setattr(Path, "is_mount", lambda self: self == media)
+    real = Path.stat
+    monkeypatch.setattr(
+        Path, "stat", lambda self, **k: SimpleNamespace(st_dev=-1) if self == media else real(self, **k)
+    )
+    answers(monkeypatch, str(media))
+    with pytest.raises(ValueError, match="cache"):
+        guide.run_export(context)
+
+
+@pytest.mark.parametrize("exported", [True, False])
+def test_handoff_never_runs_the_installer(context, monkeypatch, capsys, exported):
+    monkeypatch.setattr(guide, "current_bundle", lambda context: Path("/nix/store/x"))
+    if exported:
+        context.record(export={"bundle": "/nix/store/x", "cache": "/controller/luxnix-cache"})
     commands = []
     monkeypatch.setattr(guide, "survey", lambda context: (None, guide.Status(True, "")))
     monkeypatch.setattr(guide, "require_bundle", lambda context: Path("/nix/store/x"))
     monkeypatch.setattr(subprocess, "run", lambda cmd, **k: commands.append(cmd))
+    answers(monkeypatch, "")
     guide.drive(context)
     assert commands == [["/nix/store/x/bin/luxnix-install", "--list-credentials"]]
     output = capsys.readouterr().out
+    assert ('copy --from "file://${media:?Set media}/luxnix-cache" /nix/store/x' in output) == exported
+    assert "/controller/" not in output and "--no-check-sigs" not in output
+    assert "sudo /nix/store/x/bin/luxnix-install --guide" in output
+    assert "--resume alone" in output and "SSH registration steps" in output
     assert "ERASES" in output and "leave all identified admin hash paths absent" in output
     assert "controller vault before syncing secrets" in output
 
@@ -243,3 +287,25 @@ def test_register_from_install_or_cancel(context, monkeypatch, hosts):
     assert not calls
     guide.main([])
     assert calls == [(["--apply"], {"registering": True})]
+
+
+def test_status_is_noninteractive_and_does_not_run_steps(context, monkeypatch, capsys):
+    monkeypatch.setattr(guide.sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr(wizard, "parse_inventory", lambda path: ({"demo": "192.0.2.1"}, {}))
+    before = context.receipt.read_bytes()
+    guide.main(["--status", "demo", "--profile", str(context.profile)])
+    result = capsys.readouterr().out
+    assert "Next: No hardware profile" in result and "wizard continue demo" in result
+    assert context.receipt.read_bytes() == before
+    with pytest.raises(SystemExit):
+        guide.main(["--status"])
+
+
+def test_finished_guide_can_export_again(context, monkeypatch):
+    monkeypatch.setattr(guide, "survey", lambda context: (None, guide.Status(True, "")))
+    seen = []
+    monkeypatch.setattr(guide, "handoff", lambda context: None)
+    monkeypatch.setattr(guide, "perform", lambda context, step: seen.append(step.key))
+    answers(monkeypatch, "i", "e", "")
+    guide.drive(context)
+    assert seen == ["iso", "export"]

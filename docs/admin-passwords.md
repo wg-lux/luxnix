@@ -366,21 +366,22 @@ owners and are not changed by this account workflow.
 
 ## 6. Install on a new machine
 
-Use the [guided install command](#before-vault-is-available) once on the
-controller. **On the target, run the exact `/nix/store/…/bin/luxnix-install`
-command the guide printed.** It belongs to the reviewed release and hardware
-profile. You do not need a checkout on the live system.
+Start or resume the [guided install command](#before-vault-is-available) on the
+controller. **On the target, run the printed live wizard command.**
+It belongs to the reviewed release and hardware profile. You do not need a checkout on the live system.
 
 1. The guide lists the required credentials and identifies the admin paths.
-   [Transfer the trusted bundle](boot-storage-quickstart.md#stage-the-required-credentials)
-   and prepare a private credential directory on independent encrypted media.
+   [Import the complete bundle](boot-storage-quickstart.md#transfer-the-installer)
+   in the NixOS live session. Prepare [persistent state and encrypted credentials](boot-storage-quickstart.md#stage-the-required-credentials)
+   outside the installation target.
 2. To choose the first password at installation, leave **all** those admin
    paths absent under the credential directory. Keep the directory even if
    empty. Stage every other required input, including a separate client hash
    when listed. The installer cannot generate those from the admin password.
 3. At the target's live root console, verify the state and credential paths.
-   Run the printed command to preview. Check the target and disk serials.
-   Repeat the same command with `--apply` to proceed. Enter a unique
+   In the [live wizard](boot-storage-quickstart.md#live-installation-wizard),
+   press Enter to check the media and staged credentials. Compare the host,
+   revision and every disk, then press **c** to proceed. Enter a unique
    password of at least 12 bytes twice. Save it in your password manager.
    The installer verifies the second entry and writes the same salted hash
    to each admin path on the encrypted media with mode `0600`. It saves no

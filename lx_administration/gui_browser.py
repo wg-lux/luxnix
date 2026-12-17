@@ -163,6 +163,12 @@ class Handler(BaseHTTPRequestHandler):
                         body = f"<p>{escape(str(error))}</p><pre>{escape(plan.summary)}</pre>"
                         body += f'<input type="hidden" name="review" value="{pending[0]}">'
                         return self.page("Report unavailable", body, 1, "launch", "Open terminal")
+                    if plan.resume:
+                        token = secrets.token_urlsafe(24)
+                        self.server.pending = (token, plan.resume)
+                        body = f"<pre>{escape(result)}</pre><pre>{escape(plan.resume.summary)}</pre>"
+                        body += f'<input type="hidden" name="review" value="{token}">'
+                        return self.page("Installation progress", body, 1, "launch", plan.resume.button)
                     self.server.done = True
                     return self.page("Result", f"<pre>{escape(result)}</pre>Copy the result before closing this tab.")
                 if plan.share and action in {"shortcut", "instructions"}:
@@ -254,7 +260,8 @@ class Handler(BaseHTTPRequestHandler):
                 checked = "checked" if key == step else ""
                 body += (
                     f'<label><input type="radio" name="step" value="{key}" {checked}>'
-                    f"<b>{escape(gui.STEP_LABELS.get(key, key.title()))}</b><small>{escape(description)}</small></label>"
+                    f"<b>{escape(gui.STEP_LABELS.get(key, key.title()))}</b>"
+                    f"<small>{escape(description)}</small></label>"
                 )
             checked = "checked" if ram else ""
             body += (

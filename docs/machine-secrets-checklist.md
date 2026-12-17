@@ -12,6 +12,22 @@ roles can change the requirements. For every applicable row, record the owner,
 delivery mechanism, permissions, recovery source and verification result in the
 existing deployment evidence, without recording secret values.
 
+## Fresh installer staging
+
+On the controller, use the reviewed bundle's `--list-credentials` output as
+the [staging checklist](boot-storage-quickstart.md#stage-the-required-credentials).
+Mirror each listed absolute path under the encrypted credential directory.
+Only the [initial admin hash paths](admin-passwords.md#6-install-on-a-new-machine)
+can be left absent as a group. An enabled client account needs its own hash.
+
+The tables below describe service ownership across the machine's lifetime.
+A local provisioner may run too late for installation. For example, an
+LX-Annotate bundle can require the Django signing key, master key, identity
+salts and a populated recovery directory **before erasure**. Obtain those
+inputs from their owners. If unavailable, stop and review the service
+selection before rebuilding the bundle. Never substitute empty files or
+directories. Check service enrollment separately after installation.
+
 ## Credentials supplied from outside the machine
 
 Paths in the first table are relative to `/etc/secrets/vault/`.
@@ -37,7 +53,6 @@ copies; source values and permissions stay unchanged. Missing, empty or symlinke
 sources stop setup. A Keycloak **server admin password** is a different credential and
 cannot substitute for this file.
 
-Use the prepared installer's `--list-credentials` output for exact staging paths.
 If a server needs to boot before VPN enrollment, choose **Defer VPN enrollment**
 when registering it. This keeps the address reserved and disables the client.
 Follow [enrollment](network-architecture.md#enroll-a-vpn-client) to enable it later.
@@ -60,9 +75,9 @@ ownership and certificate checks.
 
 ## Material provisioned on the machine
 
-On a fresh machine, verify the owning provisioner instead of manually creating
-these files. During restoration, recover established encryption keys and identity
-material before starting consumers; fresh random replacements cannot decrypt old
+For paths outside the installer list, verify the owning provisioner before
+starting consumers. During restoration, recover established encryption keys
+and identity material together with their data. New keys cannot decrypt old
 data or preserve existing identities.
 
 | File or directory | Owner and lifecycle |
@@ -226,9 +241,11 @@ this example is not evidence of deployed readiness.
 
 ## Setup and acceptance sequence
 
-1. Confirm host identity and addresses using the inventory and
-   [SSH Host Identity](ssh-host-identity.md). Verify the pinned host key and run
-   the cataloged connectivity check before remote changes.
+1. Confirm the machine and disk identities at the console against the reviewed
+   inventory and hardware profile. For remote changes, first verify the
+   [installed host's SSH key](ssh-host-identity.md#register-a-new-machine)
+   and run the cataloged connectivity check. A new machine can complete
+   local installation before registering its first boot key.
 2. Evaluate the selected host and inspect account hash paths, enabled managed
    secrets, application secret-file options, database ownership, VPN paths and
    Vault authentication mode. Match every active consumer to a provisioner.

@@ -4,6 +4,7 @@ template_name: "main"
 
 host_roles:
   aglnet.client.enable: "lib.mkForce false"
+  ssh_access.dev_01.enable: "true"
 
 host_services: {}
 host_luxnix:

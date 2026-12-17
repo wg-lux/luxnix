@@ -41,8 +41,7 @@ def connection(host, variables):
 
 
 def observe(host, ssh):
-    if s.remote(ssh, "hostname", "-s") != host:
-        raise s.SafeSwitchError(f"{host}: hostname mismatch")
+    s.verify_hostname(host, ssh)
     state = [s.remote(ssh, "readlink", "-e", path) for path in (CURRENT, PROFILE)]
     if not all(CLOSURE.fullmatch(path) for path in state):
         raise s.SafeSwitchError(f"{host}: invalid active system or profile")

@@ -15,7 +15,11 @@ workflows:
     draft_profile: devenv shell luxnix profile <host> (--new-disks | --discard-approved) --output <administrator-profile.yml>
     credential_paths: <prepared-bundle>/bin/luxnix-install --list-credentials
     check_profile: devenv shell luxnix install --check-profile <administrator-profile.yml>
-    command: devenv shell luxnix --profile <administrator-profile.yml>
+    command: devenv shell luxnix install --profile <administrator-profile.yml>
+    build_iso: devenv shell luxnix install --profile <administrator-profile.yml> --iso
+    transfer: docs/boot-storage-quickstart.md#transfer-the-installer
+    live_guide: <prepared-bundle>/bin/luxnix-install --guide
+    preview: <prepared-bundle>/bin/luxnix-install --state <independent-state> --credentials <encrypted-credentials>
     implementation: lx_administration/storage/fresh_install.py
     scope: GPT system disk with EFI and LUKS2 Btrfs root, plus independent LUKS2 Btrfs data disks; manual root console unlock.
     profile: Explicit fresh/new-disks or disposable/discard-approved selection for this operation.
@@ -23,6 +27,7 @@ workflows:
       - Clean durable release with locked inputs and administrator-prepared hardware profile.
       - Prepared account and application credentials on independent encrypted media.
       - Administrator password verified before disk changes; disk passphrase retained off-machine.
+      - Trusted UEFI live session with installer swap disabled and an unused /mnt for fresh provisioning.
       - Actual target UUID, disk serial and size verified in the live installer.
       - Explicit typed approval of the displayed erasure.
     excludes:

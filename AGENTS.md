@@ -74,6 +74,12 @@ Before editing:
 During implementation:
 
 - Follow [`BRANCHING.md`](BRANCHING.md) for branches and pull requests.
+- Use the read-only wg-lux MCP call `get_related_tests(repo, path)` when
+  available to select focused tests. Check live feature tracker locks and
+  messages, then agree on one owner for overlapping suites.
+  Check swap pressure before and during tests with `vmstat 1 5` on Linux.
+  If later samples show sustained `si` or `so` activity, reduce workers or
+  stagger heavy runs. Report deferred checks and resume them when pressure eases.
 - Run one large Nix evaluation or VM test at a time on a shared workstation.
   Each can use several gigabytes; check for other sessions' jobs first.
 - Keep the change minimal and directly tied to the request.

@@ -8,6 +8,7 @@ hardware checks and typed approvals.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import socket
 import subprocess
@@ -50,6 +51,27 @@ def local_root_encrypted(host: str) -> bool:
     return socket.gethostname().split(".", 1)[0] == host and setup.live_root_is_luks2()
 
 
+def booted_root_hint(host: str) -> str:
+    """Explain the running initrd independently of a new inventory or saved plan."""
+    if socket.gethostname().split(".", 1)[0] != host:
+        return ""
+    try:
+        contract = json.loads(Path("/run/booted-system/etc/luxnix/root-storage.json").read_text())
+        if contract["host"] != host or contract["layout"] != "boot-luks":
+            return ""
+        initrd = contract["initrd"]
+        if not (initrd["systemd"] and initrd["unlocks_root"] and initrd["plaintext_bridge"]):
+            return ""
+    except (OSError, ValueError, TypeError, KeyError):
+        return ""
+    if local_root_encrypted(host):
+        return "Running on LUKS2. After acceptance, pin the root LUKS UUID and remove plaintextRootBridge."
+    return (
+        "Bridge enabled in the booted generation. The initrd checks LUKS2 first. "
+        "After encryption, Plymouth can prompt for the root passphrase even without disk swap."
+    )
+
+
 def secure_boot() -> bool | None:
     """None means the firmware state could not be read."""
     try:
@@ -59,18 +81,20 @@ def secure_boot() -> bool | None:
 
 
 def connect_view(host: str, device: str | None, drives: list[recovery_media.Drive]) -> View:
-    if local_root_encrypted(host):
+    encrypted = local_root_encrypted(host)
+    if encrypted:
         if device is None and not any(drive.media for drive in drives):
             return View(
                 "encrypted-no-drive", "root is encrypted, migration progress unknown",
                 "check the encrypted storage", ("inspect", host),
-                "Connect the original recovery drive if acceptance is still pending.",
+                "Connect the original recovery drive if acceptance is still pending.", hidden=FIRST_RUN,
             )
         summary = "root is encrypted, migration progress unknown"
     else:
         summary = "migration progress unknown until the recovery drive is mounted"
     return View(
         "no-drive", summary, "choose the recovery drive and read its progress", connect=True,
+        hidden=FIRST_RUN if encrypted else frozenset(),
         reason="Progress is stored on the recovery drive. If you started before, connect that same drive.",
     )
 
@@ -94,8 +118,9 @@ def ram_view(state: str, summary: str, step: setup.NextStep, *, started: bool) -
             state, summary, hidden=hidden, step=step,
             reason=f"Secure Boot is {'on' if secure else 'unreadable'}. Use signed staging: {SIGNED_STAGING}.",
         )
+    purpose = "finish installation" if state == "install" else "resume encryption" if started else "begin encryption"
     return View(
-        state, summary, "schedule the RAM boot" + (" to resume" if started else " to begin encryption"),
+        state, summary, f"schedule the RAM boot to {purpose}",
         ("migrate", "--launch-ram"), step.reason, ask_copy=not started, hidden=hidden, step=step,
     )
 
@@ -161,7 +186,7 @@ def detect(spec: dict, state: Path, device: str | None, drives: list[recovery_me
     if local_root_encrypted(spec["host"]):
         return View("encrypted-no-plan", "root is encrypted, no plan on this recovery drive",
                     "check the encrypted storage", ("inspect", spec["host"]),
-                    "Connect the original recovery drive if acceptance is still pending.")
+                    "Connect the original recovery drive if acceptance is still pending.", hidden=FIRST_RUN)
     return prepare_view(
         "unplanned", "no plan on this recovery drive",
         "If you started with another drive, quit and connect that one.",
@@ -227,6 +252,8 @@ def show_details(view: View, state: Path, drives: list[recovery_media.Drive]) ->
 def choose(spec: dict, state: Path, device: str | None = None) -> Choice | None:
     """Show the detected state until the operator accepts an action or quits."""
     host = spec["host"]
+    if hint := booted_root_hint(host):
+        print(hint)
     while True:
         drives = recovery_media.survey(spec)
         view = detect(spec, state, device, drives)

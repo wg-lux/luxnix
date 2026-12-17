@@ -303,6 +303,8 @@ disko.lib.testLib.makeDiskoTest {
         systemd.generators.systemd-gpt-auto-generator = "/dev/null";
         luxnix.storage.operatorUnlocked = {
           enable = true;
+          # gc-06 keeps the bridge during conversion. LUKS2 must still prompt.
+          plaintextRootBridge = !multidisk;
           guardedServices.application = [
             "/etc/secrets/vault"
             "/var/lib/lx-annotate"

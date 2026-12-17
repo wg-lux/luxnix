@@ -552,6 +552,9 @@ menuLoop:
 				}
 			}
 			fmt.Fprintln(out, "Selected:", item)
+			if key == "status" || key == "verify" {
+				return key
+			}
 			if strings.HasSuffix(key, " ram") {
 				fmt.Fprintln(out, "Includes the RAM boot offer.")
 			}

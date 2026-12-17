@@ -15,10 +15,10 @@ entrypoints:
     purpose: Push a verified operator helper and settings, build the host-bound RAM bundle under normal target Nix trust, and start through the existing typed kexec workflow without manually entered store paths.
   - name: fresh-install
     file: fresh_install.py
-    purpose: Build an immutable single or multidisk fresh installer, stage a first administrator hash on encrypted media, admit explicit disk erasure, resume verified installation without formatting and inspect existing encrypted storage without migration state.
+    purpose: Build and guide a single or multidisk live installation, detect existing journals, stage a first administrator hash on encrypted media, admit explicit disk erasure, resume verified installation without formatting and inspect existing encrypted storage without migration state.
   - name: fresh-installer-bundle
     file: fresh-installer.nix
-    purpose: Package pinned closure, Disko script, public hardware plan and Python runtime without credentials.
+    purpose: Package the pinned closure, Disko script, hardware plan and Python runtime as a bundle or local-console installer ISO without provisioning credentials.
   - name: migration-boot
     file: migration_boot.py
     purpose: Discover reusable build settings; prepare fresh console-approved images and verify or arm their one-shot firmware boot in one command; admit signed or console-approved bundles without rebooting or encrypting; hold the migration default during conversion and hand it to the encrypted generation; retain optional kexec with a pinned SSH host key.
@@ -94,6 +94,9 @@ entrypoints:
   - name: root-guard
     file: root_guard.py
     purpose: Target-host preflight comparing one generation's root-storage contract with the physical disk; applies persistence requirements to boot, switch and test activation alike; ships in the host closure.
+  - name: generation-check
+    file: generation_check.py
+    purpose: Compare retained EFI entries with the encrypted root and each generation's initrd contract without selecting a boot entry.
   - name: root-recovery
     file: root_recovery.py
     purpose: Classify a root partition from its own metadata and select a matching generation from recovery media without touching disk data.

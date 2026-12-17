@@ -217,10 +217,10 @@ commands:
     documentation: docs/admin-passwords.md
 
   - id: vault-site-preflight
-    summary: Validate non-secret prerequisites for one Vault site enrollment.
+    summary: Validate one site and receiver configuration or inspect both running hosts over pinned SSH.
     risk: read-only
     operator_confirmation_required: false
-    usage: devenv shell vault-site-preflight <host> [--json]
+    usage: devenv shell vault-site-preflight <host> [--controller | --status] [--json]
     implementation: scripts/vault/site_enrollment_preflight.py
     documentation: docs/vault-hub-machine-enrollment.md
 
@@ -308,6 +308,8 @@ commands:
     network_wizard: devenv shell luxnix wizard network
     encryption_wizard: devenv shell luxnix wizard encrypt [--host <host>] [--device /dev/DEVICE] [--step <continue|status|check|start|resume|verify|start-no-backup|format-usb>] [--launch-ram]
     guided_install: devenv shell luxnix install
+    preparation_status: devenv shell luxnix wizard continue <host> --status
+    installer_iso: devenv shell luxnix install --profile <file.yml> --iso
     continue_setup: devenv shell luxnix wizard continue [<host>] [--profile <file.yml>]
     draft_inventory: devenv shell luxnix wizard [--local] [--hardware <target.json>] [--output <new.patch> | --apply]
     execute_stage: devenv shell luxnix wizard run <check|generate|bootstrap|profile|install|migrate|inspect|transfer> [options]
@@ -324,7 +326,7 @@ commands:
     ram_implementation: lx_administration/storage/ram_boot.py
     effects:
       - wizard network offers local SSH trust and AGLNet enrollment. Options 5–8 use local sudo for OpenVPN files, service control or checks, and run signing and revocation as the existing EasyRSA PKI owner. No remote deployment.
-      - Interactive install opens the same preparation guide as wizard continue. Choose a host to resume or + to register one. Review inventory and disk changes separately. A target report and UUID can create a private hardware profile. Builds and media copies are recorded under ~/.local/state/luxnix/setup. It never erases disks or runs the installer with --apply.
+      - Interactive install opens the same preparation guide as wizard continue. Choose a host to resume or + to register one. Review inventory and disk changes separately. A target report and UUID can create a private hardware profile. Builds and optional ISO or cache exports are recorded under ~/.local/state/luxnix/setup by default. It never erases disks or runs the installer with --apply.
       - wizard encrypt detects the saved state and offers one next action. Reading progress may mount the selected recovery drive at /recovery with sudo. Other actions lists the named steps.
       - wizard encrypt --step format-usb requires an explicitly selected whole USB drive, by listed number or by-id path, and typed approval to erase and verify one ext4 partition. Never starts migration.
       - migrate --backup streams PostgreSQL then application files to local space with a separate custody key. Backup free previews one ID and requires --apply and typed confirmation to delete it.
@@ -334,6 +336,7 @@ commands:
       - ram checks the prepared host, revision, helper and artifact hashes and invokes the existing kexec wrapper; only --apply with typed confirmation loads it.
       - RAM preparation requires pinned SSH, reviewed settings and a clean target checkout matching the controller's selected Git HEAD; copy the fresh SSH pin before confirmation.
       - Wizard previews by default. Apply edits the checkout after review. Run delegates to the selected workflow. Transfer contacts a KV v2 server and requires typed confirmation to create missing records.
+      - With --profile, --iso packages the reviewed installer as a local-console NixOS image and prints its path, size and digest. No USB is written. Cache exports still need a separate NixOS boot USB.
       - setup or no arguments list the machine workflows and installed boot-LUKS helpers without executing them; --profile builds a pinned installer without changing disks.
       - status reads an explicit preservation journal without replacing or creating a plan.
       - inspect <host> verifies actual encrypted mounts and credentials without creating workflow state.
@@ -459,7 +462,7 @@ commands:
     summary: Open one host's lx-annotate browser UI through a scoped SSH tunnel for annotation and hub export.
     risk: remote-read-only
     operator_confirmation_required: false
-    usage: devenv shell lx-annotate-tunnel <host> [--hub-export | --page <path>] [--port <port>] [--no-browser] [--dry-run]
+    usage: devenv shell lx-annotate-tunnel <host> [--hub-export | --page <path>] [--port <port>] [--no-browser | --check | --dry-run]
     implementation: scripts/lx-annotate-tunnel.py
     documentation: docs/lx-annotate-remote-tunnel.md
     prerequisites:
@@ -819,15 +822,18 @@ native_commands:
     summary: Erase the explicitly selected disks and install the prepared encrypted system.
     risk: destructive-local
     operator_confirmation_required: true
+    guided: <bundle>/bin/luxnix-install --guide
     usage: <bundle>/bin/luxnix-install --state <independent-state> --credentials <encrypted-credentials> --apply
     implementation: lx_administration/storage/fresh_install.py
     documentation: docs/boot-storage-quickstart.md
     effects:
-      - Verifies live installer, hardware, independent credentials and administrator access before typed erasure approval.
+      - Run --guide alone at the live root console to check media and credentials, select the guarded installation or recover the original journal. Checks may tighten file permissions. Erasure requires typed approval.
+      - In manual mode omit --apply to check live environment, target disks and unused /mnt and display the erase list without checking journal or credential media.
+      - With --apply, verifies the live installer, hardware, independent state and credentials and administrator access before typed erasure approval.
       - When all admin hash paths are absent, prompt twice and stage matching hashes on encrypted credential media before approval. Resume requires existing credentials.
       - Formats only the selected disks, provisions supplied credentials and installs the pinned system.
       - Interrupted attempts cannot repeat formatting; cold-boot acceptance is separate.
-      - Add --resume to preview recovery from a verified storage checkpoint, then --resume --apply to continue without Disko or replacement credentials. Uncertain formatting remains blocked for recovery review.
+      - Replace --apply with --resume to preview recovery from a verified storage checkpoint, then use --resume --apply to continue without Disko or replacement credentials. Uncertain formatting remains blocked for recovery review.
   - id: luxnix-normalize-storage
     summary: Preview and explicitly retire matching legacy native mount overrides so declared encrypted storage mounts take over.
     risk: local-state

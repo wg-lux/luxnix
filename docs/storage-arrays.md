@@ -6,7 +6,10 @@ filesystem on top. An array is not a backup.
 
 ## Declare an array
 
-Add the array to `host_luxnix` in the host's inventory file:
+For a new host, the [hardware interview](getting-started.md#hardware-and-raid)
+can declare a separate system disk and a two-member RAID1 or four-member RAID10
+archive. The regular install guide's disk step selects only the system disk.
+For manual setup, add the array to `host_luxnix` in the host's inventory file.
 
 ```yaml
 host_luxnix:
@@ -24,15 +27,19 @@ host_luxnix:
 
 Members are whole disks that nothing else uses. The smallest disk limits the
 capacity. The host must use the `boot-luks` layout, and its `disks.nix` must
-apply `../encrypted-layout.nix`. Then run Autoconf and evaluate the host.
+apply `../encrypted-layout.nix` directly or through `../fresh-layout.nix`.
+Then run Autoconf and evaluate the host.
 
 The mapping is named after its role or mountpoint, for example
 `/dev/mapper/luxnix-data-archive` for `/archive`.
 
 ## Install
 
-**Installation erases every disk in the profile.** Follow the
-[fresh installation steps](boot-storage-quickstart.md). The installer lists each
+Include the system disk and every member in the private hardware profile.
+The controller's `luxnix install` prepares the bundle. **The live installer
+erases every disk in the profile, including the system disk, after
+`--apply` and typed confirmation.** Follow the
+[fresh installation steps](boot-storage-quickstart.md#fresh-installation). The installer lists each
 array and its members before you confirm the erasure. It stops if an old array
 also uses a disk you did not select, or if the new array is incomplete.
 

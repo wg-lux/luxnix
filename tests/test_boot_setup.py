@@ -312,7 +312,9 @@ def test_sequenced_access_and_install_preserve_recorded_mount_binding(
         seed_assessment((root, plan, progress), stage, tmp_path)
     assert setup.next_step(root).action == setup.Action.PROVISION
     setup.advance(root, apply=True)
-    assert setup.next_step(root).action == setup.Action.PREPARE_ACCESS
+    next_access = setup.next_step(root)
+    assert next_access.action == setup.Action.PREPARE_ACCESS
+    assert "automatic review" in next_access.reason and "named operator" not in next_access.reason
 
     def access(state, *, expected_mounts):
         assert expected_mounts == mounts
@@ -1753,3 +1755,17 @@ def test_acceptance_warns_only_for_optional_swap(monkeypatch, capsys):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=failed))
     assert setup.acceptance_findings({"config": config}) == ["failed unit: app.service"]
     assert "cryptswap" in capsys.readouterr().err
+
+
+def test_verify_reports_unlock_settings_after_root_verification(state, monkeypatch, capsys):
+    from lx_administration.storage import generation_check
+
+    root, plan, _ = state
+    calls = []
+    monkeypatch.setattr(setup.os.path, "ismount", lambda path: path == "/mnt")
+    monkeypatch.setattr(migration, "verify_root_guard", lambda *a, **k: {"partition": "/dev/test1"})
+    monkeypatch.setattr(generation_check, "report", lambda p, path: calls.append((p["plan_id"], path)))
+    setup.verify_hardware(root)
+    assert calls == [(plan["plan_id"], Path("/mnt"))]
+    setup.show_target(plan["spec"], stream=sys.stdout)
+    assert "matching LUKS2 initrd" in capsys.readouterr().out

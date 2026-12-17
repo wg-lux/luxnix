@@ -373,6 +373,10 @@ def trust_machine(addresses):
     if host not in addresses or not HOST_PATTERN.fullmatch(host):
         raise ValueError("Unknown inventory hostname")
     address = str(ipaddress.ip_address(addresses[host]))
+    owners = sorted(name for name, ip in addresses.items() if ip == address)
+    if len(owners) > 1:
+        raise ValueError(f"VPN address {address} is shared by {', '.join(owners)}. "
+                         "Resolve the inventory conflict before trusting this address.")
     aliases = (host, f"{host}.intern", address)
     registry = SSH_REGISTRY.read_bytes() if SSH_REGISTRY.exists() else b""
     pins = list(matching_keys(registry, aliases))

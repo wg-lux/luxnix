@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from lx_administration import safe_switch
 from lx_administration.autoconf.config import AutoconfConfig
 from lx_administration.autoconf.imports.sources import load_home_host_vars
 from lx_administration.models.ansible.inventory import AnsibleInventory
@@ -79,18 +80,17 @@ def test_inventory_rejects_a_second_vpn_address_source(tmp_path) -> None:
         AnsibleInventory.load_from_hosts_ini(hosts, subnet="10.20.30.")
 
 
-def test_h01_is_home_only_and_not_a_remote_inventory_target() -> None:
-    inventory = INVENTORY_PATH.read_text()
-    home_hosts = yaml.safe_load(
-        (REPO_ROOT / "ansible/inventory/home-hosts.yml").read_text()
-    )["hosts"]
-    home_vars = load_home_host_vars(REPO_ROOT / "ansible/inventory")
-
-    assert "h-01" not in inventory
-    assert home_hosts["h-01"]["extra_groups"] == [
-        "group_home_git_maddonix", "group_home_networking",
-    ]
+def test_h01_has_independent_home_and_remote_configuration() -> None:
+    home_vars = load_home_host_vars(INVENTORY_PATH.parent)
     assert "h-01" in home_vars
+
+    # During VPN cutover hosts.ini shares a reservation. Resolve Ansible
+    # precedence exactly as safe-switch does before comparing destinations.
+    def destination(host: str):
+        target = safe_switch.ssh_target(host, INVENTORY_PATH)[-1]
+        return ipaddress.ip_address(target.rsplit("@", 1)[-1])
+
+    assert destination("h-01") != destination("s-01")
 
 
 def test_remote_inventory_contains_no_home_configuration_schema() -> None:
