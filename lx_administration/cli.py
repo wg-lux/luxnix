@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import socket
 import sys
 from pathlib import Path
 from typing import cast
 
-USAGE = """\
+from lx_administration.encryption_choices import LX_ROOT_GUIDANCE
+
+USAGE = f"""\
 Usage: luxnix [--profile <file.yml>] | <command> [options]
 
-  setup              Show machine setup workflows and boot-LUKS helpers (default)
+{LX_ROOT_GUIDANCE}
+
+  setup              Choose a root encryption workflow (setup --help lists helpers)
   transfer MANIFEST  Preview local vault handoff (--apply to publish, --verify to check)
   wizard             Review configuration, --apply it or run a setup stage
   wizard network     Plan Ethernet, manage fleet addressing or connect this installer
@@ -66,8 +71,48 @@ COMMANDS = {
 }
 
 
+def choose_root_setup() -> list[str]:
+    """Choose a guide without probing disks or inferring permission to erase."""
+    from lx_administration.setup_guide import Back, ask
+    from lx_administration.storage.boot_migration import HOST
+
+    host = socket.gethostname().split(".", 1)[0]
+    print(
+        f"Root encryption · running on {host}\n"
+        "Before clinical LX-Annotate use, cold boot the target and verify its LUKS2 root with option 2.\n"
+        "  1  New or approved disposable disks — prepare a fresh LUKS2 installer.\n"
+        "     Run on the controller. Erasure requires separate live console approval.\n"
+        "  2  Already encrypted — inspect this host's mounts, keys and admin hash (sudo).\n"
+        "  3  Keep this installation — start or resume the in-place guide here.\n"
+        "     Verify an independent restore first. Reading progress may mount recovery media.\n"
+        "  ?  Unsure — show setup and recovery references without starting a workflow."
+    )
+    while True:
+        try:
+            choice = ask("Choose 1, 2, 3 or ? [Enter to quit]: ")
+        except (Back, EOFError, KeyboardInterrupt):
+            return []
+        if not choice:
+            return []
+        if choice == "1":
+            return ["install"]
+        if choice == "2":
+            if not HOST.fullmatch(host):
+                sys.exit("Inspection requires a valid local inventory hostname.")
+            return ["inspect", host]
+        if choice == "3":
+            return ["wizard", "encrypt"]
+        if choice == "?":
+            return ["setup", "--help"]
+        print("Unknown choice. No workflow started.")
+
+
 def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
+    if argv == ["setup"] and sys.stdin.isatty() and sys.stdout.isatty():
+        argv = choose_root_setup()
+        if not argv:
+            return
     command, *rest = argv or ["setup"]
     if command in {"-h", "--help", "help"}:
         print(USAGE, end="")
@@ -82,6 +127,7 @@ def main(argv: list[str] | None = None) -> None:
 
         catalog_path = Path(__file__).resolve().parents[1] / "devenv/commands.yml"
         catalog = cast(dict, load_unique_yaml_file(catalog_path))
+        print(LX_ROOT_GUIDANCE)
         print("Machine setup and inventory: docs/getting-started.md")
         print("Credential preparation: docs/machine-secrets-checklist.md")
         print("Installation and recovery: docs/boot-storage-quickstart.md\n")

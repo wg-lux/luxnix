@@ -305,6 +305,28 @@ def test_unguarded_old_generation_cannot_be_used_for_encrypted_rollback(tmp_path
         a.storage_preflight(str(tmp_path), 'boot', required=True)
 
 
+@pytest.mark.parametrize("action", ["boot", "switch"])
+def test_worker_release_rejection_precedes_profile_change(state, tmp_path, monkeypatch, action):
+    value, _, _ = state
+    target = tmp_path / 'candidate'
+    hook = target / 'etc/luxnix/wheel-preflight'
+    hook.parent.mkdir(parents=True)
+    hook.touch()
+    value.update(target=str(target), action=action)
+    a.save(a.BASE / (value['id'] + '.json'), value)
+    calls = []
+
+    def reject(*args, **kwargs):
+        calls.append(args)
+        raise ValueError('wheel downgrade')
+
+    monkeypatch.setattr(a, 'run', reject)
+    with pytest.raises(ValueError, match='wheel downgrade'):
+        a.worker(value['id'])
+    assert calls == [(str(hook),)]
+    assert a.load(value['id'])[1]['status'] == 'rejected'
+
+
 def test_worker_storage_rejection_never_changes_profile_or_arms_rollback(
     state, monkeypatch
 ):

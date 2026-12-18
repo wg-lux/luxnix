@@ -965,7 +965,7 @@ luxnix.vault = {
 
 Notes:
 
-- In wheel mode, LuxNix installs `runtime.wheelPath` into a host-local
+- In wheel mode, LuxNix installs `runtime.wheelPath` into a
   virtualenv and exposes the wheel console scripts as a package-shaped runtime.
   The web service consumes that package through `services.lx-annotate`; LuxNix
   helper units call the same package's console scripts directly. The required
@@ -989,7 +989,65 @@ changing a source checkout does not change the deployed wheel's dependencies.
 The upstream LX-Annotate flake still owns its transitive Nix dependencies for
 package mode; these are not a second LuxNix runtime dependency selection.
 
-Wheel mode now reuses the existing virtualenv and only reinstalls when one of these changes:
+For immutable staging, set `runtime.wheelPath` to the reviewed Nix wheel input.
+Use public release artifacts only. Verify each dependency against the reviewed
+platform lock, including GPU dependencies. Record `nix hash path <wheelhouse>`
+on the verified directory before staging. Keep that SHA-256 in the reviewed
+release definition, independent of the directory supplied to the builder.
+For example, with `reviewedWheels` a Nix path and `reviewedHash` its pinned SRI
+digest, use a fixed-output derivation.
+
+```nix
+runtime.wheelhousePath = pkgs.runCommand "lx-wheelhouse" {
+  outputHashMode = "recursive";
+  outputHashAlgo = "sha256";
+  outputHash = reviewedHash;
+} ''
+  cp -R ${reviewedWheels} "$out"
+'';
+```
+
+Nix verifies the complete directory. Use regular wheel files and a real
+directory. Symlinks pin only link text and are refused. An old derivation
+that returns a directory link must be rebuilt. A mismatch requires a new
+review of the inputs before changing the pin.
+
+Staging requires the native HLS state machine (`hls_state_v1`). Guarded
+switch and boot operations check protected versions against the previous
+admission record or legacy environment before publishing the profile.
+Service startup repeats the check under lock. Emergency OS recovery leaves
+this service check intact. Keep writers stopped until schema compatibility
+is confirmed.
+
+Include only one ONNX Runtime provider. For LX-Annotate 1.9.5 with
+`lx-anonymizer[gpu]`, use the tagged lockfile's `PyMuPDF==1.27.2.3`.
+PyMuPDF 2.2 pulls in the CPU provider, which overwrites files in the GPU
+package even when `pip check` passes. Rebuild the wheelhouse with compatible
+dependencies before staging. Installing an override afterwards leaves both
+distributions installed.
+
+The Linux Decord 0.6.0 wheel has a CPython 3.6 tag in its internal metadata.
+As in LX-Annotate's release workflow, the isolated build accepts that single
+`pip check` diagnostic only after checking the version and CPU context. It also
+requires the exact SHA-256 from the installation report. Any additional
+diagnostic or a different wheel blocks staging.
+
+The sandbox builds a fresh environment, checks dependencies and validates
+static assets before the switch. No host dependency resolution is needed.
+A failed build leaves the previous generation and admission stamp intact.
+During activation the preparation service takes the existing installation
+lock and checks the protected package versions against the previous release.
+It atomically replaces `.wheel-install.sha256` with the admitted store path
+and protected versions. Workers compare the stamp with their generation.
+The virtual environment and static files remain in the Nix store. Keep the
+stamp across switches, including switches back to a host-local environment.
+Database compatibility and migration still run as separate service steps.
+Retain that generation during acceptance. Returning to it requires the same
+protected-version and schema checks as a forward switch. A database migration
+or protected package upgrade may require a forward fix instead.
+
+An ordinary host-directory wheelhouse or online installation reuses the
+shared virtualenv and reinstalls when any of these inputs changes:
 
 - the application wheel content
 - the configured wheelhouse content
@@ -1010,7 +1068,7 @@ application wheel metadata and resolves both the application and dependency
 override plans. It rejects PEP 440 version decreases for `lx-annotate`,
 `endoreg-db`, and `lx-dtypes`, including local candidate versions and overrides
 that would undo an intermediate upgrade. Failed or malformed resolver reports
-are admission failures. Actual installs use exact protected-package constraints
+are admission failures. Actual installs use version constraints for all planned packages
 from the admitted plans, so later index changes cannot select lower versions.
 This does not provide an atomic virtualenv replacement: an unrelated installation
 failure can still require operator recovery.

@@ -271,6 +271,31 @@ def test_inspect_refuses_wrong_live_mount(monkeypatch):
         fresh.inspect("test-host", Path("/release"))
 
 
+def test_inspection_never_certifies_the_plaintext_bridge(monkeypatch, capsys):
+    from types import SimpleNamespace
+    from lx_administration.storage import boot
+
+    device = "/dev/mapper/cryptroot"
+    monkeypatch.setattr(boot, "os", SimpleNamespace(stat=lambda path: SimpleNamespace(st_rdev=1)))
+    root = {"device": device, "fsType": "ext4", "options": []}
+    monkeypatch.setattr("socket.gethostname", lambda: "test-host")
+    monkeypatch.setattr(migration, "evaluate", lambda *a: {"mounts": {"/": root}, "crypttab": ""})
+    monkeypatch.setattr(migration, "verify_accounts", lambda *a: pytest.fail("unverified root"))
+    monkeypatch.setattr(boot, "probe", lambda *a: {"filesystems": [{"source": device, "fstype": "ext4"}]})
+    monkeypatch.setattr(boot, "encrypted_storage", lambda path: True)
+    boot.verify_mount("/", device, "ext4")  # The migration path still accepts the authorized bridge.
+    with pytest.raises(ValueError, match="Plaintext root bridge.*devenv shell luxnix setup"):
+        fresh.inspect("test-host", Path("/release"))
+    assert "verified" not in capsys.readouterr().out
+
+
+def test_inspection_needs_a_root_mount(monkeypatch):
+    monkeypatch.setattr("socket.gethostname", lambda: "test-host")
+    monkeypatch.setattr(migration, "evaluate", lambda *a: {"mounts": {}, "crypttab": ""})
+    with pytest.raises(fresh.Error, match="persistent root mount"):
+        fresh.inspect("test-host", Path("/release"))
+
+
 def test_foreign_partition_label_is_rejected_before_formatting(monkeypatch):
     plan = {
         "partition_devices": ["/dev/disk/by-partlabel/root"],

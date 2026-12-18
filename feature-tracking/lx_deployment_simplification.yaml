@@ -1,0 +1,277 @@
+schema_version: '1.0'
+id: lx_deployment_simplification
+name: Reproducible LX deployment and recovery
+description: LX complexity audit items 1, 3, 4, 5 and 7. LuxNix owns host policy and service composition.
+  LX-Annotate owns application commands, dependencies and task routing. Use the selected release artifact
+  for compatibility checks.
+owners:
+- LuxNix and LX-Annotate maintainers
+production_critical: true
+tracking:
+  state: active
+  history: []
+source_documents:
+- path: modules/nixos/services/lx-annotate-local/Workers.md
+  disposition: reference
+  note: Worker dependencies, shutdown and activation.
+definition_of_done:
+- id: release_environment
+  category: functionality
+  title: P0 stage releases offline
+  acceptance:
+  - Stage a pinned dependency closure before switch. Clean install and upgrade need zero host-side dependency
+    resolution. Interrupted staging leaves the previous runtime usable.
+  required: true
+  verification:
+    kind: manual
+    instructions: Stage a pinned dependency closure before switch. Clean install and upgrade need zero
+      host-side dependency resolution. Interrupted staging leaves the previous runtime usable.
+    timeout_seconds: 1800
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: tests/lx-annotate/test_wheel_downgrade_guard.py::test_offline_pip_replays_admitted_dependencies_and_separate_override
+        passed with offline pip. Planned helper 2.0 and override 1.0 stayed pinned after 3.0 appeared.
+        Host resolution, digest binding and interrupted activation remain open.
+    - kind: test
+      reference: tests/lx-annotate/test_wheel_downgrade_guard.py::test_offline_store_admission_and_failed_replacement
+        passed. Offline environment and assets staged with pip, failed replacement preserved original
+        stamp and usable dependency set, protected downgrade rejected. NixOS staging and GPU acceptance
+        remain open.
+    - kind: test
+      reference: tests/lx-annotate/test_wheel_downgrade_guard.py::test_store_wheelhouse_selects_immutable_assets_and_runtime
+        passed with gc-02 module extension. Offline Nix fixture built immutable environment and wrapper,
+        served identical static paths and admitted to temporary state. Store-to-mutable downgrade and
+        malformed stamp cases passed. Full clinical/GPU release and on-host activation rehearsal remain
+        open.
+    - kind: test
+      reference: tests/lx-annotate/test_wheel_downgrade_guard.py::test_offline_store_admission_and_failed_replacement
+        passed. Real pip staged isolated fixture generations. Missing dependencies and SIGKILL left the
+        old generation usable. Same-version rebuild rollback succeeded, upgrade succeeded, protected downgrade
+        failed without changing admission.
+    - kind: command
+      reference: uv 0.13.13 pip install --offline --no-build with tagged 1.9.5 wheel and explicit cached
+        local wheels resolved 293 packages, then failed to fetch onnxruntime-gpu 1.32.0 offline. Alternative
+        local resolutions lacked other dependencies.
+    - kind: test
+      reference: tests/lx-annotate/test_wheel_downgrade_guard.py::test_offline_store_admission_and_failed_replacement
+        passed including SIGKILL, compatible rollback and rejection of conflicting providers and unknown
+        Decord archive.
+    - kind: command
+      reference: nix build --offline on gc-02 extended wheel configuration, dependency manifest SHA256
+        23b49d5ca77fa639d7518924875a6f06e6a04e8ce9844bceb73ab72e12aa7d48. pip --require-hashes --no-index
+        dry-run passed. CUDA sum and ONNX Runtime multiplication with CPU fallback disabled passed on
+        both releases.
+    note: Offline Linux x86-64 staging passed on gc-02 in isolation. Used the published 1.9.4 and 1.9.5
+      wheels and 289 hashed dependencies including five locally built wheels. The tagged PyMuPDF 1.27.2.3
+      prevents ONNX provider collisions. Verified Decord 0.6.0 by installation digest and CPU check. An
+      isolated copy of the Nix wrapper with temporary state rejected a worker before admission, accepted
+      it after upgrade, and rejected a downgrade without changing the new stamp. No live activation, clinical
+      input, schema migration or fleet pin changes.
+    assessed_by: codex-lx-audit-72d9
+    assessed_at: '2026-12-18T09:13:57.197302Z'
+- id: release_guards
+  category: security
+  title: P0 retain release protections
+  acceptance:
+  - Reject downgrades, modified wheelhouse contents, missing native capabilities and missing static assets
+    before switching.
+  required: true
+  verification:
+    kind: manual
+    instructions: Reject downgrades, modified wheelhouse contents, missing native capabilities and missing
+      static assets before switching.
+    timeout_seconds: 1800
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: tests/lx-annotate/test_wheel_downgrade_guard.py::test_offline_store_admission_and_failed_replacement
+    - kind: test
+      reference: tests/lx-annotate/test_wheel_downgrade_guard.py::test_offline_store_admission_and_failed_replacement
+        rejected two repackaged Decord 0.6.0 tags without modifying admission. Three Nix contract tests
+        passed separately for rendered guards, online/offline ordering and immutable store assets.
+    - kind: test
+      reference: python -m pytest -q tests/test_activation.py tests/test_safe_switch.py tests/lx-annotate/test_wheel_downgrade_guard.py
+        tests/lx-annotate/test_wheel_static_check.py tests/test_documentation_contract.py passed 214 tests
+        in 522.04s. Includes test_worker_release_rejection_precedes_profile_change, test_offline_store_admission_and_failed_replacement,
+        test_store_wheelhouse_selects_immutable_assets_and_runtime and test_rejects_missing_asset.
+    note: Immutable store path only. Nix refused modified recursive wheelhouse contents. Symlinks, missing
+      assets and incompatible HLS capability fail staging. Read-only guard rejects a protected downgrade
+      without changing the stamp and worker rejection precedes switch and boot publication. Runtime admission
+      repeats under lock. Historical cached 1.9.5 passed HLS and rejected removal of native capabilities
+      in memory. Previous linked wheelhouses require repackaging. No clinical candidate approval.
+    assessed_by: codex-lx-fleet-718
+    assessed_at: '2026-12-18T10:11:19.855644Z'
+- id: startup_recovery
+  category: operations
+  title: P0 preserve late dependency recovery
+  acceptance:
+  - Exercise missing encrypted mounts and delayed secrets. Services start once after recovery and remain
+    stopped during maintenance without bypassing any gate.
+  required: true
+  verification:
+    kind: manual
+    instructions: Exercise missing encrypted mounts and delayed secrets. Services start once after recovery
+      and remain stopped during maintenance without bypassing any gate.
+    timeout_seconds: 1800
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: tests/lx-annotate/test_lx_annotate_nix_eval_contract.py::test_retry_respects_maintenance_stops
+        passed. Evaluated timer stop propagation, non-replacing queue mode, activation exclusion and enabled
+        worker/ingress selection. Delayed mount and secret recovery still require VM rehearsal.
+    - kind: test
+      reference: tests/lx-annotate/test_lx_annotate_nix_eval_contract.py::test_retry_respects_maintenance_stops
+        passed for both site and hub. Diagnostics.md offline dependency rehearsal on cached Nix system
+        units using systemd-analyze 260.5 rejected four masked web/worker gate combinations and admitted
+        all four after restoration. Cached units predate the timer change. Live delayed boot, invocation
+        count and maintenance stops remain unverified.
+    - kind: test
+      reference: LX_TEST_USER_SYSTEMD=1 python -m pytest -q tests/lx-annotate/test_lx_annotate_nix_eval_contract.py
+        -k "retry_in_private_manager or retry_respects_maintenance_stops" passed 2 tests. A private systemd
+        user manager exercised the evaluated site script. Three units stayed stopped during each missing
+        prerequisite, started once on recovery, stayed down for maintenance, and resumed once. File-based
+        gates and accelerated intervals do not establish guest boot with real encrypted mounts and secret
+        delivery.
+    - kind: test
+      reference: nix build --no-link .#checks.x86_64-linux.startup-recovery passed in 73.04s. tests/nixtest/startup_recovery_vm_test.nix
+        SHA256 918fcff77888a4d6c22e195c0a8574afc55353d40c6cf79a647f829d523947aa. VM derivation g76n3fzbp87n6pj6ly9r6p36j4m2mlcc-vm-test-run-lx-startup-recovery.drv.
+    note: Disposable NixOS guest, shipped retry service with accelerated timer. LUKS2 storage or a synthetic
+      systemd credential alone kept all three counting consumers down. Both recovered exactly once. Stopping
+      the timer before maintenance held services inactive across retries. Explicit restart recovered each
+      once. This verifies retry semantics only. Physical boot, real secret delivery and clinical workload
+      acceptance are separate.
+    assessed_by: codex-lx-fleet-718
+    assessed_at: '2026-12-18T09:37:43.427010Z'
+- id: canonical_options
+  category: requirements
+  title: P1 collapse deployment aliases
+  acceptance:
+  - Evaluate all supported roles before and after canonicalizing database ownership, endpoint and deployment
+    role. Preserve host values and reject contradictory aliases.
+  required: true
+  verification:
+    kind: manual
+    instructions: Evaluate all supported roles before and after canonicalizing database ownership, endpoint
+      and deployment role. Preserve host values and reject contradictory aliases.
+    timeout_seconds: 1800
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: tests/lx-annotate/test_application_services.py::test_hub_state tests/test_inventory_contract.py
+        tests/test_ansible_inventory.py (28 passed, 2026-12-17)
+    - kind: test
+      reference: 2026-12-18 tests/lx-annotate/test_database_ownership.py tests/lx-annotate/test_application_services.py::test_hub_state
+        tests/test_inventory_contract.py tests/test_ansible_inventory.py (56 passed, including legacy
+        role/application aliases and conflicting host, port and ownership rejection)
+    - kind: command
+      reference: nix eval --offline --json .#nixosConfigurations --apply builtins.attrNames then serial
+        per-host nix eval of role, central, hub, transfer, TLS, local PostgreSQL, database and environment
+        endpoint digests before/after (17 identical)
+    note: Autoconf renders hub.state for gs-02, s-04 and gc-08. No fleet legacy PostgreSQL aliases remain.
+      The service and role share the endpoint schema. gs-02 retains the role port for LX-AI and service
+      overrides for the gpu_server group. Before and after this schema and site migration, all 17 offline
+      flake projections matched across 14 sites, two hubs and one standalone. The hub migration previously
+      matched both affected hosts. No activation or secret reads.
+    assessed_by: codex-lx-storage-55ac
+    assessed_at: '2026-12-18T08:19:54.628116Z'
+- id: artifact_interface
+  category: testing
+  title: P1 check installed commands
+  acceptance:
+  - Compare every configured unit command and mandatory capability against the installed release. Reject
+    missing commands before activation.
+  required: true
+  verification:
+    kind: manual
+    instructions: Compare every configured unit command and mandatory capability against the installed
+      release. Reject missing commands before activation.
+    timeout_seconds: 1800
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: tests/lx-annotate/test_wheel_static_check.py rejects each missing base command. LX-Annotate
+        1.9.4 passed the archive check. Installed optional command checks remain open.
+    - kind: test
+      reference: tests/lx-annotate/test_wheel_static_check.py and test_wheel_downgrade_guard.py::test_offline_store_admission_and_failed_replacement
+        passed 36 checks. Archive validation passed for 1.9.1, 1.9.3 and both cached 1.9.4 wheels with
+        all nine service launchers and the conditional hub provisioning command. Installed Django commands
+        and native capabilities still require release-specific checks.
+    - kind: test
+      reference: LX-Annotate tests/system/test_console_scripts_contract.py and tests/system/test_production_celery_routing.py
+        passed 5 probes on the immutable Nix build of published wheel SHA256 b599ce436ab89d917cb3c5d982a556c936bfeeb07031de017711e5c58a48136d.
+        Three interface probes passed on 1.9.4.
+    note: Each of the 16 distinct LuxNix wrapper targets including two LX-Dtypes launchers was executable
+      on published 1.9.4 and 1.9.5 clean offline installations. In isolated production settings verified
+      15 application launchers, 28 management commands, dependency pins and native HLS decisions. The
+      archive gate rejects missing mandatory launchers and the application release check rejects missing
+      management commands. Actual live worker and database readiness are separate.
+    assessed_by: codex-lx-audit-72d9
+    assessed_at: '2026-12-18T09:17:52.748934Z'
+- id: worker_routes
+  category: testing
+  title: P1 bind producer and worker queues
+  acceptance:
+  - Verify all eight deployed queue names, including both maintenance queues. Reject producer-only renames
+    and preserve unrelated environment settings.
+  required: true
+  verification:
+    kind: manual
+    instructions: Verify all eight deployed queue names, including both maintenance queues. Reject producer-only
+      renames and preserve unrelated environment settings.
+    timeout_seconds: 1800
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: tests/lx-annotate/test_lx_annotate_worker_shape.py::test_queue_contract_rejects_producer_only_renames
+        passed for all eight routes and the default alias. Full host evaluation pending.
+    - kind: test
+      reference: LX_TEST_FLEET=1 python -m pytest -q tests/lx-annotate/test_lx_annotate_worker_shape.py
+        passed 30 tests including fleet subscriptions and rejection of producer overrides.
+    note: All 17 profiles evaluated serially. Five disable LX-Annotate. On the other 12, web, beat and
+      workers agreed on the eight configured queue names and every name had a subscription. These are
+      declarations. Manual modes include training on all 12 and hub transfer on three outbound sites during
+      deferred enrollment. Confirm enrollment and live consumers before submission.
+    assessed_by: codex-lx-audit-72d9
+    assessed_at: '2026-12-18T08:37:46.522884Z'
+- id: rollout_guide
+  category: documentation
+  title: P1 document the supported release path
+  acceptance:
+  - Rehearse offline stage, switch, rollback and deliberate maintenance stop from the operator guide using
+    a disposable host.
+  required: true
+  verification:
+    kind: manual
+    instructions: Rehearse offline stage, switch, rollback and deliberate maintenance stop from the operator
+      guide using a disposable host.
+    timeout_seconds: 1800
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: docs/deployment-guide.md#lx-operator-handbook and tests/nixtest/activation_vm_test.nix
+        SHA256 67f14feb64b801566ba163253de2862a2346139ebe37419fa4a0002828116201. nix build --no-link .#checks.x86_64-linux.activation-recovery
+        passed in 109.73s, pwf21hd780gw5mzyg1zkk4vc4djry0zv-vm-test-run-lx-activation-recovery.drv.
+    - kind: test
+      reference: nix build --no-link .#checks.x86_64-linux.startup-recovery passed. Stopping the retry
+        timer before services kept them inactive across accelerated retry intervals. Restarting the timer
+        recovered all three counting consumers once.
+    - kind: test
+      reference: docs/deployment-guide.md#lx-operator-handbook candidate command, tests/nixtest/activation_vm_test.nix
+        SHA256 207ce4f13e1bac15c600f0889387dcfe535a6a360253f403e66f8bdcfa126cc9, 6a3cn2w4z5xlg2ixkxchhazcqqyn6f61-vm-test-run-lx-activation-recovery.drv
+        passed 6 subtests in 239.04s with historical 1.9.5 wheel SHA256 b599ce436ab89d917cb3c5d982a556c936bfeeb07031de017711e5c58a48136d.
+    note: One UEFI guest realized preloaded closures offline, exercised low-space refusal and fresh SSH,
+      withheld acknowledgement, invoked armed rollback early and booted the old generation. An acknowledged
+      replacement persisted after cold boot. Wheel digest, assets and commands checked twice. Delayed
+      LUKS2 and credential recovery, maintenance stop and restart used counting services. This verifies
+      the platform procedure only. The later read-only downgrade hook has separate regression tests. Direct-boot
+      GRUB, installed clinical services, escrow and physical hosts remain outside this evidence.
+    assessed_by: codex-lx-fleet-718
+    assessed_at: '2026-12-18T10:04:38.737274Z'

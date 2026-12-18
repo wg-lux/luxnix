@@ -20,6 +20,47 @@ Keycloak account, work as you would locally, and close the window to end the
 tunnel. Run the command again with another host for a second, independent
 window.
 
+## Desktop icon
+
+On a Linux controller desktop you can start the same wrapper from an icon.
+Enable the launcher in that user's Home Manager configuration and list the
+hosts it should offer:
+
+```nix
+programs.lx-annotate-tunnel = {
+  enable = true;
+  hosts = [ "gc-05" "gc-06" ];
+};
+```
+
+For an inventory-managed home, put the keys in
+`ansible/inventory/host_vars/home/<host>.yml` instead and regenerate with the
+documented Autoconf workflow. Then apply the Home Manager configuration:
+
+```yaml
+host_home_editors:
+  programs.lx-annotate-tunnel.enable: true
+  programs.lx-annotate-tunnel.hosts: ["gc-05", "gc-06"]
+```
+
+This adds **LX-Annotate Tunnel** to the application menu and to the desktop
+folder. The icon opens a terminal that lists the hosts. Type a number to run
+`devenv shell lx-annotate-tunnel <host>`; with one host it connects without
+asking. Right-click the icon and choose **Open on Hub Export** to start on
+`/hub-export`. The terminal shows the wrapper's checks and the certificate
+fingerprint for [first use](#first-use-on-a-host). It closes with the Firefox
+window. After a failure it waits for Enter so the message stays readable.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `hosts` | none, required | Inventory hosts offered. Each needs [forwarding enabled](#one-time-enablement-per-host). |
+| `repositoryPath` | `$HOME/<luxnix.generic-settings.configurationPath>` | LuxNix checkout whose inventory, SSH pins and Devenv are used. |
+| `desktopShortcut` | `true` | Also place the icon in the desktop folder. |
+| `desktopDirectory` | `Desktop` | Desktop folder relative to the home directory (`XDG_DESKTOP_DIR`). |
+
+The launcher stops with a message when the checkout is missing or `devenv` is
+not on the desktop session's PATH. It does not change the wrapper's checks.
+
 ## Verify access before signing in
 
 Run `devenv shell lx-annotate-tunnel gc-06 --check` with the intended site.

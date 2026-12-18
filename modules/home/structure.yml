@@ -13,6 +13,9 @@ entrypoints:
 - name: shared-shell
   file: cli/shells/shared/default.nix
   purpose: Inspect shared shell ownership and interfaces.
+- name: lx-annotate-tunnel-launcher
+  file: programs/lx-annotate-tunnel/default.nix
+  purpose: Desktop icon that runs devenv shell lx-annotate-tunnel for a configured host.
 dependencies:
   internal:
   - homes

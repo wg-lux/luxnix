@@ -87,12 +87,13 @@
           enable = true;
           requireMtls = true;
         };
+
+        state = "site_node";
       };
 
       remoteAccess.sshTunnel.enable = true;
 
       runtime = {
-        deploymentRole = "site_node";
         ffmpegWorker.cudaVisibleDevices = "0";
         hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";
         mode = "wheel";

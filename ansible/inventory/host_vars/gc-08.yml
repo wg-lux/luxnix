@@ -10,7 +10,7 @@ host_roles:
   endoreg-client.lxAi: "true"
 
 host_services:
-  luxnix.lxAnnotateLocal.runtime.deploymentRole: '"site_node"'
+  luxnix.lxAnnotateLocal.hub.state: '"site_node"'
 
 host_nixos:
   users.users.admin.extraGroups:

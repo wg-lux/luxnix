@@ -81,7 +81,7 @@
         };
 
         hub = {
-          enable = true;
+          state = "central_hub";
 
           transferApi = {
             clientCaFile = "/etc/secrets/vault/lx_annotate_hub_transfer_client_ca.pem";
@@ -97,7 +97,6 @@
 
         runtime = {
           celeryBroker.secureTransportConfirmed = true;
-          deploymentRole = "central_hub";
           externalServices.redisUrl = "redis://${config.luxnix.generic-settings.network.redis.vpnIp}:${toString config.luxnix.generic-settings.network.redis.port}/1";
           trainingWorker.mode = "manual";
         };

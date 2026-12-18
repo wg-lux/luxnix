@@ -19,6 +19,7 @@ import socket
 import subprocess
 import sys
 
+from lx_administration.encryption_choices import LX_ROOT_GUIDANCE
 from lx_administration.storage import boot_migration as migration
 from lx_administration.storage import fresh_install
 from lx_administration.utils.file_operations import atomic_write_file
@@ -564,6 +565,7 @@ def main(argv: list[str]) -> None:
         parser.error("--status requires a registered host")
     if not args.status and not sys.stdin.isatty():
         parser.error("Use an interactive terminal or run luxnix wizard continue HOST --status")
+    print(LX_ROOT_GUIDANCE)
     try:
         addresses, _ = wizard.parse_inventory(wizard.HOSTS)
         hosts = sorted(h for h in addresses if wizard.HOST_PATTERN.fullmatch(h))

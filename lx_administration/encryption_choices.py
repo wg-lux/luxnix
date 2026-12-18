@@ -2,6 +2,11 @@
 
 import re
 
+LX_ROOT_GUIDANCE = (
+    "Clinical LX-Annotate requires verified LUKS2 root encryption. "
+    "Run devenv shell luxnix setup to prepare or inspect the host."
+)
+
 DEVICE_HINT = (
     "For migration, use an external ext4 or Btrfs filesystem (e.g. /dev/sdb1) or leave blank for discovery. "
     "For format-usb only, specify the whole /dev/disk/by-id/usb-… drive or choose it in the terminal."

@@ -7,6 +7,7 @@ and how to find out what a machine does.
 
 | Your task | Start here |
 | --- | --- |
+| Run LX-Annotate clinically | Verified LUKS2 root encryption is required. Run [`devenv shell luxnix setup`](getting-started.md#choose-a-root-encryption-workflow) before clinical use. |
 | Understand client and server encryption | [Canonical encryption contract](boot-storage-migration.md#shared-encryption-contract): shared layout, login, server unlock and acceptance. |
 | Use a machine while an upgrade is planned | Ask your operator for the maintenance window and when work can resume. You do not need to run migration commands. |
 | Set up an application | [LX-Annotate, Podman and Nginx setup](deploying-services-lx-annotate-style.md#choose-an-application) |

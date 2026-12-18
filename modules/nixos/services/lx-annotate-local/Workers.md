@@ -123,6 +123,20 @@ The unit column omits `.service`; the pool column names `runtime.workerPools` ke
 | training | `lx-annotate-celery-training-worker` | `model-training` | `model_training` | `training` |
 | llm-inference | `lx-annotate-celery-llm-inference-worker` | `llm-inference` | `llm_inference` | `llmInference` |
 
+To compare web, beat and worker queue names against worker subscriptions on
+every enabled host, run the following from the repository root.
+
+```bash
+LX_TEST_FLEET=1 python -m pytest -q tests/lx-annotate/test_lx_annotate_worker_shape.py
+```
+
+This checks declarations. Confirm active consumers before submitting work.
+Manual training and inference workers need an operator start. While Vault
+enrollment is deferred, outbound export can queue work with the hub transfer
+worker still manual. Follow the [enrollment guide](../../../../docs/vault-hub-machine-enrollment.md)
+through the second switch and worker verification before enabling submissions.
+Preserve pending jobs across the switch.
+
 ## Adding or changing a worker
 
 With `runtime.frontendRequestThrottle.enable`, all Celery pools share

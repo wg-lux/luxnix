@@ -29,6 +29,8 @@ def host(monkeypatch, tmp_path):
     }
     current = {"system": "/nix/store/old", "hostname": "node-a"}
     trust = {"value": True}
+    report = "Avail\n2147483648\n2147483648\n2147483658"
+    capacity = {"missing": TOPLEVEL, "df": report, "controller": report}
 
     def run(*args, **kwargs):
         calls.append(tuple(str(a) for a in args))
@@ -39,6 +41,13 @@ def host(monkeypatch, tmp_path):
             return TOPLEVEL + "\n"
         if args[:3] == ("nix", "store", "info"):
             return json.dumps({"trusted": trust["value"]})
+        if args[:2] == ("nix", "path-info"):
+            return f"{TOPLEVEL} 10\n/nix/store/existing 100\n"
+        if "--print-invalid" in args:
+            assert kwargs["input"] == f"{TOPLEVEL}\n/nix/store/existing\n"
+            return capacity["missing"]
+        if "--output=avail" in args:
+            return capacity["controller" if args[0] == "df" else "df"]
         if args[0] == "nix":
             return ""
         if args[-2:] == ("hostname", "-s"):
@@ -75,6 +84,7 @@ def host(monkeypatch, tmp_path):
         interactive=interactive,
         impact=impact,
         trust=trust,
+        capacity=capacity,
         current=current,
     )
 
@@ -221,6 +231,52 @@ def test_receipt_or_strict_mode_drop_the_data_rollback_policy(host):
 def test_strict_mode_omits_the_policy_flag(host):
     s.safe_switch("node-a", Path("/srv/luxnix"), accept_data_rollback=False)
     assert "--accept-data-rollback" not in host.interactive[0][-1]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        "Avail\n0\n2147483648\n2147483658",
+        "Avail\n2147483648\n0\n2147483658",
+        "Avail\n2147483648\n2147483648\n2147483657",
+        "Avail\n2147483648",
+        "Avail\n-\n2147483648\n2147483658",
+    ],
+)
+def test_capacity_failure_prevents_copy_and_activation(host, report):
+    host.capacity["df"] = report
+    with pytest.raises(s.SafeSwitchError, match="capacity|recovery margin"):
+        s.safe_switch("node-a", Path("/srv/luxnix"))
+    assert not any(call[:2] == ("nix", "copy") for call in host.calls)
+    assert not host.interactive
+
+
+@pytest.mark.parametrize("report", ["Avail\n2147483648\n2147483648\n2147483647", ""])
+def test_controller_capacity_failure_prevents_build(host, report):
+    host.capacity["controller"] = report
+    with pytest.raises(s.SafeSwitchError, match="controller"):
+        s.safe_switch("node-a", Path("/srv/luxnix"))
+    assert not any(call[0] == "nix" for call in host.calls)
+    assert not host.interactive
+
+
+def test_lost_margin_after_copy_prevents_activation(host, monkeypatch):
+    def consume_space(*args):
+        host.capacity["df"] = "Avail\n2147483648\n0\n2147483658"
+
+    monkeypatch.setattr(s, "confirm", consume_space)
+    with pytest.raises(s.SafeSwitchError, match="target /var"):
+        s.safe_switch("node-a", Path("/srv/luxnix"))
+    assert any(call[:2] == ("nix", "copy") for call in host.calls)
+    assert not host.interactive
+
+
+def test_capacity_uses_only_missing_paths_and_rejects_unknown_paths(host):
+    host.capacity.update(missing="", df="Avail\n" + "2147483648\n" * 3)
+    s.check_capacity(["node-a"], TOPLEVEL)
+    host.capacity["missing"] = "/nix/store/unexpected"
+    with pytest.raises(s.SafeSwitchError, match="capacity"):
+        s.check_capacity(["node-a"], TOPLEVEL)
 
 
 def test_untrusted_host_daemon_is_refused_before_copying(host):

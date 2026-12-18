@@ -168,12 +168,67 @@ sudo journalctl -u lx-annotate-start-retry.service -b --no-pager
 ```
 
 Before deliberately stopping the web service, a worker, or hub nginx for maintenance, stop
-the timer, and start it again afterwards:
+the timer and wait for the stop command to finish. This also stops the running
+retry service. Retry starts use `--job-mode=fail` so they cannot replace queued
+stop jobs. A conflict ends that sweep and is visible in the service journal.
+Stop the application units after the timer, since previously submitted starts
+can still be pending. Restart the timer when maintenance is complete.
 
 ```bash
 sudo systemctl stop lx-annotate-start-retry.timer
+# Stop the affected units and perform maintenance here.
 sudo systemctl start lx-annotate-start-retry.timer
 ```
+
+#### Offline dependency rehearsal
+
+On a Linux development machine with a delegated systemd user session, run
+the following from the repository root as an unprivileged user.
+
+```bash
+LX_TEST_USER_SYSTEMD=1 python -m pytest -q tests/lx-annotate/test_lx_annotate_nix_eval_contract.py \
+  -k 'retry_in_private_manager or retry_respects_maintenance_stops'
+```
+
+This runs the evaluated site retry loop against temporary units in a private
+manager. File checks stand in for mount and secret readiness. The accelerated
+timer exercises dependency failure, recovery, maintenance stop and resumption.
+It does not mount disks, read secrets or start application processes.
+
+Set `units` to an already built NixOS system-units directory for a profile with
+managed secrets and encrypted storage. Run in Bash. Only the temporary unit
+search path sees the masks. The verifier constructs jobs without starting them.
+
+```bash
+(
+  set -eu
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  export SYSTEMD_UNIT_PATH="$scratch:${units:?set units to the built system-units directory}"
+  verify() { systemd-analyze --generators=no --man=no verify "$@"; }
+  verify "$units/lx-annotate-start-retry.timer" "$units/lx-annotate-start-retry.service"
+  for app in lx-annotate lx-annotate-celery-pipeline-worker; do
+    target="$scratch/$app.service"
+    cp "$units/$app.service" "$target"
+    for gate in managed-secrets-setup.service "luxnix-storage-check-$app.service"; do
+      ln -s /dev/null "$scratch/$gate"
+      if LC_ALL=C verify "$target" 2>"$scratch/errors"; then
+        echo "Unexpected start with $gate unavailable" >&2
+        exit 1
+      fi
+      grep -F "Unit $gate is masked" "$scratch/errors"
+      unlink "$scratch/$gate"
+      verify "$target"
+    done
+  done
+)
+```
+
+In an isolated guest, also delay the encrypted mount and secrets in separate
+boots. Confirm the application stays inactive until the dependency is restored,
+then record its invocation ID across two retry intervals. It must start once.
+Stop the timer and application in the order above. Check that both stay
+inactive for two intervals, then restart the timer and confirm recovery.
 
 ### Switch lifecycle
 

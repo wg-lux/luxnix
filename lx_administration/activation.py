@@ -399,6 +399,13 @@ def worker(identifier):
                 (Path(system) / 'etc/luxnix/root-storage.json').is_file()
                 for system in (value['previous'], value['target'])
             ))
+            admission = Path(value['target']) / 'etc/luxnix/wheel-preflight'
+            try:
+                admission.lstat()
+            except FileNotFoundError:
+                pass  # Generations without an immutable LX release have no hook.
+            else:
+                run(str(admission))
             # A boot activation leaves the outgoing generation running: there is
             # nothing to observe until the operator reboots.
             if value['action'] == 'switch':

@@ -4,12 +4,17 @@
 
 | Goal | Where to start |
 | --- | --- |
-| Install LX-Annotate at a study site | Choose **study-client** in the [installation guide](getting-started.md#continue-a-fresh-installation). This role includes Nginx. |
+| Install LX-Annotate at a study site | Start with [required root encryption](getting-started.md#choose-a-root-encryption-workflow). For new installations choose **study-client** in the [installation guide](getting-started.md#continue-a-fresh-installation). This role includes Nginx. |
 | Add a foreground container to a registered machine | [Use the container wizard](#add-a-container-application). Choose local access, HTTPS or no published port. |
 | Put Nginx in front of an HTTP service that already runs on the host | [Proxy an existing HTTP listener](#proxy-an-existing-http-listener). |
 | Test a packaged LX-Annotate image on an isolated machine | Use [CPU image staging](#lx-annotate-image-staging). |
 
 ### LX-Annotate on a study workstation
+
+**Before clinical use, verify LUKS2 root encryption.** Run
+`devenv shell luxnix setup` on the installed target after a cold boot and
+choose **2**. If the check fails, [resolve the storage issue](lx-annotate-encrypted-data.md#check-storage)
+before starting clinical work.
 
 Select the approved receiver and center in the [study checklist](getting-started.md#study-client).
 The role configures Django and its Nginx virtual host together. Avoid creating

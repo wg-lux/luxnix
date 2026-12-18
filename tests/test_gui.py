@@ -201,7 +201,11 @@ def test_browser_review(browser):
 
     server, request, launch = browser
     assert request(path="/")[0] == 404
-    assert "Encrypt in place" in request()[1]
+    page = request()[1]
+    assert gui.TASKS[0].args == ("setup",)
+    assert page.index("Choose root encryption workflow") < page.index("Install a new machine")
+    assert "LX-Annotate requires verified LUKS2 root encryption" in page
+    assert "Encrypt in place" in page
     index = next(i for i, t in enumerate(gui.TASKS) if t.args == ("wizard", "encrypt"))
     destination = request("destination", task=index)[1]
     assert "SSH destination" in destination and "start locally on Linux" in destination

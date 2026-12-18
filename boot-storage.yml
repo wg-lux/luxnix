@@ -4,6 +4,14 @@ architecture: manual-boot-luks2
 default_workflow: fresh
 runbook: docs/boot-storage-quickstart.md
 historical_catalog: boot-encryption-acceptance.yml
+production_support:
+  routine: [fresh, existing]
+  layout: boot-luks
+  minimum: x86_64-linux, UEFI systemd-boot, one GPT disk, EFI and manual LUKS2 Btrfs root
+  extension: Independent LUKS2 data disks when required by capacity or isolation.
+  exception: Existing arrays and in-place preservation require layout-specific recovery evidence.
+  recovery_only: legacy-containers
+  handbook: docs/deployment-guide.md#lx-operator-handbook
 baseline:
   - One operator passphrase unlock for root; no TPM or central service required at boot.
   - The passphrase always remains valid; an enrolled USB key is an optional additional keyslot, never a replacement.
@@ -119,6 +127,10 @@ usb_key_unlock:
 verification:
   python: uv run pytest -q tests/test_fresh_install.py tests/test_luxnix_cli.py
   vm: nix build .#checks.x86_64-linux.boot-storage-fresh --no-link -L
+  activation_vm: nix build .#checks.x86_64-linux.activation-recovery --no-link -L
+  startup_vm: nix build .#checks.x86_64-linux.startup-recovery --no-link -L
+  restore_vm: nix build .#checks.x86_64-linux.hub-backup --no-link -L
+  guard_vm: nix build .#checks.x86_64-linux.root-guard --no-link -L
   multidisk_vm: >-
     nix build .#checks.x86_64-linux.boot-storage-fresh-multidisk
     .#checks.x86_64-linux.boot-storage-in-place-multidisk --no-link -L

@@ -24,6 +24,7 @@ from pydantic import ValidationError
 from lx_administration import wizard_hardware as hw
 
 from lx_administration.autoconf.config import AutoconfConfig
+from lx_administration.encryption_choices import LX_ROOT_GUIDANCE
 from lx_administration.utils.file_operations import atomic_create_file
 from lx_administration.yaml import load_unique_yaml, load_unique_yaml_file
 from scripts.vault.site_enrollment_preflight import HOST_PATTERN, parse_inventory, ssh_identity_status
@@ -461,6 +462,8 @@ def ssh_guidance(host, address):
 def guide(host, address, study, server, raid, applied=False):
     if not HOST_PATTERN.fullmatch(host):
         raise ValueError("Invalid host")
+    if study:
+        print(LX_ROOT_GUIDANCE, file=sys.stderr)
     print(
         f"""
 1  Controller · {"inventory already applied" if applied else "review and apply the patch after git apply --check"}

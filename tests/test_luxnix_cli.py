@@ -116,6 +116,65 @@ def test_migration_status_does_not_refresh_or_create_a_plan(
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize(
+    "answer,expected",
+    [
+        ("1", [("fresh", [])]),
+        ("2", [("storage", ["--inspect", "demo"])]),
+        ("3", [("wizard", ["encrypt"])]),
+        ("?", [("storage", [])]),
+        ("", []),
+        ("q", []),
+        (EOFError, []),
+        (KeyboardInterrupt, []),
+    ],
+)
+def test_root_setup_routes_only_explicit_choices(monkeypatch, capsys, answer, expected):
+    from lx_administration import setup_guide, wizard
+
+    calls = []
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(cli.socket, "gethostname", lambda: "demo.example")
+    monkeypatch.setattr(setup_guide, "main", lambda args: calls.append(("fresh", args)))
+    monkeypatch.setattr(fresh, "main", lambda args: calls.append(("storage", args)))
+    monkeypatch.setattr(wizard, "main", lambda args: calls.append(("wizard", args)))
+    replies = iter(["--apply", answer])
+
+    def reply(prompt):
+        response = next(replies)
+        if isinstance(response, type):
+            raise response
+        return response
+
+    monkeypatch.setattr("builtins.input", reply)
+    cli.main(["setup"])
+    output = capsys.readouterr().out
+    assert "running on demo" in output and "Unknown choice" in output
+    assert "LX-Annotate" in output and "verify its LUKS2 root with option 2" in output
+    assert "independent restore" in output and "live console approval" in output
+    assert calls == expected
+
+
+def test_study_guide_and_cli_help_show_root_requirement(capsys, monkeypatch, tmp_path):
+    from lx_administration import wizard
+
+    monkeypatch.chdir(tmp_path)
+    cli.main(["--help"])
+    wizard.guide("demo", "192.0.2.1", True, None, None)
+    streams = capsys.readouterr()
+    for text in (streams.out, streams.err):
+        assert "LX-Annotate requires verified LUKS2 root encryption" in text
+        assert "devenv shell luxnix setup" in text
+
+
+def test_setup_rejects_invalid_inspection_host(monkeypatch):
+    monkeypatch.setattr(cli.socket, "gethostname", lambda: "--apply")
+    monkeypatch.setattr("builtins.input", lambda prompt: "2")
+    with pytest.raises(SystemExit, match="inventory hostname"):
+        cli.choose_root_setup()
+
+
 def test_setup_lists_packaged_helpers_without_running_them(
     capsys, monkeypatch, tmp_path
 ):
@@ -127,8 +186,15 @@ def test_setup_lists_packaged_helpers_without_running_them(
     )
     packaged = re.findall(r'storageCommand "(luxnix-[^"]+)"', module.read_text())
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: False)
     cli.main(["setup"])
     output = capsys.readouterr().out
+    assert "LX-Annotate requires verified LUKS2 root encryption" in output
+    assert "devenv shell luxnix setup" in output
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True)
+    cli.main(["setup", "--help"])
+    assert capsys.readouterr().out == output
     cli.main([])
     assert capsys.readouterr().out == output
     assert "No disks changed" in output

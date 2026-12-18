@@ -308,6 +308,7 @@ commands:
     network_wizard: devenv shell luxnix wizard network
     encryption_wizard: devenv shell luxnix wizard encrypt [--host <host>] [--device /dev/DEVICE] [--step <continue|status|check|start|resume|verify|start-no-backup|format-usb>] [--launch-ram]
     guided_install: devenv shell luxnix install
+    root_encryption_guide: devenv shell luxnix setup
     preparation_status: devenv shell luxnix wizard continue <host> --status
     installer_iso: devenv shell luxnix install --profile <file.yml> --iso
     continue_setup: devenv shell luxnix wizard continue [<host>] [--profile <file.yml>]
@@ -325,6 +326,7 @@ commands:
     ram_start: devenv shell luxnix ram [<host>] [--apply]
     ram_implementation: lx_administration/storage/ram_boot.py
     effects:
+      - Interactive setup offers fresh installer preparation, local inspection with sudo or the in-place wizard. No selection is implicit. Bare luxnix, setup --help and noninteractive setup print guidance only.
       - wizard network offers local SSH trust and AGLNet enrollment. Options 5–8 use local sudo for OpenVPN files, service control or checks, and run signing and revocation as the existing EasyRSA PKI owner. No remote deployment.
       - Interactive install opens the same preparation guide as wizard continue. Choose a host to resume or + to register one. Review inventory and disk changes separately. A target report and UUID can create a private hardware profile. Builds and optional ISO or cache exports are recorded under ~/.local/state/luxnix/setup by default. It never erases disks or runs the installer with --apply.
       - wizard encrypt detects the saved state and offers one next action. Reading progress may mount the selected recovery drive at /recovery with sudo. Other actions lists the named steps.
@@ -473,6 +475,7 @@ commands:
       - Starts Firefox with a private per-host profile that has no direct route to the lx-annotate name; a closed tunnel fails instead of reaching another instance.
       - Runs that Firefox under XWayland (MOZ_ENABLE_WAYLAND=0) and hard-reloads only its window (xdotool, Ctrl+Shift+R, matched by PID) once it is visible; a failed reload warns and keeps the tunnel open.
       - The wrapper changes no remote state; annotations and hub-export marking are made by the signed-in user in the application and audited there.
+      - Home Manager option programs.lx-annotate-tunnel adds a desktop icon that picks a configured host in a terminal and runs this command.
 
   - id: lx-annotate-study-rollout
     summary: Switch reachable study machines to the reviewed NixOS generation or install their configured LX-Annotate study packages.

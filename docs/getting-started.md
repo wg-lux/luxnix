@@ -6,6 +6,7 @@ They can be the same computer if the checkout and recovery media are safe
 outside the disks being installed.
 
 - **No checkout yet** — [Start on bare metal](#start-on-bare-metal).
+- **Running LX-Annotate?** [Set up and verify required root encryption](#choose-a-root-encryption-workflow).
 - **Checkout ready** — [Run the guided installation](#continue-a-fresh-installation).
 - **Set up an application** — [Choose LX-Annotate, a Podman container or a reverse proxy](deploying-services-lx-annotate-style.md#choose-an-application).
 - **Keep an existing system** — [Preserve its data](boot-storage-quickstart.md#preserve-an-existing-installation).
@@ -13,6 +14,27 @@ outside the disks being installed.
 For a concise, machine-readable index of repository paths and commands, see
 [`luxnix.yml`](https://github.com/wg-lux/luxnix/blob/main/luxnix.yml). Its workflow risk labels distinguish read-only
 inspection from local-state and remote deployment operations.
+
+## Choose a root encryption workflow
+
+**Clinical LX-Annotate requires verified LUKS2 root encryption.** A running
+web service alone cannot establish that the operating system protects its
+keys, credentials and database. [Check the storage boundary](lx-annotate-encrypted-data.md#check-storage)
+before bringing the target into clinical use.
+
+Run `devenv shell luxnix setup` in a terminal or select **Setup → Choose root
+encryption workflow** in the desktop or browser wizard. Check the displayed
+hostname first. Over SSH this is the remote machine.
+
+| What do you need? | Choose | Where to run it |
+| --- | --- | --- |
+| Install on new disks or disks explicitly approved for erasure | **1** to [prepare a fresh LUKS2 installer](#continue-a-fresh-installation). Disk erasure requires separate approval at the live console. | Trusted controller |
+| Check an already encrypted installation | **2** to verify mounts, secondary keys and the administrator hash with sudo. | Installed target |
+| Keep the current installation or resume a conversion | **3** to [open the in-place guide](boot-storage-quickstart.md#preserve-an-existing-installation). Verify an independent restore first. The guide may mount recovery media to read progress. | Machine being converted |
+
+If you are unsure, choose **?** for the reference or press **Enter** to exit.
+Opening the chooser does not scan disks. For fresh installs, keep the root
+passphrase off the target and verify a cold boot and login before handover.
 
 ## Desktop wizard
 
@@ -286,6 +308,10 @@ shown in step 4. Stop after evaluation and build if you only want to inspect the
 configuration; connectivity checks and subsequent steps concern deployment.
 
 ## Study client
+
+Start with [root encryption](#choose-a-root-encryption-workflow) using
+`devenv shell luxnix setup`. After a cold boot, run option **2** on the
+installed target. Resolve failures before clinical use.
 
 For LX-Annotate choose **study-client** during registration. The role already
 [configures Nginx for the site](deploying-services-lx-annotate-style.md#lx-annotate-on-a-study-workstation).

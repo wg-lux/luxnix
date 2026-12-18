@@ -2,7 +2,7 @@
 
 import argparse
 import ast
-from importlib.metadata import PackageNotFoundError, distribution
+from importlib.metadata import PackageNotFoundError, distribution, distributions
 import json
 from pathlib import Path, PurePosixPath
 import sys
@@ -108,15 +108,36 @@ def check_installed():
     raise ValueError("installed wheel has no packaged Vite manifest")
 
 
+def check_runtime_commands(path: Path, extra: list[str]) -> None:
+    # Inspect the candidate alone. Never resolve commands from the running environment.
+    packages = list(distributions(path=[str(path)]))
+    if len(packages) != 1 or (packages[0].name or "").lower().replace("_", "-") != "lx-annotate":
+        raise ValueError("expected one LX-Annotate distribution")
+    scripts = packages[0].entry_points.select(group="console_scripts")
+    for command in ("web", "manage", "migrate", "worker", "celery", *extra):
+        entries = list(scripts.select(name=f"lx-annotate-{command}"))
+        if len(entries) != 1 or not entries[0].attr:
+            raise ValueError(f"missing or ambiguous command: lx-annotate-{command}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--wheel", type=Path)
     mode.add_argument("--installed", action="store_true")
     parser.add_argument("--require-central-paths", action="store_true")
+    parser.add_argument("--require-runtime-commands", nargs="*", metavar="UNIT_COMMAND")
     args = parser.parse_args()
+    if args.require_runtime_commands is not None and not args.wheel:
+        parser.error("--require-runtime-commands requires --wheel")
     if args.require_central_paths and not args.wheel:
         parser.error("--require-central-paths requires --wheel")
+    if args.require_runtime_commands is not None:
+        try:
+            check_runtime_commands(args.wheel, args.require_runtime_commands)
+        except (AttributeError, OSError, ValueError, KeyError, zipfile.BadZipFile):
+            print("ERROR: Invalid LX-Annotate service console commands.", file=sys.stderr)
+            return 1
     try:
         if args.wheel:
             check_wheel(args.wheel, require_central_paths=args.require_central_paths)
