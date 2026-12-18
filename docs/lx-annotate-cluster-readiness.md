@@ -69,6 +69,44 @@ marker at:
 ${LX_ANNOTATE_BOOTSTRAP_MARKER_DIR}/release-${LX_ANNOTATE_RELEASE_ID}.ready
 ```
 
+## Manual LX-AI GPU jobs
+
+The optional `services.luxnix.lxAiLocal.cluster` setting changes the manual
+`lx-ai-boot.service` into a Kubernetes Job submitter. Leaving it null keeps
+the existing local trainer. Set the service's enable option through its
+owning role when that role manages the host. A switch does not submit work.
+
+Use the [LX-AI Job renderer](https://github.com/wg-lux/lx-ai/blob/5f3661e300d9ff6f9345c400a8e3ee00723ccf9b/cluster/job.nix)
+from a reviewed, pinned LX-AI source. A site module with the source path
+`lxAiSource`, renderer arguments `trainingJobArgs` and runtime credential
+path `kubeconfigFile` can set the following option.
+
+```nix
+services.luxnix.lxAiLocal.cluster = {
+  inherit kubeconfigFile;
+  job = import (lxAiSource + "/cluster/job.nix") trainingJobArgs;
+};
+```
+
+The Job is public Nix store data. Supply only resource names, a trainer
+image digest and non-secret settings. Use a protected, self-contained
+kubeconfig under `/run` or `/etc` with verified server TLS and client
+authentication. The dynamic service user receives it through LoadCredential.
+Restrict the principal to Job submission in the target namespace. Enforce
+the allowed image, workload security policy and volume references through
+cluster admission. Provision the [training inputs and output claim](https://github.com/wg-lux/lx-ai/blob/5f3661e300d9ff6f9345c400a8e3ee00723ccf9b/README.md#independent-gpu-jobs-on-luxnix)
+separately. The submitter does not provision PostgreSQL, clone a repository,
+fetch weights, read the clinical master key or consume Celery deliveries.
+
+Each authorized `systemctl start lx-ai-boot.service` submits a new independent
+Job. Read the generated name with `journalctl -u lx-ai-boot.service`.
+A successful unit exit confirms submission only. Inspect Job conditions and
+the trainer's JSON events for completion. If submission times out, reconcile
+existing Jobs in the namespace before starting again. Stopping the submitter
+cannot cancel an accepted Job. Use the cluster's authorized cancellation
+workflow and keep partial artifacts separate. This path does not register
+or promote clinical models.
+
 ## Required Release Flow
 
 1. Update the image tag in the Kubernetes manifests.

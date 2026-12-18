@@ -425,10 +425,93 @@ let
           lxai_training
         '
   '';
+
+  # LX-AI owns the Job schema. LuxNix only submits a reviewed, single-run Job.
+  isTrainingJob =
+    job:
+    let
+      pod = job.spec.template.spec or { };
+      containers = pod.containers or [ ];
+      trainer = head containers;
+    in
+    job.apiVersion or null == "batch/v1"
+    && job.kind or null == "Job"
+    && job.metadata.generateName or null == "lx-ai-training-"
+    && !(job.metadata ? name)
+    && builtins.match "[a-z0-9][a-z0-9-]*" (job.metadata.namespace or "") != null
+    && job.spec.backoffLimit or null == 0
+    && pod.restartPolicy or null == "Never"
+    && pod.automountServiceAccountToken or null == false
+    && pod.nodeSelector."luxnix.org/compute" or null == "server"
+    && pod.nodeSelector."luxnix.org/training" or null == "dedicated"
+    && length containers == 1
+    &&
+      trainer.command or null == [
+        "python"
+        "-m"
+        "lx_ai.training.container"
+      ]
+    && trainer.resources.limits."nvidia.com/gpu" or null == 1
+    && builtins.match ".+@sha256:[0-9a-f]{64}" (trainer.image or "") != null;
+
+  selectService = local: if cfg.cluster == null then local else clusterTraining;
+
+  clusterTraining = {
+    description = "Submit one LX-AI GPU training Job";
+    wantedBy = [ ];
+    restartIfChanged = false;
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      Restart = "no";
+      TimeoutStartSec = "90s";
+      DynamicUser = true;
+      RuntimeDirectory = "lx-ai-submit";
+      LoadCredential = "kubeconfig:${cfg.cluster.kubeconfigFile}";
+      ExecStart = concatStringsSep " " [
+        "${pkgs.kubectl}/bin/kubectl"
+        "--kubeconfig=%d/kubeconfig"
+        "--cache-dir=%t/lx-ai-submit"
+        "--namespace=${cfg.cluster.job.metadata.namespace}"
+        "--request-timeout=60s"
+        "create"
+        "--filename=${pkgs.writeText "lx-ai-job.json" (builtins.toJSON cfg.cluster.job)}"
+        "--output=name"
+      ];
+      NoNewPrivileges = true;
+      PrivateTmp = true;
+      PrivateDevices = true;
+      ProtectHome = true;
+      ProtectSystem = "strict";
+      UMask = "0077";
+    };
+  };
 in
 {
   options.services.luxnix.lxAiLocal = {
     enable = mkBoolOpt false "Enable LxAI service";
+
+    cluster = mkOption {
+      default = null;
+      description = "Submit a LuxNix GPU Job on manual start instead of running the local trainer.";
+      type = types.nullOr (
+        types.submodule {
+          options = {
+            kubeconfigFile = mkOption {
+              type = types.addCheck (types.strMatching "/(run|etc)/[a-zA-Z0-9_./-]+") (
+                path: !(elem ".." (splitString "/" path))
+              );
+              description = "Runtime path to a protected, namespace-scoped kubeconfig with embedded TLS credentials.";
+            };
+            job = mkOption {
+              type = types.addCheck types.attrs isTrainingJob;
+              description = "Non-secret Job returned by the pinned LX-AI cluster/job.nix renderer.";
+            };
+          };
+        }
+      );
+    };
 
     debug = mkOption {
       type = types.submodule {
@@ -553,13 +636,13 @@ in
   };
 
   config = mkIf cfg.enable {
-    luxnix.generic-settings.postgres.enable = true;
+    luxnix.generic-settings.postgres.enable = mkIf (cfg.cluster == null) true;
 
-    systemd.tmpfiles.rules = [
+    systemd.tmpfiles.rules = mkIf (cfg.cluster == null) [
       "d ${endoreg-service-user-home} 0751 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
     ];
 
-    systemd.services."lx-ai-boot" = {
+    systemd.services."lx-ai-boot" = selectService {
       description = "Clone lx-ai repository and run training pipeline";
       #wantedBy = [ "multi-user.target" ];
       wantedBy = [ ]; # just to start manually , it keeps the unit installed but prevents it from auto-running during switch.
