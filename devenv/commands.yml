@@ -419,13 +419,14 @@ commands:
     risk: remote-state
     operator_confirmation_required: true
     usage: >-
-      devenv shell luxnix-release [terminology] plan | apply <plan-sha256> [--ask-sudo-password]
+      devenv shell luxnix-release [annotate|terminology] plan | apply <plan-sha256> [--ask-sudo-password]
       | terminology status | terminology rollback <release-id> [<plan-sha256> [--ask-sudo-password]]
     implementation: packages/lux-assets/release.go
     documentation: docs/deployment-guide.md
     prerequisites:
       - Clean durable checkout, pinned SSH host keys, trusted Nix users and remote sudo.
     effects:
+      - Annotate mode selects active wheel hosts, saves package state and requires live acceptance. Apply accepts separate database reconciliation on rollback.
       - Terminology mode targets opted-in active clients, copies public inputs through Nix, registers snapshots and restarts the web service. See docs/guides/lx-package-channel.md.
       - Plan probes active clients and builds locally. Apply recomputes the plan and requires its reviewed digest.
       - Prepare copies closures and checks sudo before concurrent guarded switches with per-host rollback and profile verification.

@@ -427,6 +427,56 @@ Prefer a recoverable quarantine when the contents have not yet been independentl
 verified. Preserve structured deployment and acceptance logs, but move them to
 the approved audit-log location rather than leaving them in `/tmp`.
 
+## Release LX-Annotate to active machines
+
+Update the shared `runtime.wheelPath` URL and hash in
+`modules/nixos/services/lx-annotate-local/options/runtime.nix` following
+[Publishing.md](https://github.com/wg-lux/luxnix/blob/main/modules/nixos/services/lx-annotate-local/Publishing.md).
+Commit the reviewed settings and any host overrides. Keep the previous
+generation and a verified database backup. Check that the previous application
+can read the migrated schema and that each host has room for a second virtual
+environment. Schedule downtime for application restarts.
+
+```bash
+devenv shell luxnix-release annotate plan
+devenv shell luxnix-release annotate apply <plan-sha256> --ask-sudo-password
+```
+
+Review each version, closure and offline or excluded machine. Apply approves
+the **full NixOS switch** and accepts responsibility for reconciling migrated
+data separately. It recomputes the digest, prepares all changes before switching
+in parallel and acknowledges healthy machines independently via fresh SSH.
+Only active inventory hosts with LX-Annotate enabled are selected. Repo-mode
+targets require separate deployment. Rerun plan and apply for offline hosts.
+This upgrade path requires a running service and an existing wheel stamp.
+
+Before switching, the host saves the admission stamp and copies the mutable
+virtual environment under the installer lock. Immutable releases retain their
+store closure. The controller requires repeated live acceptance even on hosts
+without the general activation gate. Failure or missing acknowledgement triggers
+host-local recovery. The previous generation regenerates static assets and
+runs acceptance again. Check the activation report and journal for wheel
+recovery and rollback unit failures. A failed candidate may remain beside
+the virtual environment in `.venv.rollback-<activation-id>` for investigation.
+The database and media are never restored by this operation. If migrations
+prevent startup, reconcile over SSH and roll forward a compatible release.
+
+For CI, restrict a dedicated `luxnix-controller` runner group to the reviewed
+main-branch workflow and protect the `lx-annotate-production` environment with
+required reviewers and main-only deployments. Set its `LUXNIX_CHECKOUT`
+variable to the absolute durable checkout at the dispatch commit. Provision
+Devenv, pinned SSH trust, noninteractive sudo and private runner logs on the
+controller. Use a dedicated clean main branch tracking the trusted LuxNix
+origin with read-only fetch access. Merge the reviewed wheel URL and hash
+alone. Mixed changes require a separate manual plan. Both planning and
+application use the protected environment. Keep required reviews enabled.
+**LX-Annotate fleet release** fast-forwards that checkout and plans under
+production protection. Review the printed targets and plan digest before
+approving apply, including the responsibility for separate data reconciliation.
+A newer main or changed plan stops apply. A failed host rolls back individually.
+For manual recovery or offline hosts, dispatch on main with the digest blank,
+then dispatch at the same commit with the reviewed digest.
+
 ## Updating an existing LX-Annotate host
 
 > **Check the pinned LX-Annotate version first.** The shared wheel runtime

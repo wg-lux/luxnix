@@ -40,6 +40,34 @@ pkgs.testers.runNixOSTest {
     environment.systemPackages = [ pkgs.python3 ];
     environment.etc."activation.py".source = activate;
     environment.etc."capacity.py".source = capacity;
+    environment.etc."luxnix/wheel-recovery".source = pkgs.writeShellScript "guest-wheel-recovery" ''
+      exec ${pkgs.util-linux}/bin/runuser -u nobody -- ${pkgs.bash}/bin/bash \
+        ${../../modules/nixos/services/lx-annotate-local/scripts/wheel-recovery.sh} \
+        /srv/lx /srv/lx/.venv "$@"
+    '';
+    systemd.services.lx-annotate-wheel-runtime.script = "test -x /srv/lx/.venv/bin/python";
+    systemd.services.lx-annotate.script = pkgs.lib.mkAfter ''
+      if test -x /srv/lx/.venv/bin/python; then
+        /srv/lx/.venv/bin/python
+      fi
+    '';
+    # Inject errors only in the disposable guest, after the candidate switch.
+    systemd.services.lx-annotate-acceptance = {
+      serviceConfig.Type = "oneshot";
+      script = ''
+        if ! grep -qsx replacement /etc/upgrade-marker; then
+          echo candidate > /srv/lx/.wheel-install.sha256
+          if test ! -e /etc/upgrade-marker; then
+            cp ${pkgs.coreutils}/bin/false /srv/lx/.venv/bin/python
+          fi
+        fi
+        systemctl restart lx-annotate.service
+        systemctl is-active --quiet lx-annotate.service
+        grep -qx replacement /etc/upgrade-marker
+        grep -Eq '^[a-f0-9]{64}$' /srv/lx/.wheel-install.sha256
+      '';
+      path = [ pkgs.systemd ];
+    };
     nix.enable = true;
     nix.settings.experimental-features = [ "nix-command" ];
     system.switch.enable = true;
@@ -138,5 +166,21 @@ pkgs.testers.runNixOSTest {
 
     machine.succeed("systemctl start lx-annotate-start-retry.timer")
     ${startup.testScript}
+
+    machine.succeed("systemctl stop " + timer)
+    machine.succeed("mkdir -p /srv/lx/.venv/bin; cp ${pkgs.coreutils}/bin/true /srv/lx/.venv/bin/python; "
+                    "printf '%064d\\n' 0 > /srv/lx/.wheel-install.sha256; chown -R nobody /srv/lx")
+    for candidate, failure in [(new, "validation"), (old, "startup")]:
+        with subtest(f"restore wheel and service after {failure} failure"):
+            ident = machine.succeed(f"{helper} start --system {candidate} --action switch --accept-data-rollback --annotate").strip()
+            machine.wait_until_succeeds(f"{helper} status --id {ident} | grep rolled-back", timeout=180)
+            record = machine.succeed(f"cat /var/lib/luxnix-activation/{ident}.json")
+            assert '"wheel_recovery": "restored"' in record and '"rollback_units": "started"' in record
+            failed = f"/srv/lx/.venv.rollback-{ident}/failed/bin/python"
+            (machine.fail if failure == "startup" else machine.succeed)(failed)
+            machine.succeed("systemctl is-active lx-annotate.service", "/srv/lx/.venv/bin/python")
+            for link in (profile, "/run/current-system"):
+                machine.succeed(f"test $(readlink -e {link}) = {replacement}")
+            machine.succeed(login + " grep -x replacement /etc/upgrade-marker")
   '';
 }

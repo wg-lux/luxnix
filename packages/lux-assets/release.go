@@ -15,6 +15,7 @@ type source struct{ Revision, Lock string }
 type target struct {
 	Source                                           source
 	Terminology                                      json.RawMessage
+	Annotate                                         string
 	Host, Address, Current, Profile, Desired, Action string
 	password                                         []byte
 }
@@ -78,6 +79,9 @@ func publishRelease(plan []byte, expected string, ask bool, worker func(string, 
 	phase := ""
 	for _, h := range p.Hosts {
 		fmt.Printf("%s %s %s  active=%s profile=%s desired=%s\n", h.Host, h.Address, h.Action, h.Current, h.Profile, h.Desired)
+		if h.Annotate != "" {
+			fmt.Printf("  LX-Annotate %s (full system switch, automatic rollback, reconcile migrated data separately)\n", h.Annotate)
+		}
 		if len(h.Terminology) > 0 {
 			fmt.Printf("  %s\n", h.Terminology)
 		}
@@ -128,9 +132,12 @@ func publishRelease(plan []byte, expected string, ask bool, worker func(string, 
 }
 
 func release(args []string) error {
-	usage := errors.New("usage: release [terminology] plan | apply SHA256 [--ask-sudo-password] | terminology status | terminology rollback RELEASE_ID [SHA256 [--ask-sudo-password]]")
+	usage := errors.New("usage: release [annotate|terminology] plan | apply SHA256 [--ask-sudo-password] | terminology status | terminology rollback RELEASE_ID [SHA256 [--ask-sudo-password]]")
 	mode := []string{"plan"}
-	if len(args) > 0 && args[0] == "terminology" {
+	if len(args) > 0 && args[0] == "annotate" {
+		mode = append(mode, "annotate")
+		args = args[1:]
+	} else if len(args) > 0 && args[0] == "terminology" {
 		mode = append(mode, "terminology")
 		args = args[1:]
 		if len(args) == 1 && args[0] == "status" {

@@ -1,6 +1,8 @@
 """Controller-side safe-switch flow with all SSH, Nix and Git calls mocked."""
 
 import json
+import os
+import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -318,12 +320,30 @@ def test_fleet_plan_distinguishes_offline_excluded_and_profile_drift(monkeypatch
         "offline",
         "excluded",
     ]
+    original_run = s.run
+
+    def configured(tool, *args):
+        if tool == "nix" and args[-1] != "builtins.attrNames":
+            return json.dumps({"a": None, "b": "1.2.3", "c": "1.2.3"})
+        return original_run(tool, *args)
+
+    monkeypatch.setattr(s, "run", configured)
+    rows = f.plan("annotate")["Hosts"]
+    assert isinstance(rows, list)
+    assert [row["Action"] for row in rows] == [
+        "excluded",
+        "switch",
+        "offline",
+        "excluded",
+    ]
+    assert rows[1]["Annotate"] == "1.2.3"
     failure = "Host key verification failed"
     with pytest.raises(s.SafeSwitchError, match="Host key"):
         f.plan()
 
 
-def test_fleet_preparation_and_fresh_sudo_ack(host, monkeypatch):
+@pytest.mark.parametrize("annotate", ["", "1.2.3"])
+def test_fleet_preparation_and_fresh_sudo_ack(host, monkeypatch, annotate):
     from lx_administration import fleet_release as f
 
     row = dict(
@@ -333,6 +353,7 @@ def test_fleet_preparation_and_fresh_sudo_ack(host, monkeypatch):
         Profile=TOPLEVEL + "-old",
         Desired=TOPLEVEL,
         Source={},
+        Annotate=annotate,
     )
     monkeypatch.setattr(f, "source", lambda: {})
     monkeypatch.setattr(f, "observe", lambda *args: [row["Current"], row["Profile"]])
@@ -355,7 +376,9 @@ def test_fleet_preparation_and_fresh_sudo_ack(host, monkeypatch):
         "sudo -n -u root -- " + TOPLEVEL + "/sw/bin/luxnix-safe-activate start"
         in start[-1]
     )
-    assert "--accept-data-rollback" not in start[-1]
+    for command in (host.interactive[0], start):
+        assert ("--annotate" in command[-1]) == bool(annotate)
+        assert ("--accept-data-rollback" in command[-1]) == bool(annotate)
     assert "ControlPath=none" in ack and ack[-1].endswith("ack --id " + IDENTIFIER)
     row["Address"] = "other"
     with pytest.raises(s.SafeSwitchError, match="drift"):
@@ -375,3 +398,79 @@ def test_fleet_password_is_only_on_stdin_and_sudo_failure_is_fatal(monkeypatch):
     monkeypatch.setattr(s.subprocess, "run", refuse)
     with pytest.raises(s.SafeSwitchError, match="sudo"):
         f.privileged(["node-a"], b"private\n", ["helper"])
+
+
+def test_annotate_ci_only_applies_a_clean_reviewed_pin(tmp_path):
+    """Run the actual CI shell against local Git. Never invoke the fleet controller."""
+    import yaml
+
+    workflow = yaml.safe_load(Path(".github/workflows/lx-annotate-release.yml").read_text())
+    push = workflow[True]["push"]
+    assert push["branches"] == ["main"]
+    (pin,) = push["paths"]
+    jobs = workflow["jobs"]
+    assert jobs["apply"]["needs"] == "release"
+    assert jobs["apply"]["steps"][0]["env"]["DIGEST"] == "${{ needs.release.outputs.digest }}"
+    assert all(job["environment"] == "lx-annotate-production" for job in jobs.values())
+
+    origin, checkout = tmp_path / "origin", tmp_path / "controller"
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", origin, *args], text=True).strip()
+
+    origin.mkdir()
+    git("init", "-b", "main")
+    source = origin / pin
+    source.parent.mkdir(parents=True)
+    source.write_text(Path(pin).read_text())
+
+    def commit():
+        git("add", ".")
+        git("-c", "user.name=CI", "-c", "user.email=ci@localhost", "commit", "-m", "pin")
+        return git("rev-parse", "HEAD")
+
+    before = commit()
+    git("clone", str(origin), str(checkout))
+
+    updated = re.sub(r"lx_annotate-[0-9.]+-py3", "lx_annotate-99.0.0-py3", source.read_text())
+    source.write_text(re.sub(r"sha256-[A-Za-z0-9+/]{43}=", "sha256-" + "A" * 43 + "=", updated))
+    revision = commit()
+    output = tmp_path / "outputs"
+    digest = "d" * 64
+
+    def execute(job, plan=digest, success=True):
+        script = jobs[job]["steps"][0]["run"]
+        # Replace even exec calls before handing the step to Bash.
+        script = script.replace("devenv shell luxnix-release annotate plan", 'echo "Plan SHA256 $PLAN"')
+        script = script.replace("exec devenv shell luxnix-release annotate", "echo")
+        assert "devenv" not in script
+        result = subprocess.run(
+            ["bash", "-c", script],
+            env=dict(
+                PATH=os.environ["PATH"],
+                HOME=str(tmp_path),
+                CHECKOUT=str(checkout),
+                BEFORE=before,
+                GITHUB_SHA=revision,
+                GITHUB_EVENT_NAME="push",
+                GITHUB_OUTPUT=str(output),
+                GIT_ALLOW_PROTOCOL="file",
+                PLAN=plan,
+                DIGEST=digest if job == "apply" else "",
+            ),
+            capture_output=True,
+            text=True,
+        )
+        assert (result.returncode == 0) == success, result.stderr
+        return result.stdout.strip()
+
+    execute("release", plan="bad", success=False)
+    assert not output.exists()
+    execute("release")
+    assert output.read_text() == f"digest={digest}\n"
+    assert execute("apply") == f"apply {digest}"
+    (origin / "other").touch()
+    newer = commit()
+    execute("apply", success=False)
+    revision = newer
+    execute("release", success=False)

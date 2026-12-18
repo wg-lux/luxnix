@@ -49,6 +49,9 @@ entrypoints:
   - name: tmux
     file: tmux/config.yml
     purpose: Inspect tmux ownership and interfaces.
+  - name: lx-annotate-release
+    file: .github/workflows/lx-annotate-release.yml
+    purpose: Plan shared wheel pin merges and apply the reviewed digest on the protected controller.
   - name: ci
     file: .github/workflows/nix-quality.yml
     purpose: Source checks, renderer contracts, sharded flake evaluation, the Python suite against its known-failure baseline, and MCP contracts.

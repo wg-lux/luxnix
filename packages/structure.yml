@@ -21,7 +21,7 @@ entrypoints:
     purpose: Build and test the offline Go helper for browsing weights, generating model pins, snapshots and registration.
   - name: fleet-release
     file: lux-assets/release.go
-    purpose: Bind approval to a plan digest and coordinate parallel preparation and guarded activation through the Python controller.
+    purpose: Bind approval to a plan digest and coordinate LX wheel, system and terminology preparation and guarded activation through the Python controller.
   - name: terminology-release
     file: lux-assets/terminology.py
     purpose: Inspect public releases, run the opt-in application job and verify live bundle identities through local HTTPS.

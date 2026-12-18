@@ -134,7 +134,10 @@ def check_capacity(ssh: list[str], toplevel: str) -> None:
     """Estimate incremental store bytes before copying, leaving room for recovery."""
     paths = run("nix", "path-info", "--recursive", "--size", toplevel)
     try:
-        sizes = {path: int(size) for path, size in (row.split() for row in paths.splitlines())}
+        sizes = {
+            path: int(size)
+            for path, size in (row.split() for row in paths.splitlines())
+        }
         if toplevel not in sizes or min(sizes.values()) <= 0:
             raise ValueError
         missing = remote(
@@ -147,7 +150,9 @@ def check_capacity(ssh: list[str], toplevel: str) -> None:
         )
         incoming = sum(sizes[path] for path in missing.splitlines())
     except (KeyError, ValueError) as exc:
-        raise SafeSwitchError("Cannot verify target capacity before closure copy") from exc
+        raise SafeSwitchError(
+            "Cannot verify target capacity before closure copy"
+        ) from exc
     require_margin(ssh, incoming)
 
 
@@ -222,6 +227,8 @@ def start_command(
     action: str,
     receipt: str | None,
     accept_data_rollback: bool = True,
+    *,
+    annotate: bool = False,
 ) -> list[str]:
     command = [
         f"{toplevel}/sw/bin/luxnix-safe-activate",
@@ -231,6 +238,8 @@ def start_command(
         "--action",
         action,
     ]
+    if annotate:
+        command.append("--annotate")
     if receipt:
         command += ["--receipt", receipt]
     elif accept_data_rollback:
@@ -238,10 +247,21 @@ def start_command(
     return command
 
 
-def start(ssh, toplevel, action, receipt, accept_data_rollback=True, *, sudo=None):
+def start(
+    ssh,
+    toplevel,
+    action,
+    receipt,
+    accept_data_rollback=True,
+    *,
+    sudo=None,
+    annotate=False,
+):
     # Fleet preparation and operator confirmation may precede activation by minutes.
     require_margin(ssh)
-    command = start_command(toplevel, action, receipt, accept_data_rollback)
+    command = start_command(
+        toplevel, action, receipt, accept_data_rollback, annotate=annotate
+    )
     if sudo:
         identifier = sudo(command)
         if not ACTIVATION_ID.fullmatch(identifier):
@@ -390,8 +410,7 @@ def safe_switch(
         print(f"Rollback: covered by compatibility receipt {receipt}")
     elif accept_data_rollback:
         print(
-            "Rollback: armed even if the release migrates data; after a rollback, "
-            "reconcile the database over SSH"
+            "Rollback: armed even if the release migrates data; after a rollback, reconcile the database over SSH"
         )
     else:
         print("Rollback: only if the stateful footprint is unchanged")

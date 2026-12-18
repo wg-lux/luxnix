@@ -20,6 +20,9 @@ boundaries:
 - Runtime dependency versions belong to the selected application artifact, not independent source inputs
 - Preserve database ownership, encrypted storage and least-privilege secret contracts
 entrypoints:
+- name: wheel-recovery
+  file: scripts/wheel-recovery.sh
+  purpose: Retain and restore the exact admitted local wheel environment under the install lock for guarded fleet switches.
 - name: offline-wheel
   file: scripts/offline-wheel.sh
   purpose: Stage immutable dependencies and assets before switching. Reject conflicting ONNX Runtime providers.

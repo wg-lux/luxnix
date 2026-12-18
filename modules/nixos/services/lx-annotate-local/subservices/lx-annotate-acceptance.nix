@@ -42,6 +42,7 @@ in
         set -euo pipefail
         ${effectiveRuntimePackage}/bin/lx-annotate-manage check --fail-level CRITICAL
         ${effectiveRuntimePackage}/bin/lx-annotate-manage verify_encrypted_storage
+        ${pkgs.systemd}/bin/systemctl is-active --quiet lx-annotate.service
         required_workers=( ${lib.concatMapStringsSep " " lib.escapeShellArg requiredWorkerUnits} )
         for worker_unit in "''${required_workers[@]}"; do
           ${pkgs.systemd}/bin/systemctl is-active --quiet "$worker_unit"

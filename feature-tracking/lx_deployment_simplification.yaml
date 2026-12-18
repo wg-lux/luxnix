@@ -275,3 +275,19 @@ definition_of_done:
       GRUB, installed clinical services, escrow and physical hosts remain outside this evidence.
     assessed_by: codex-lx-fleet-718
     assessed_at: '2026-12-18T10:04:38.737274Z'
+- id: fleet_wheel_recovery
+  category: operations
+  title: Deploy the configured LX wheel with startup rollback
+  acceptance:
+  - Bind active LX targets and versions to the approved plan. Restore the previous wheel and generation on failed startup without reverting data.
+  required: true
+  verification:
+    kind: manual
+    instructions: Exercise plan drift, successful startup, failed startup and restored service health on a disposable wheel host.
+    timeout_seconds: 3600
+  assessment:
+    status: in_progress
+    evidence: []
+    note: Controller, runtime recovery and CI checks in progress.
+    assessed_by: codex-luxdeploy-71c3
+    assessed_at: '2026-12-18T14:56:50Z'
