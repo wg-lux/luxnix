@@ -10,6 +10,9 @@ boundaries:
 - Shared defaults can affect the entire fleet
 - Shared contributor tools belong in roles/custom-packages
 entrypoints:
+- name: lx-ai-training
+  file: services/lx-ai-local/default.nix
+  purpose: Keep local training manual or submit a dedicated GPU Job with a systemd credential.
 - name: aglnet-server
   file: roles/aglnet/host/default.nix
   purpose: Configure OpenVPN server reservations and opt-in client revocation checks.
