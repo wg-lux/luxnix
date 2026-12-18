@@ -541,11 +541,6 @@ class Vault(BaseModel):
     def get_vault_id_for_hostname(self, hostname: str) -> str:
         return hostname
 
-    def get_master_vault_id(self) -> str:
-        from .secret import MASTER_VAULT_ID
-
-        return MASTER_VAULT_ID
-
     def validate_local_key(self) -> None:
         """Fail before writes when any stored secret cannot use the declared key."""
         from .secret import _read_key, decrypt_secret

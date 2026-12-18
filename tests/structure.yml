@@ -239,6 +239,12 @@ entrypoints:
   - name: boot-default-hold-vm
     file: nixtest/boot_default_hold_vm_test.nix
     purpose: Under real UEFI firmware and systemd-boot, a held boot default survives power cuts and the hand-over boots the installed generation.
+  - name: startup-recovery-vm
+    file: nixtest/startup_recovery_vm_test.nix
+    purpose: Exercise the retry timer with delayed LUKS2 storage, systemd credentials, one start per consumer and an explicit maintenance stop.
+  - name: activation-recovery-vm
+    file: nixtest/activation_vm_test.nix
+    purpose: Rehearse offline activation, rollback, cold boot, optional wheel validation and maintenance with delayed encrypted mounts and credentials in one guest.
   - name: root-guard-vm
     file: nixtest/root_guard_vm_test.nix
     purpose: Run the real preflight against plaintext, LUKS2 and interrupted disposable disks.

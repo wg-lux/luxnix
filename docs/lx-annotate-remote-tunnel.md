@@ -20,6 +20,57 @@ Keycloak account, work as you would locally, and close the window to end the
 tunnel. Run the command again with another host for a second, independent
 window.
 
+## Desktop icon
+
+On a Linux controller desktop you can start the same wrapper from an icon.
+Enable the launcher in that user's Home Manager configuration and list the
+hosts it should offer:
+
+```nix
+programs.lx-annotate-tunnel = {
+  enable = true;
+  hosts = [ "gc-05" "gc-06" ];
+};
+```
+
+For an inventory-managed home, put the keys in
+`ansible/inventory/host_vars/home/<host>.yml` instead and regenerate with the
+documented Autoconf workflow. Then apply the Home Manager configuration:
+
+```yaml
+host_home_editors:
+  programs.lx-annotate-tunnel.enable: true
+  programs.lx-annotate-tunnel.hosts: ["gc-05", "gc-06"]
+```
+
+This adds **LX-Annotate Tunnel** to the application menu and to the desktop
+folder. The icon opens a terminal that lists the hosts. Type a number to run
+`devenv shell lx-annotate-tunnel <host>`; with one host it connects without
+asking. Right-click the icon and choose **Open on Hub Export** to start on
+`/hub-export`. The terminal shows the wrapper's checks and the certificate
+fingerprint for [first use](#first-use-on-a-host). It closes with the Firefox
+window. After a failure it waits for Enter so the message stays readable.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `hosts` | none, required | Inventory hosts offered. Each needs [forwarding enabled](#one-time-enablement-per-host). |
+| `repositoryPath` | `$HOME/<luxnix.generic-settings.configurationPath>` | LuxNix checkout whose inventory, SSH pins and Devenv are used. |
+| `desktopShortcut` | `true` | Also place the icon in the desktop folder. |
+| `desktopDirectory` | `Desktop` | Desktop folder relative to the home directory (`XDG_DESKTOP_DIR`). |
+
+The launcher stops with a message when the checkout is missing or `devenv` is
+not on the desktop session's PATH. It does not change the wrapper's checks.
+
+## Verify access before signing in
+
+Run `devenv shell lx-annotate-tunnel gc-06 --check` with the intended site.
+The wrapper uses the unique inventory IP, admin account and verified Ed25519
+pin in `conf/ssh-host-keys/known_hosts`. Both SSH sessions ignore user aliases.
+The check opens a temporary loopback tunnel, validates the HTTPS hostname and
+certificate against the public certificate obtained over pinned SSH, then exits
+without opening a browser. Missing pins require independent host verification.
+This check does not exercise Keycloak, clinical permissions or playback.
+
 ## Windows and macOS operator access
 
 The automated Firefox launcher uses Linux and XWayland. The following
@@ -168,6 +219,7 @@ works but nothing is sent until an administrator restores them.
 | `--hub-export` | Start on `/hub-export`. |
 | `--page <path>` | Start on another absolute path. |
 | `--port <port>` | Use a fixed loopback port instead of a free one. |
+| `--check` | Verify SSH, scoped forwarding and HTTPS, then disconnect. |
 | `--no-browser` | Hold the tunnel open and print the SOCKS endpoint for a manually configured browser profile. |
 | `--dry-run` | Print the resolved host, URL, SSH command and profile path without connecting. |
 

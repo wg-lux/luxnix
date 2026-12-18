@@ -190,24 +190,72 @@ host; see [How a host gets its salt](#how-a-host-gets-its-salt).
 
 ## 4. Identity migration of existing records
 
-`lx-annotate-identity-salt-migration.timer` runs
-`rotate_identity_salt --apply --allow-partial` ten minutes after boot and hourly
-after that. It matches each existing patient group against all readers (center,
-machine, `default_salt`), then re-hashes verified groups to the center salt in
-one transaction per group. Patient, examination and video IDs do not change.
+Enrollment supplies the keyring. Migration checks existing identities against its
+readers and moves verified groups to the active generation, preserving primary keys.
+The migration timer runs about ten minutes after boot and hourly thereafter.
+Its `--apply --allow-partial` mode can commit verified groups even when the unit
+fails. A running web service or successful Vault login says nothing about completion.
+
+### Diagnose the latest attempt
+
+Run locally on each host. The default journal shows systemd failures. The
+`lx-annotate` namespace contains the application result. Extract only aggregate
+counts from the latest invocation before sharing diagnostics.
 
 ```bash
+unit=lx-annotate-identity-salt-migration.service
 sudo systemctl list-timers lx-annotate-identity-salt-migration.timer
-sudo journalctl -u lx-annotate-identity-salt-migration.service --since today --no-pager
+sudo systemctl show "$unit" -p Result -p ExecMainExitTimestamp
+sudo journalctl --namespace=lx-annotate -b -u "$unit" -I -o cat --no-pager |
+  grep -Eo '"(applied|rolled_back|patient_groups|metadata_rows|blocked_groups|pending_examiners|examiner_failures)" *: *(true|false|[0-9]+)'
 ```
 
-A failed migration unit means some groups are blocked (erased source identities,
-collisions or pending examiner mappings). These groups stay unchanged and stay
-readable through the retiring salts. Supply real reviewed evidence through
-`django.identitySaltMigrationReviewFile`, as described in
-[Database Ownership](database-ownership.md#reviewed-salt-migration-on-gc-02).
-Never invent identities. Same-center matching also requires identical center
-names and demographic inputs on every site.
+No summary means completion is unverified. Check the unit dependencies, private
+file permissions and both journals locally. Keep record identifiers and raw logs
+inside the protected environment.
+
+| Finding | Action |
+| --- | --- |
+| Incomplete source identity | Obtain the original evidence from the authorized source. Leave erased or placeholder records blocked until reviewed. |
+| Persisted evidence does not authenticate the mapping | Verify center ownership, original inputs, linked examinations and retained generations. Stop on conflicts. |
+| Pending examiners | Obtain separately reviewed examiner mappings, even when all patient groups passed. |
+| Examiner failures | Reconcile the supplied evidence with the existing examiner and center before retrying. |
+
+Check backend compatibility before requesting new source data. The original
+`patient-identity-v1` writer encoded the center primary key as a JSON number.
+A reader that only handles the string representation can reject a valid
+historical fingerprint. The error alone cannot distinguish this case from
+tampering. Require a verified legacy patient hash, a consistent salt generation
+and a matching historical fingerprint in the backend. Use a reviewed release
+and repeat the preview. Never clear a fingerprint or edit hashes in SQL.
+
+### Preview reviewed evidence before applying
+
+1. On a generation with the preview unit, set
+   `services.luxnix.lxAnnotateLocal.django.automaticIdentitySaltMigration = false`
+   before staging evidence. Verify the apply timer and service are inactive.
+   This prevents an hourly run from consuming the file before review.
+2. Configure `django.identitySaltMigrationReviewFile` under the same prefix with
+   an absolute path on encrypted storage. Use a regular file owned by the service
+   account, mode 0600. Keep it out of Git, inventory and the Nix store.
+   Use the installed backend's validated YAML schema. The required `identities`
+   list uses `sensitive_meta_id`, `first_name`, `last_name`, `dob` and, where needed,
+   `examination_date`. The optional `examiners` list uses `examiner_id`, `first_name`
+   and `last_name`. Both require `reviewed_by` and `review_reference` per entry.
+   IDs are local to the database. Never reuse another host's file.
+3. Run `sudo systemctl start lx-annotate-identity-salt-preview.service` and repeat
+   the diagnostic block with `unit=lx-annotate-identity-salt-preview.service`.
+   Preview has no timer and omits both write flags. Expect `applied=false`.
+   Missing, invalid or incomplete evidence fails the unit. Do not retry with
+   invented values or a replacement salt.
+4. After authorization, re-enable automatic migration with the reviewed file
+   unchanged. Allow the timer to run or start the migration service once.
+   Confirm a fresh successful result with zero blocked groups, pending examiners
+   and examiner failures. Preview again to verify no remaining eligible rows.
+   Preserve retiring readers until replica and historical reference checks pass.
+
+See [reviewed salt migration](database-ownership.md#reviewed-salt-migration-on-gc-02)
+for the ownership contract.
 
 ## Recovering old videos and records
 

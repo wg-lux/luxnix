@@ -2,7 +2,14 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+import os
+import re
+import shutil
 import subprocess
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+import pytest
 from typing import Any
 
 from nix_eval_helpers import (
@@ -2244,3 +2251,134 @@ def test_lx_annotate_start_retry_timer_requeues_enabled_long_running_units() -> 
     assert evaluated["serviceType"] == "oneshot"
     # Only the timer may trigger the retry; it must not join the boot transaction.
     assert evaluated["serviceWantedBy"] == []
+
+
+def _retry_units() -> dict[str, Any]:
+    return _nix_eval_expr_json(
+        """
+        let
+          pkgs = (builtins.getFlake "__LUXNIX_FLAKE_URI__").inputs.nixpkgs.legacyPackages.x86_64-linux;
+          retry = hub: import __RETRY_MODULE__ {
+            ctx = {
+              inherit pkgs;
+              inherit (pkgs) lib;
+              cfg.hub.transferApi.enable = hub;
+              alwaysWorkerServiceUnits = [ "lx-annotate-celery-pipeline-worker.service" ];
+            };
+          };
+          unit = (retry true).systemd.services.lx-annotate-start-retry;
+        in {
+          inherit (unit) partOf;
+          script = unit.serviceConfig.ExecStart.text;
+          site = (retry false).systemd.services.lx-annotate-start-retry.serviceConfig.ExecStart.text;
+        }
+        """.replace("__RETRY_MODULE__", str(SERVICE_DIR / "subservices/lx-annotate-start-retry.nix"))
+    )
+
+
+def test_retry_respects_maintenance_stops() -> None:
+    service = _retry_units()
+    assert service["partOf"] == ["lx-annotate-start-retry.timer"]
+    script = service["script"]
+    assert 'systemctl start --no-block --job-mode=fail "$unit"' in script
+    assert 'if [ "$state" = "inactive" ]' in script
+    for sweep in (script, service["site"]):
+        assert sweep.index("switch-to-configuration.lock") < sweep.index("systemctl show")
+        for unit in ("lx-annotate", "lx-annotate-celery-beat", "lx-annotate-celery-pipeline-worker"):
+            assert sweep.count(f"{unit}.service") == 1
+        assert "reset-failed" not in sweep
+        assert "ignore-dependencies" not in sweep
+        subprocess.run(["bash", "-n"], input=sweep, text=True, check=True)
+    assert "nginx.service" not in service["site"]
+    assert "nginx.service" in script
+
+
+@pytest.mark.skipif(os.getenv("LX_TEST_USER_SYSTEMD") != "1", reason="requires delegated user systemd")
+def test_retry_in_private_manager() -> None:
+    """Run the evaluated sweep in a disposable user manager with real dependency jobs."""
+    assert os.getuid() != 0
+    service = _retry_units()
+    systemctl = Path(shutil.which("systemctl") or "").resolve()
+    manager = systemctl.parent.parent / "lib/systemd/systemd"
+    assert manager.is_file()
+    name = f"lx-retry-{uuid4().hex}"
+    with TemporaryDirectory(dir="/tmp") as directory:
+        root = Path(directory)
+        # The private manager has no host units. Prefix all targets as an extra guard.
+        script = service["site"].replace("lx-annotate", name)
+        script = script.replace("/run/nixos/switch-to-configuration.lock", f"{root}/switch.lock")
+        script, count = re.subn(r"/nix/store/[^/]+/bin/systemctl ", f"{systemctl} --user ", script)
+        assert count == 2 and "lx-annotate" not in script
+        (root / "retry").write_text(script)
+        timer = service["partOf"][0].replace("lx-annotate", name)
+        (root / "default.target").write_text("[Unit]\nDefaultDependencies=no\n")
+        (root / timer).write_text(
+            "[Unit]\nDefaultDependencies=no\n[Timer]\nOnActiveSec=100ms\n"
+            "OnUnitActiveSec=1s\nAccuracySec=10ms\n"
+        )
+        bash = shutil.which("bash")
+        (root / f"{name}-start-retry.service").write_text(
+            f"[Unit]\nDefaultDependencies=no\nStartLimitIntervalSec=0\nPartOf={timer}\n[Service]\nType=oneshot\n"
+            f"ExecStart={bash} {root}/retry\nExecStartPost={bash} -c 'echo ok >> {root}/ticks'\n"
+        )
+        # Accelerated intervals would trip the default 5 starts per 10s on these gates.
+        for gate in ("mount", "secret"):
+            (root / f"{gate}.service").write_text(
+                "[Unit]\nDefaultDependencies=no\nStartLimitIntervalSec=0\n[Service]\nType=oneshot\n"
+                f"ExecStart={bash} -c 'test -e {root}/{gate}'\n"
+            )
+        for suffix in ("", "-celery-beat", "-celery-pipeline-worker"):
+            (root / f"{name}{suffix}.service").write_text(
+                "[Unit]\nDefaultDependencies=no\nRequires=mount.service secret.service\n"
+                "After=mount.service secret.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\n"
+                f"ExecStart={bash} -c 'echo started >> {root}/{name}{suffix}.starts'\n"
+            )
+        subprocess.run(
+            ["systemd-run", "--user", "--expand-environment=no", "--pipe", "--collect", "--wait", "-p", "Delegate=yes",
+             "-p", "RuntimeMaxSec=60", f"--unit={name}", bash, "-ec", _RETRY_REHEARSAL,
+             name, directory, str(manager), timer],
+            check=True, timeout=70,
+        )
+
+
+_RETRY_REHEARSAL = r"""
+cd "$1"
+export XDG_RUNTIME_DIR="$1" SYSTEMD_UNIT_PATH="$1" SYSTEMD_GENERATOR_PATH=""
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$1/nobus"
+"$2" --user --log-target=console &
+manager=$!
+trap 'kill -KILL "$manager" || :; wait "$manager" || :' EXIT
+until test -S systemd/private; do kill -0 "$manager"; sleep .1; done
+units=("$0.service" "$0-celery-beat.service" "$0-celery-pipeline-worker.service")
+touch secret ticks
+wait_ticks() {
+    target=$(( $(wc -l < ticks) + 3 ))
+    while (( $(wc -l < ticks) < target )); do sleep .1; done
+}
+systemctl --user start "$3"
+wait_ticks
+for unit in "${units[@]}"; do test ! -e "${unit%.service}.starts"; done
+unlink secret
+touch mount
+wait_ticks
+for unit in "${units[@]}"; do test ! -e "${unit%.service}.starts"; done
+touch secret
+wait_ticks
+for unit in "${units[@]}"; do
+    systemctl --user is-active "$unit"
+    test "$(wc -l < "${unit%.service}.starts")" = 1
+done
+systemctl --user stop "$3"
+systemctl --user stop "${units[@]}"
+sleep 2.5
+for unit in "${units[@]}"; do
+    test "$(systemctl --user show "$unit" -p ActiveState --value)" = inactive
+    test "$(wc -l < "${unit%.service}.starts")" = 1
+done
+systemctl --user start "$3"
+wait_ticks
+for unit in "${units[@]}"; do
+    systemctl --user is-active "$unit"
+    test "$(wc -l < "${unit%.service}.starts")" = 2
+done
+"""

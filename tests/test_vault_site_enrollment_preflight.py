@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
@@ -118,10 +120,10 @@ def successful_runner(
         if command[:3] == ["git", "status", "--porcelain=v1"]:
             return " M unrelated.nix" if dirty else ""
         if command[0:3] == ["nix", "eval", "--json"]:
-            if command[3].startswith(".#nixosConfigurations.gc-10"):
-                return json.dumps(target)
-            if command[3].startswith(".#nixosConfigurations.gs-02"):
-                return json.dumps(receiver)
+            assert command[3:5] == [".#nixosConfigurations", "--apply"]
+            assert 'nodes."gc-10".config' in command[5]
+            assert 'nodes.gs-02.config' in command[5]
+            return json.dumps({**target, "receiver": receiver})
         raise AssertionError(f"unexpected command: {command}")
 
     return runner
@@ -263,3 +265,38 @@ def test_conflicting_site_pin_blocks_registration(tmp_path: Path) -> None:
         pins.write("gc-10.intern ssh-ed25519 conflicting-public-key\n")
     report = module.inspect_repository(repository, "gc-10", successful_runner(repository))
     assert checks_by_id(report)["ssh.identity"]["status"] == "fail"
+
+
+def test_status_checks_both_pins_before_ssh(tmp_path: Path) -> None:
+    module = load_script()
+    repo = prepare_repository(tmp_path)
+    with pytest.raises(ValueError, match="gs-02"):
+        module.live_checks(repo, "gc-10", successful_runner(repo))
+
+
+@pytest.mark.parametrize("report", ["", "0 0", "0 0 0\n0 0 0", "0 2 0", "0 0 1", "4 0 0", "0 0 0"])
+def test_status_separates_migration_from_services(tmp_path: Path, report: str) -> None:
+    module = load_script()
+    repo = prepare_repository(tmp_path)
+    registry = repo / "conf/ssh-host-keys/known_hosts"
+    with registry.open("a") as pins:
+        pins.write("gs-02,gs-02.intern,172.16.255.22 ssh-ed25519 hub-public-key\n")
+
+    def inspect(command: list[str], cwd: Path) -> str:
+        assert cwd == repo
+        assert command[0] == "ssh"
+        assert "-oStrictHostKeyChecking=yes" in command
+        assert "-oBatchMode=yes" in command
+        assert "sudo" not in command[-1]
+        assert "_SYSTEMD_INVOCATION_ID" in command[-1]
+        if command[-2] == "admin@172.16.255.22":
+            raise RuntimeError("untrusted remote diagnostic")
+        assert command[-2] == "admin@172.16.255.110"
+        return "active\n" * 4 + "success\n" + report
+
+    results = module.live_checks(repo, "gc-10", inspect)
+    assert all(c.status == "pass" for c in results[:4])
+    assert results[4].id == "gc-10.identity_migration"
+    assert (results[4].status == "pass") == (report == "0 0 0")
+    assert results[5].id == "gs-02" and results[5].status == "fail"
+    assert "untrusted remote diagnostic" not in str(results)

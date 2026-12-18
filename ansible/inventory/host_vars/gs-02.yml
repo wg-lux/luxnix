@@ -83,8 +83,7 @@ host_services:
   # explicit CA-signed LX-Annotate certificate paths above remain authoritative
   # for the central-hub vhost.
   luxnix.lxSsl.enable: "true"
-  luxnix.lxAnnotateLocal.runtime.deploymentRole: '"central_hub"'
-  luxnix.lxAnnotateLocal.hub.enable: "true"
+  luxnix.lxAnnotateLocal.hub.state: '"central_hub"'
   luxnix.lxAnnotateLocal.hub.backup.enable: "true"
 
   # Use PostgreSQL running locally on gs-02.

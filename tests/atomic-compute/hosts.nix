@@ -46,6 +46,7 @@ let
       account = host.users.users.lx-compute;
     in
     assert !base.config.services.luxnix.atomicCompute.enable;
+    assert base.config.services.luxnix.atomicCompute.preflightPackage.name == "lx-compute-check";
     assert host.virtualisation.podman.enable;
     assert account.linger && account.autoSubUidGidRange && account.isSystemUser;
     assert unit.unitConfig.ConditionUser == "lx-compute";

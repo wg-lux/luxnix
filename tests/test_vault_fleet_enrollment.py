@@ -318,6 +318,15 @@ def test_fleet_scope_transport_and_secret_blocks():
     ).read_text()
     assert "/var/lib/vault/site-lifecycle" not in storage_probe
     prompt = next(t for t in plays[1]["tasks"] if "ansible.builtin.pause" in t)
+    tasks = plays[1]["tasks"]
+    probe = next(t for t in tasks if t.get("register") == "fleet_health")
+    uri = probe["ansible.builtin.uri"]
+    assert uri["url"].endswith("/v1/sys/health") and uri["ca_path"]
+    assert uri["validate_certs"] and uri["follow_redirects"] == "none"
+    assert not uri["use_proxy"] and not uri["use_netrc"] and probe["no_log"]
+    gate = tasks[tasks.index(probe) + 1]
+    assert tasks.index(gate) < tasks.index(prompt)
+    assert len(gate["ansible.builtin.assert"]["that"]) == 4
     assert prompt["no_log"] and prompt["ansible.builtin.pause"]["echo"] is False
     bootstrap = next(t for t in plays[1]["tasks"] if "ansible.builtin.shell" in t)
     assert bootstrap["no_log"] and "stdin" in bootstrap["args"]

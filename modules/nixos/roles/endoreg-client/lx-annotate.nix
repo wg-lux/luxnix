@@ -156,18 +156,19 @@ let
       redisUrl = mkOption {
         type = types.nullOr types.str;
         default = null;
-        description = "Optional external Redis/Celery broker URL for lx-annotate.";
+        example = "rediss://redis.lx-annotate.svc.cluster.local:6379/1";
+        description = "Optional external Redis/Celery broker URL. Defaults to the local endoreg-client CELERY_BROKER_URL contract when unset.";
       };
-
       postgresHost = mkOption {
         type = types.nullOr types.str;
         default = null;
+        example = "postgres.lx-annotate.svc.cluster.local";
         description = "Legacy endpoint alias; prefer services.luxnix.lxAnnotateLocal.database.host and explicit database.ownership.";
       };
-
       postgresPort = mkOption {
         type = types.nullOr types.port;
         default = null;
+        example = 5432;
         description = "Legacy endpoint alias; prefer services.luxnix.lxAnnotateLocal.database.port.";
       };
     };
@@ -664,5 +665,6 @@ in
     };
   };
 
+  inherit externalServicesType;
   entrypoint = mkEntrypoint;
 }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 from email.parser import BytesParser
-from importlib.metadata import PackageNotFoundError, version
+from importlib.metadata import PackageNotFoundError, distributions, version
 import json
 from pathlib import Path
 import re
@@ -39,6 +39,53 @@ def reject_downgrade(
             f"Refusing shared-runtime downgrade: {name} {current} -> {candidate}. "
             "Use an independently provisioned, schema-compatible release environment."
         )
+
+
+def previous_versions(stamp: Path, legacy: Path | None) -> dict[str, Version]:
+    """The legacy stamp contains just a hash. Store releases also persist protected versions."""
+    if stamp.exists():
+        raw = stamp.read_text()
+        if not re.fullmatch(r"[a-f0-9]{64}\n?", raw):
+            lines = raw.splitlines()
+            if len(lines) != 2 or not re.fullmatch(r"store:/[^\s]+", lines[0]) or not raw.endswith("\n"):
+                raise ValueError("Incomplete store release stamp")
+            versions = json.loads(lines[1])
+            if (
+                not isinstance(versions, dict)
+                or set(versions) != PROTECTED_PACKAGES
+                or any(not isinstance(value, str) for value in versions.values())
+                or json.dumps(versions, sort_keys=True) != lines[1]
+            ):
+                raise ValueError("Invalid store release stamp")
+            return {name: Version(value) for name, value in versions.items()}
+    if legacy is None or not (legacy / "pyvenv.cfg").exists():
+        return {}
+    sites = list(legacy.glob("lib/python*/site-packages"))
+    if len(sites) != 1:
+        raise ValueError("Cannot establish previous runtime versions")
+    return {
+        canonicalize_name(dist.name): Version(dist.version)
+        for dist in distributions(path=[str(sites[0])])
+        if canonicalize_name(dist.name) in PROTECTED_PACKAGES
+    }
+
+
+def admit_store(stamp: Path, legacy: Path, expected: str, *, check_only: bool) -> None:
+    candidate = installed_versions()
+    if set(candidate) != PROTECTED_PACKAGES or candidate["lx-annotate"] != Version(expected):
+        raise ValueError("Incomplete or unexpected immutable release")
+    previous = previous_versions(stamp, legacy)
+    for name, value in candidate.items():
+        reject_downgrade(name, value, previous)
+    if check_only:
+        return
+
+    from wheel_guard_file_operations import atomic_write_file
+
+    record = json.dumps({key: str(value) for key, value in candidate.items()}, sort_keys=True)
+    atomic_write_file(
+        destination=stamp, content=[f"store:{sys.prefix}\n{record}\n".encode()], file_mode=0o600
+    )
 
 
 def validate_wheel(wheel: Path, expected: str, installed: dict[str, Version]) -> None:
@@ -80,13 +127,17 @@ def validate_report(
         if not isinstance(metadata.get("version"), str):
             raise ValueError("Missing pip candidate version")
         name = canonicalize_name(metadata["name"])
+        # Every candidate becomes a constraint line. Reject pip options, URLs and
+        # line breaks even when the distribution has no downgrade policy.
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
+            raise ValueError("Invalid pip candidate name")
         if name in seen:
             raise ValueError("Duplicate package in pip installation plan")
         seen.add(name)
         candidate = Version(metadata["version"])
         if name in PROTECTED_PACKAGES:
             reject_downgrade(name, candidate, installed)
-            selected[name] = candidate
+        selected[name] = candidate
     return selected
 
 
@@ -186,7 +237,9 @@ def write_constraints(destination: Path, selected: dict[str, Version]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--wheel", type=Path, required=True)
+    parser.add_argument("--wheel", type=Path)
+    parser.add_argument("--previous-stamp", type=Path)
+    parser.add_argument("--publish-store", type=Path, metavar="LEGACY_VENV")
     parser.add_argument("--expected-version", required=True)
     parser.add_argument("--overrides-json", default="[]")
     parser.add_argument("--application-constraints", type=Path)
@@ -194,16 +247,25 @@ def main() -> None:
     parser.add_argument(
         "--check-only",
         action="store_true",
-        help="Resolve and validate without writing constraints or installing packages",
+        help="Validate without publishing a stamp, writing constraints or installing packages",
     )
     parser.add_argument("pip_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.publish_store is not None:
+        if not args.previous_stamp or args.wheel:
+            parser.error("store admission requires a stamp and cannot resolve wheels")
+        admit_store(args.previous_stamp, args.publish_store, args.expected_version, check_only=args.check_only)
+        return
+    if not args.wheel:
+        parser.error("--wheel is required for resolution")
     if not args.check_only and (
         args.application_constraints is None or args.override_constraints is None
     ):
         parser.error("constraint destinations are required unless --check-only is used")
     installed = installed_versions()
+    previous = previous_versions(args.previous_stamp, None) if args.previous_stamp else {}
     validate_wheel(args.wheel, args.expected_version, installed)
+    reject_downgrade("lx-annotate", Version(args.expected_version), previous)
     overrides = json.loads(args.overrides_json)
     if not isinstance(overrides, list) or not all(
         isinstance(value, str) for value in overrides
@@ -211,6 +273,12 @@ def main() -> None:
         raise ValueError("Dependency overrides must be a list of requirements")
     pip_args = args.pip_args[1:] if args.pip_args[:1] == ["--"] else args.pip_args
     application_plan = check_plan([str(args.wheel)], pip_args, installed)
+    # Compare against what pip would actually install, including dependencies it
+    # leaves unchanged in the mutable environment after a store generation.
+    for name in previous:
+        if name not in application_plan:
+            raise ValueError("Missing protected package in transition to mutable release")
+        reject_downgrade(name, application_plan[name], previous)
     override_plan = dict(application_plan)
     if overrides:
         # Compare overrides against both the original environment and the

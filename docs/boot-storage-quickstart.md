@@ -1,5 +1,10 @@
 # Encrypted storage setup
 
+Start with the [LX operator handbook](deployment-guide.md#lx-operator-handbook).
+Routine production work covers fresh installation and adoption of matching
+encrypted systems. Keep the original disks intact when replacing a machine.
+If data must survive, first verify an independent restore on spare storage.
+
 For a fresh LUKS2 installation, use the guided command below from the
 trusted controller's checkout. It prepares the installer and prints the
 exact command for the target console. See the [storage contract](https://github.com/wg-lux/luxnix/blob/main/boot-storage.yml)
@@ -9,7 +14,7 @@ and [encrypted storage map](boot-storage-map.md) for the underlying requirements
 | --- | --- | --- |
 | New, or explicitly disposable | `devenv shell luxnix install` | Start or resume guided preparation |
 | Already encrypted | `devenv shell luxnix inspect <host>` | Verify storage and administrator credentials |
-| Contents must survive | `devenv shell luxnix wizard encrypt` | Encrypt the existing installation in place |
+| Preservation exception only | `devenv shell luxnix wizard encrypt` | Encrypt the existing installation in place |
 
 An existing machine is treated as disposable only when its profile says so.
 Configuration updates to encrypted hosts use the [deployment workflow](deployment-guide.md).
@@ -330,6 +335,15 @@ dataset still needed elsewhere. The profile selects the intended disks.
 Only typed approval in the live installer authorizes erasure.
 
 ## Preserve an existing installation
+
+In-place conversion is outside routine support. Retain it for reviewed
+preservation cases where replacement is impractical and for interrupted
+conversions. Stop if custody, independent restore, console access or the
+exact layout rehearsal is missing. Never start a new plan over a journal.
+
+Stop here for [storage arrays](storage-arrays.md). The migration workflow
+cannot convert arrays. The existing multi-device Btrfs `/archive` on gs-02
+requires its own verified backup and restore plan before any disk changes.
 
 ### Continue with the wizard
 

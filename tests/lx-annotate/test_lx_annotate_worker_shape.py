@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -133,3 +134,67 @@ def test_malformed_records_fail_even_when_only_hostname_is_read(
     result = eval_result(expression(override, "worker.hostname"))
     assert result.returncode != 0
     assert diagnostic in result.stderr
+
+
+def test_queue_contract_rejects_producer_only_renames() -> None:
+    env = REPO_ROOT / "modules/nixos/services/lx-annotate-local/scripts/env.nix"
+    result = eval_json(f"""
+      let
+        contract = extraEnvironment: import {json.dumps(str(env))} {{
+          cfg.runtime = {{ inherit extraEnvironment; }};
+          config = {{}}; pkgs = {{}}; lib = {{}};
+          lxAnnotateRuntime = {{}}; monitoringConfigFile = "";
+        }};
+        queues = (contract {{}}).queueEnvironment;
+      in {{
+        inherit queues;
+        matching = (contract (queues // {{
+          CELERY_TASK_DEFAULT_QUEUE = "default"; OTHER = "ok"; }})).queueOverridesValid;
+        conflicts = map (key: (contract {{ ${{key}} = "unserved"; }}).queueOverridesValid)
+          ((builtins.attrNames queues) ++ [ "CELERY_TASK_DEFAULT_QUEUE" ]);
+      }}
+    """)
+    assert result["queues"] == {
+        "CELERY_DEFAULT_QUEUE": "default",
+        "CELERY_PIPELINE_QUEUE": "pipeline",
+        "CELERY_FFMPEG_MEDIA_QUEUE": "ffmpeg_media",
+        "CELERY_INFERENCE_QUEUE": "inference",
+        "CELERY_TRAINING_QUEUE": "model_training",
+        "CELERY_LLM_INFERENCE_QUEUE": "llm_inference",
+        "CELERY_MAINTENANCE_QUEUE": "maintenance",
+        "CELERY_HUB_TRANSFER_QUEUE": "hub_transfer",
+    }
+    assert result["matching"]
+    assert result["conflicts"] == [False] * 9
+
+
+@pytest.mark.skipif(os.getenv("LX_TEST_FLEET") != "1", reason="serial NixOS fleet evaluation")
+def test_fleet_queue_subscriptions() -> None:
+    """Evaluate one host per process so its NixOS graph can be released."""
+    hosts = '((builtins.getFlake "__LUXNIX_FLAKE_URI__").nixosConfigurations)'
+    enabled = []
+    for host in eval_json(f"builtins.attrNames {hosts}"):
+        data = eval_json(f"""
+          let
+            cfg = {hosts}.{json.dumps(host)}.config;
+            lib = (builtins.getFlake "__LUXNIX_FLAKE_URI__").inputs.nixpkgs.lib;
+            units = cfg.systemd.services;
+            names = builtins.filter (n: builtins.match "lx-annotate-celery-.*worker" n != null)
+              (builtins.attrNames units);
+            queues = lib.filterAttrs (k: _: builtins.match "CELERY_.*QUEUE" k != null);
+          in if !cfg.services.luxnix.lxAnnotateLocal.enable then null else {{
+            producers = map (n: queues units.${{n}}.environment)
+              ([ "lx-annotate" "lx-annotate-celery-beat" ] ++ names);
+            consumers = map (n: builtins.match ".*--queues=([a-z0-9_,]+).*"
+              units.${{n}}.serviceConfig.ExecStart) names;
+          }}
+        """)
+        if data is None:
+            continue
+        enabled.append(host)
+        web = data["producers"][0]
+        assert web and all(env == web for env in data["producers"]), host
+        assert all(data["consumers"]), host
+        subscriptions = {q for match in data["consumers"] for q in match[0].split(",")}
+        assert subscriptions == set(web.values()), host
+    assert enabled

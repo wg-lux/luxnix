@@ -434,8 +434,11 @@ def test_launch_requires_matching_plan_and_separate_approvals(
         assert expected in fix and ready.plan_id in fix
         assert "sudo bootctl status" in fix and "devenv shell luxnix status" in fix
         assert "--apply" not in fix and "--launch-ram" not in fix
-    if case == "later":
-        assert expected in capsys.readouterr().out
+    if case in {"success", "later"}:
+        output = capsys.readouterr().out
+        assert setup.RAM_RUN in output and "--host" not in output
+        if case == "later":
+            assert expected in output
     assert events == (
         ["armed", ("systemctl", "reboot")]
         if case in {"success", "restart"}

@@ -8,6 +8,7 @@ import sys
 
 from nix_eval_helpers import eval_json
 import subprocess
+from textwrap import dedent
 
 
 def test_identity_enrollment_is_automatic_on_every_enabled_host():
@@ -127,7 +128,7 @@ def test_enrollment_publishes_only_allowlisted_center_salts(tmp_path, denied):
     """)
     # Execute the built enrollment script against a recording Vault CLI, never a server.
     recorder = tmp_path / "vault.py"
-    recorder.write_text("""
+    recorder.write_text(dedent("""
         import json, os, sys
         from pathlib import Path
         path = Path(os.environ["RECORDING_VAULT"])
@@ -154,7 +155,7 @@ def test_enrollment_publishes_only_allowlisted_center_salts(tmp_path, denied):
         elif args[:2] == ["policy", "write"]:
             state["policies"][args[2]] = Path(args[3]).read_text()
         path.write_text(json.dumps(state))
-    """)
+    """))
     script = re.sub(r"(?<![\w/-])vault(?= )", f"{sys.executable} {recorder}", script)
     script = script.replace(
         "/var/lib/luxnix-vault-site-lifecycle", str(tmp_path / "lifecycle")
@@ -218,6 +219,7 @@ def test_background_identity_migration_contract(mode):
         c = (f.nixosConfigurations.gc-02.extendModules {
           modules = [({ lib, ... }: {
             services.luxnix.lxAnnotateLocal.django = {
+              centerIdentitySalt = lib.mkForce ("MODE" == "enrolled");
               enrollLegacyDefaultSalt = lib.mkForce ("MODE" == "enrolled");
               automaticIdentitySaltMigration = "MODE" != "disabled";
               identitySaltKeyringFile = lib.mkIf ("MODE" != "enrolled")
@@ -227,11 +229,17 @@ def test_background_identity_migration_contract(mode):
           })];
         }).config;
         unit = "lx-annotate-identity-salt-migration";
-          in {
-            provisioning = c.systemd.services ? lx-annotate-identity-salts;
+      in {
+        # The host storage guard can add dependencies to an otherwise absent unit.
+        provisioning = c.systemd.services ? lx-annotate-identity-salts.serviceConfig.ExecStart;
+        preview = if c.systemd.services ? lx-annotate-identity-salt-preview then {
+          inherit (c.systemd.services.lx-annotate-identity-salt-preview)
+            wantedBy after requires wants serviceConfig;
+        } else null;
+        previewTimer = c.systemd.timers ? lx-annotate-identity-salt-preview;
         service = if c.systemd.services ? ${unit} then {
           inherit (c.systemd.services.${unit})
-            wantedBy before after requires serviceConfig;
+            wantedBy before after requires wants serviceConfig;
         } else null;
         timer = if c.systemd.timers ? ${unit} then {
           inherit (c.systemd.timers.${unit}) wantedBy timerConfig;
@@ -246,6 +254,25 @@ def test_background_identity_migration_contract(mode):
     )
     assert contract["dependents"] == []
     assert contract["provisioning"] is (mode == "enrolled")
+    assert not contract["previewTimer"]
+    preview = contract["preview"]
+    if mode == "no-keyring":
+        assert preview is None
+    else:
+        assert preview["wantedBy"] == []
+        preview_config = preview["serviceConfig"]
+        assert preview_config["ExecStart"].endswith("/bin/lx-annotate-manage rotate_identity_salt")
+        assert preview_config.get("SuccessExitStatus", []) == []
+        for field in ("User", "Group", "EnvironmentFile", "LogNamespace"):
+            assert preview_config[field] == contract["web"][field]
+    for unit in (preview, contract["service"]):
+        if unit is None:
+            continue
+        for prerequisite in ("master-key-check", "runtime-env"):
+            assert f"lx-annotate-{prerequisite}.service" in unit["requires"]
+            assert f"lx-annotate-{prerequisite}.service" in unit["after"]
+        # Reference catalogue reconciliation is manual on both paths.
+        assert "lx-annotate-load-base-data.service" not in unit["requires"] + unit["wants"]
     if mode in {"disabled", "no-keyring"}:
         assert contract["service"] is None
         assert contract["timer"] is None
@@ -254,9 +281,6 @@ def test_background_identity_migration_contract(mode):
     config = service["serviceConfig"]
     assert service["wantedBy"] == service["before"] == []
     assert "lx-annotate.service" in service["after"]
-    for prerequisite in ("load-base-data", "master-key-check", "runtime-env"):
-        assert f"lx-annotate-{prerequisite}.service" in service["requires"]
-        assert f"lx-annotate-{prerequisite}.service" in service["after"]
     assert config["ExecStart"].endswith(
         "/bin/lx-annotate-manage rotate_identity_salt --apply --allow-partial"
     )
@@ -274,7 +298,8 @@ def test_background_identity_migration_contract(mode):
     }
 
 
-def test_reviewed_migration_path_is_passed_as_one_literal_argument(tmp_path):
+@pytest.mark.parametrize("operation", ["migration", "preview"])
+def test_reviewed_migration_path_is_passed_as_one_literal_argument(tmp_path, operation):
     script = eval_json("""
       let f = builtins.getFlake "__LUXNIX_FLAKE_URI__";
           c = (f.nixosConfigurations.gc-02.extendModules {
@@ -283,8 +308,8 @@ def test_reviewed_migration_path_is_passed_as_one_literal_argument(tmp_path):
               "/private/review file $(false).yml"; }; }];
           }).config;
       in builtins.readFile
-        c.systemd.services.lx-annotate-identity-salt-migration.serviceConfig.ExecStart
-    """)
+        c.systemd.services.lx-annotate-identity-salt-OPERATION.serviceConfig.ExecStart
+    """.replace("OPERATION", operation))
     # Exercise shell quoting without running Django or touching a real review file.
     command = script.split("exec ", 1)[1].split(" rotate_identity_salt", 1)[0]
     capture = tmp_path / "capture"
@@ -298,8 +323,7 @@ def test_reviewed_migration_path_is_passed_as_one_literal_argument(tmp_path):
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == [
         "rotate_identity_salt",
-        "--apply",
-        "--allow-partial",
+        *(["--apply", "--allow-partial"] if operation == "migration" else []),
         "--review-file",
         "/private/review file $(false).yml",
     ]

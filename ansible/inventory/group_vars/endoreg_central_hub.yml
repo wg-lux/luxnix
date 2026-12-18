@@ -17,8 +17,7 @@ group_roles:
 group_services:
   luxnix.redis.enable: "true"
   redis.servers.main.bind: lib.mkForce config.luxnix.generic-settings.network.redis.vpnIp
-  luxnix.lxAnnotateLocal.hub.enable: "true"
-  luxnix.lxAnnotateLocal.runtime.deploymentRole: '"central_hub"'
+  luxnix.lxAnnotateLocal.hub.state: '"central_hub"'
   luxnix.lxAnnotateLocal.runtime.externalServices.redisUrl: '"redis://${config.luxnix.generic-settings.network.redis.vpnIp}:${toString
     config.luxnix.generic-settings.network.redis.port}/1"'
   luxnix.lxAnnotateLocal.database.ownership: '"external"'

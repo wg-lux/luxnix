@@ -87,6 +87,8 @@ FRESH = "printf fresh > vault.env; printf fresh > vault.token"
      "echo 'invalid role or secret ID test-only-sensitive' >&2; return 1", 1),
     # Success without credentials is never readiness (formerly offline-cached).
     ("vault-error", "return 0", 1),
+    ("vault-error", "printf fresh > vault.env; : > vault.token", 1),
+    ("vault-error", "printf fresh > vault.token; : > vault.env", 1),
 ])
 def test_enrollment_status_requires_fresh_authentication(tmp_path, outcome, auth, code):
     (tmp_path / "vault.env").write_text("test-only-stale-env")
@@ -424,3 +426,21 @@ else:
         "test-only-expired",
     ):
         assert sensitive not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("content", ["", " ", "line\nbreak", "single-line\n"])
+def test_bootstrap_validates_token_before_publication(tmp_path, content):
+    source = (ROOT / "modules/nixos/luxnix/vault/tools/auth.nix").read_text()
+    validation = source[source.index('    token="$(<') : source.index('    chmod 0600 "$TMP_TOKEN"')]
+    token = tmp_path / "input"
+    token.write_text(content)
+    result = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", validation],
+        env={"PATH": os.environ["PATH"], "TMP_TOKEN": str(token)},
+        capture_output=True,
+        text=True,
+    )
+    assert (result.returncode == 0) == (content == "single-line\n")
+    assert not result.stdout
+    if result.returncode:
+        assert result.stderr.strip() == "ERROR: Invalid or empty Vault token."

@@ -15,7 +15,7 @@ import time
 from typing import NamedTuple
 
 from lx_administration import gui_admin as admin, gui_models
-from lx_administration.encryption_choices import DEVICE_HINT, RAM_HINT, RAM_STEPS, STEPS, device_args
+from lx_administration.encryption_choices import DEVICE_HINT, LX_ROOT_GUIDANCE, RAM_HINT, RAM_STEPS, STEPS, device_args
 
 
 class Task(NamedTuple):
@@ -40,6 +40,7 @@ SSH_HINT = (
 )
 RECOVERY_DEVICE = "Recovery device (--device, optional)"
 TASKS = (
+    Task("Choose root encryption workflow", LX_ROOT_GUIDANCE, ("setup",)),
     Task("Install a new machine", "Register a machine or resume preparation. Disk erasure is separate.", ("install",)),
     Task("Edit inventory", "Review machine settings and choose services.", ("wizard",)),
     Task("Configure networking", "Plan addresses or configure the installer connection.", ("wizard", "network")),

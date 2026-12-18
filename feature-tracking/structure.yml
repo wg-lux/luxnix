@@ -11,6 +11,9 @@ boundaries:
 - Percentages are not release approval
 - Do not mark readiness complete without verified criteria and an assessor
 entrypoints:
+- name: lx-deployment-simplification
+  file: lx_deployment_simplification.yaml
+  purpose: Track offline release staging, recovery and worker contracts.
 - name: concurrent-state-safety
   file: concurrent_state_safety.yaml
   purpose: Independent evidence for native, database, admission and distributed safety properties.

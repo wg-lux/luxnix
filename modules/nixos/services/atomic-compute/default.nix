@@ -32,6 +32,20 @@ in
       default = pkgs.callPackage ../../../../packages/atomic-compute { };
       description = "Immutable processor catalog shared by admission and execution.";
     };
+    preflightPackage = mkOption {
+      type = types.package;
+      readOnly = true;
+      description = "Run one local processor without enrolling a queue consumer.";
+      default = pkgs.writeShellApplication {
+        name = "lx-compute-check";
+        runtimeInputs = [ pkgs.podman ];
+        text = ''
+          unset LD_LIBRARY_PATH LD_PRELOAD
+          exec ${pkgs.python3}/bin/python -I ${../../../../packages/atomic-compute/worker.py} \
+            --check-local ${lib.escapeShellArg config.networking.hostName} ${cfg.catalog}
+        '';
+      };
+    };
     brokerHost = mkOption {
       type = types.strMatching "[a-zA-Z0-9][a-zA-Z0-9.-]*";
       description = "DNS name on the dedicated Redis server certificate.";

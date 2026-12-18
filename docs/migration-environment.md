@@ -506,8 +506,10 @@ entry, the environment warns instead; then stay in the session until installatio
 reports the new default.
 
 Keep recovery material until cold boot, unlock, administrator login and
-LX-Annotate data access all pass. After conversion, the old generation stays in the
-menu but only the encrypted generation boots.
+LX-Annotate data access all pass. A retained generation can unlock a fully converted root if its own initrd
+supports LUKS2 on that partition. A plaintext-only generation cannot.
+During conversion keep the migration entry selected. After installation use
+the verified boot default.
 
 ## Attended RAM boot and display acceptance
 

@@ -29,7 +29,7 @@ let
     ulimit -c 0
 
     ${verifyClientStorage}
-    unset VAULT_SKIP_VERIFY VAULT_TLS_SERVER_NAME VAULT_AGENT_ADDR
+    unset VAULT_SKIP_VERIFY VAULT_TLS_SERVER_NAME VAULT_AGENT_ADDR VAULT_TOKEN token ROLE_ID SECRET_ID
     RUNTIME_DIR="${runtimeDir}"
     TOKEN_FILE="${runtimeTokenFile}"
     ENV_FILE="${runtimeEnvironmentFile}"
@@ -60,7 +60,7 @@ let
           echo "ERROR: Vault token file $SOURCE_TOKEN_FILE does not exist." >&2
           exit 1
         fi
-        tr -d '\n' < "$SOURCE_TOKEN_FILE" > "$TMP_TOKEN"
+        printf '%s' "$(< "$SOURCE_TOKEN_FILE")" > "$TMP_TOKEN"
         ;;
       approle)
         ROLE_ID_FILE=${lib.escapeShellArg (toString cfg.client.auth.roleIdFile)}
@@ -69,10 +69,10 @@ let
           echo "ERROR: Vault AppRole files are missing." >&2
           exit 1
         fi
-        ROLE_ID="$(tr -d '\n' < "$ROLE_ID_FILE")"
-        SECRET_ID="$(tr -d '\n' < "$SECRET_ID_FILE")"
-        if [ -z "$ROLE_ID" ] || [ -z "$SECRET_ID" ]; then
-          echo "ERROR: Vault AppRole files must not be empty." >&2
+        ROLE_ID="$(< "$ROLE_ID_FILE")"
+        SECRET_ID="$(< "$SECRET_ID_FILE")"
+        if [[ -z "$ROLE_ID" || -z "$SECRET_ID" || "$ROLE_ID$SECRET_ID" == *[[:space:]]* ]]; then
+          echo "ERROR: Vault AppRole files require one nonempty credential each." >&2
           exit 1
         fi
         chmod 0600 "$TMP_AUTH"
@@ -94,13 +94,18 @@ let
         ;;
     esac
 
+    token="$(< "$TMP_TOKEN")"
+    if [[ -z "$token" || "$token" == *[[:space:]]* ]]; then
+      echo "ERROR: Invalid or empty Vault token." >&2
+      exit 1
+    fi
     chmod 0600 "$TMP_TOKEN"
     mv -f "$TMP_TOKEN" "$TOKEN_FILE"
     chmod 0600 "$TOKEN_FILE"
 
     {
       printf 'VAULT_ADDR=%s\n' "''${VAULT_ADDR}"
-      printf 'VAULT_TOKEN=%s\n' "$(${pkgs.coreutils}/bin/cat "$TOKEN_FILE")"
+      printf 'VAULT_TOKEN=%s\n' "$token"
       if [ -n "''${VAULT_CACERT:-}" ]; then
         printf 'VAULT_CACERT=%s\n' "''${VAULT_CACERT}"
       fi
@@ -191,7 +196,8 @@ let
       echo "After correcting the problem, run: systemctl start vault-auth-setup.service" >&2
       exit 1
     fi
-    if [ ! -s ${lib.escapeShellArg runtimeEnvironmentFile} ]; then
+    if [ ! -s ${lib.escapeShellArg runtimeEnvironmentFile} ] || [ ! -s ${lib.escapeShellArg runtimeTokenFile} ]; then
+      rm -f ${lib.escapeShellArg runtimeEnvironmentFile} ${lib.escapeShellArg runtimeTokenFile}
       write_status vault-error
       echo "ERROR: Vault authentication reported success without credentials; services remain fail-closed." >&2
       exit 1

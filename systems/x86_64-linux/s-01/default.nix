@@ -28,6 +28,7 @@
 
     desktop.enable = true;
     endoreg-client.enable = false;
+    ssh-access.dev-01.enable = true;
   };
 
   services = {

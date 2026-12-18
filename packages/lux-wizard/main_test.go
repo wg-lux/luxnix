@@ -94,7 +94,7 @@ func TestExistingAndFirstMachine(t *testing.T) {
 func TestEncryption(t *testing.T) {
 	menu := []string{"status progress", "check custody", "start backup", "resume guide", "verify disks", "start-no-backup skip copy"}
 	for _, tc := range []struct{ input, want string }{
-		{"", "cancel"}, {":q\n", "cancel"}, {"1\n\n", "cancel"},
+		{"", "cancel"}, {":q\n", "cancel"}, {"1\n", "status"}, {"verify\n", "verify"},
 		{"start\ny\n:q\n", "cancel"}, {"resume\nwrong\ny\n", "cancel"},
 		{"start\ny\n", "cancel"}, {"START\nback\n1\nyes\n", "status"},
 		{"resume\ny\nb\ncheck\nwrong\ny\n", "check"},

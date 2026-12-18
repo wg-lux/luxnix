@@ -452,7 +452,32 @@ post-run signal is best effort. A worker crash or a failed site publication
 can omit a check, and redelivery can duplicate a pure check. No clinical
 transition depends on its result.
 
-### Prepare the two hosts
+### Check one candidate before enrollment
+
+Use the approved inventory name for any candidate. For gs-01, verify VPN
+reachability and pin its SSH host key against an independent console fingerprint
+before remote use. On the candidate, from a reviewed LuxNix checkout as an
+unprivileged user with subordinate UID/GID ranges, run
+
+```sh
+host=gs-01
+nix run ".#nixosConfigurations.${host}.config.services.luxnix.atomicCompute.preflightPackage"
+```
+
+This works with the consumer disabled. It checks the local hostname, rootless
+Podman and cgroup v2 CPU, memory and PID controllers, then runs one networkless
+`timeline_span` task from the immutable catalog. Expect `local_compute` to be
+`passed`. No broker credentials, queue subscription or NixOS switch are needed.
+Repeat as `lx-compute` after provisioning to check that account's delegation.
+Hostname matching catches operator mistakes. SSH trust still requires the pin.
+
+A pass covers only local execution. For gs-01, follow the
+storage rollout gate in `systems/x86_64-linux/gs-01/storage-node-rollout.yml`
+before switching the declared system. Keep hub balancing disabled. Verify the
+archive encryption and restore evidence, release pins and storage identities
+separately. Never use application Redis as the compute broker.
+
+### Prepare the pool hosts
 
 Provision a separate Redis endpoint for this pool, with plaintext TCP disabled,
 client certificate authentication required, server hostname verification,

@@ -37,6 +37,7 @@ ACTIVATION_ID = re.compile(r"[a-f0-9]{24}")
 # luxnix-safe-activate rolls back 35 minutes after start without acknowledgement.
 POLL_SECONDS = 5
 POLL_ATTEMPTS = 384  # 32 minutes
+ADMIN_MARGIN = 2 * 1024**3
 FRESH = ["-o", "ControlMaster=no", "-o", "ControlPath=none"]
 
 
@@ -77,11 +78,24 @@ def inventory_target(host: str, variables: dict) -> list[str]:
     return ["-o", "StrictHostKeyChecking=yes", f"{user}@{address}" if user else address]
 
 
-def remote(ssh: list[str], *command: str) -> str:
+def remote(ssh: list[str], *command: str, stdin: str = "") -> str:
     """Run a read-only command over a fresh, non-interactive connection."""
     return run(
-        "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", *FRESH, *ssh, *command
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        *FRESH,
+        *ssh,
+        *command,
+        input=stdin,
     ).strip()
+
+
+def verify_hostname(host: str, ssh: list[str]) -> None:
+    if remote(ssh, "hostname", "-s") != host:
+        raise SafeSwitchError(f"{host}: hostname mismatch")
 
 
 def reviewed_checkout(flake: Path, allow_dirty: bool | None) -> str:
@@ -102,6 +116,7 @@ def reviewed_checkout(flake: Path, allow_dirty: bool | None) -> str:
 
 
 def build(flake: Path, host: str) -> str:
+    require_margin()
     attribute = f"{flake}#nixosConfigurations.{host}.config.system.build.toplevel"
     print(f"Building {host} on the controller ...", file=sys.stderr)
     return run(
@@ -113,6 +128,48 @@ def build(flake: Path, host: str) -> str:
         "--accept-flake-config",
         attribute,
     ).strip()
+
+
+def check_capacity(ssh: list[str], toplevel: str) -> None:
+    """Estimate incremental store bytes before copying, leaving room for recovery."""
+    paths = run("nix", "path-info", "--recursive", "--size", toplevel)
+    try:
+        sizes = {path: int(size) for path, size in (row.split() for row in paths.splitlines())}
+        if toplevel not in sizes or min(sizes.values()) <= 0:
+            raise ValueError
+        missing = remote(
+            ssh,
+            "nix-store",
+            "--check-validity",
+            "--print-invalid",
+            "--stdin",
+            stdin="\n".join(sizes) + "\n",
+        )
+        incoming = sum(sizes[path] for path in missing.splitlines())
+    except (KeyError, ValueError) as exc:
+        raise SafeSwitchError("Cannot verify target capacity before closure copy") from exc
+    require_margin(ssh, incoming)
+
+
+def require_margin(ssh: list[str] | None = None, incoming: int = 0) -> None:
+    """Check current headroom. Build scratch and concurrent writes remain unbounded."""
+    location = "controller" if ssh is None else "target"
+    mounts = ("/", "/var", "/nix/store")
+    command = ("df", "-B1", "--output=avail", *mounts)
+    report = run(*command) if ssh is None else remote(ssh, *command)
+    try:
+        available = [int(value) for value in report.splitlines()[1:]]
+        if len(available) != len(mounts):
+            raise ValueError
+    except ValueError as exc:
+        raise SafeSwitchError(f"Cannot verify {location} capacity") from exc
+    for mount, free in zip(mounts, available, strict=True):
+        needed = ADMIN_MARGIN + (incoming if mount == "/nix/store" else 0)
+        if free < needed:
+            raise SafeSwitchError(
+                f"{location} {mount}: {free} bytes available, need {needed} including recovery margin. "
+                "Stop writes and review storage before retrying."
+            )
 
 
 def copy_closure(ssh: list[str], toplevel: str) -> None:
@@ -134,6 +191,7 @@ def copy_closure(ssh: list[str], toplevel: str) -> None:
             "refuses unsigned controller builds. Add the user to "
             "nix.settings.trusted-users on that host first."
         )
+    check_capacity(ssh, toplevel)
     print("Copying the closure to the host (unsigned build, trusted user) ...")
     run("nix", "copy", "--no-check-sigs", "--to", store, toplevel, env=environment)
 
@@ -181,6 +239,8 @@ def start_command(
 
 
 def start(ssh, toplevel, action, receipt, accept_data_rollback=True, *, sudo=None):
+    # Fleet preparation and operator confirmation may precede activation by minutes.
+    require_margin(ssh)
     command = start_command(toplevel, action, receipt, accept_data_rollback)
     if sudo:
         identifier = sudo(command)
@@ -196,8 +256,8 @@ def start(ssh, toplevel, action, receipt, accept_data_rollback=True, *, sudo=Non
     identifier = result.stdout.strip().splitlines()[-1:] or [""]
     if result.returncode or not ACTIVATION_ID.fullmatch(identifier[0]):
         raise SafeSwitchError(
-            "luxnix-safe-activate did not start; its refusal is printed above. "
-            "Nothing was activated."
+            "Could not confirm activation start. The detached worker may be running. "
+            "Check the host activation records before retrying."
         )
     return identifier[0]
 
@@ -214,7 +274,12 @@ def await_acknowledgement(
         try:
             state = json.loads(remote(ssh, helper, "status", "--id", identifier))
         except (SafeSwitchError, json.JSONDecodeError):
-            state = {}
+            time.sleep(POLL_SECONDS)
+            continue
+        if not isinstance(state, dict) or state.get("id") != identifier:
+            raise SafeSwitchError(
+                f"Activation {identifier}: status identifier mismatch"
+            )
         status = state.get("status")
         if status == "accepted":
             return
@@ -228,10 +293,19 @@ def await_acknowledgement(
                 check=True,
             )
             return
-        if status in {"rolled-back", "recovering", "rejected"}:
+        if status == "rejected":
+            raise SafeSwitchError(
+                f"Activation {identifier} was rejected before switching"
+            )
+        if status == "recovering":
+            raise SafeSwitchError(
+                f"Activation {identifier} is recovering. Restoration is unconfirmed. "
+                "Check the activation record before retrying."
+            )
+        if status == "rolled-back":
             raise SafeSwitchError(
                 f"Activation {identifier} ended as '{status}': the host returned to "
-                "its previous generation and stays reachable over SSH. The "
+                "its previous generation. The "
                 "application may be stopped if the new release migrated its "
                 "database: reconcile over SSH (systemctl --failed, journalctl -u "
                 "lx-annotate.service), then roll forward a fixed generation with "
@@ -246,10 +320,20 @@ def await_acknowledgement(
     )
 
 
+def running_system(ssh: list[str]) -> str:
+    return remote(ssh, "readlink", "-e", "/run/current-system")
+
+
+def verify_profile(ssh: list[str], toplevel: str) -> None:
+    if remote(ssh, "readlink", "-e", "/nix/var/nix/profiles/system") != toplevel:
+        raise SafeSwitchError(
+            "The system profile differs from the reviewed closure. Inspect the staged generation before rebooting."
+        )
+
+
 def verify(ssh: list[str], toplevel: str, action: str) -> None:
-    profile = remote(ssh, "readlink", "-f", "/nix/var/nix/profiles/system")
-    current = remote(ssh, "readlink", "-f", "/run/current-system")
-    if profile != toplevel or (action == "switch" and current != toplevel):
+    verify_profile(ssh, toplevel)
+    if action == "switch" and running_system(ssh) != toplevel:
         raise SafeSwitchError(
             "The host does not run the reviewed closure; inspect it before continuing"
         )
@@ -286,17 +370,14 @@ def safe_switch(
     revision = reviewed_checkout(flake, allow_dirty)
     ssh = ssh_target(host, flake / "ansible/inventory/hosts.ini")
     try:
-        remote(ssh, "true")
+        verify_hostname(host, ssh)
     except SafeSwitchError as error:
         raise SafeSwitchError(
-            f"{host} is not reachable ({error}). Run: devenv shell check-connectivity "
-            f"{host}"
+            f"{host} preflight failed ({error}). Run: devenv shell check-connectivity {host}"
         ) from None
     toplevel = build(flake, host)
-    if (
-        action == "switch"
-        and remote(ssh, "readlink", "-f", "/run/current-system") == toplevel
-    ):
+    if action == "switch" and running_system(ssh) == toplevel:
+        verify_profile(ssh, toplevel)
         print(f"{host} already runs {toplevel}; nothing to do.")
         return 0
     impact = prepare(ssh, toplevel, action)

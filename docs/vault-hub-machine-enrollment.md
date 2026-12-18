@@ -6,6 +6,34 @@ repair an existing enrollment. The normal path is one controller command,
 [manual procedure](#manual-enrollment) remains for cases the command does not
 cover. Clinical video approval is a separate workflow.
 
+## Check an existing site before changing credentials
+
+Run from the controller with the reviewed inventory and verified SSH pins.
+
+```bash
+devenv shell vault-site-preflight gc-06 --status
+```
+
+This checks the site and gs-02 concurrently over pinned SSH as `admin`. It
+needs no sudo password, Vault token or NixOS rebuild. Add `--json` for automation.
+Exit 0 means the listed units are active and each latest applied identity
+migration completed with zero outstanding groups and examiners. Missing
+reports, SSH failures and incomplete migrations return 1. Only aggregate
+migration counts leave the hosts. The command reports systemd state. It
+does not log in to Vault, validate a token lifetime or authorize deployment.
+
+| First failure | Next step |
+| --- | --- |
+| Inventory or SSH | Verify the selected client, both VPN addresses, SSH pins and administrator access. |
+| Hub Vault, CRL or nginx | Follow [storage unlock, unseal and CRL recovery](vault-maintainer-operations.md#after-a-host-or-service-restart). |
+| Site Vault authentication | Check [enrollment states](#enrollment-states) before requesting a replacement credential. |
+| Identity migration only | Use [the review workflow](center-identity-salt-activation.md#diagnose-the-latest-attempt). Re-enrollment cannot supply clinical evidence. |
+
+For a new deployment, run the separate local `--controller` preflight below.
+It evaluates the site and receiver together and checks the source revision
+and worktree before any credential delivery. Only use the scoped enrollment
+command when enrollment is actually needed.
+
 ## What you need before starting
 
 The **controller** is the machine where you run the command. The **site** sends
@@ -57,6 +85,14 @@ policy. Removing this authorization later requires removing both the
 declarative key and that file entry.
 
 ## Enroll a configured site
+
+This workflow targets GPU clients. The gs-01 storage node uses its own
+hub-storage mTLS credentials and recipient key. Do not enroll it as a GPU client.
+
+Before requesting the enrollment token the controller checks Vault health
+from gs-02 using the configured CA. If the check fails, follow
+[hub recovery](vault-maintainer-operations.md#after-a-host-or-service-restart)
+and wait for an initialized, unsealed active leader before retrying.
 
 1. Check access and configuration before obtaining a Vault token. Replace
    `gc-09` consistently with the intended site:

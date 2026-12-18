@@ -717,3 +717,45 @@ def test_missing_fallback_never_excuses_another_finding(
     monkeypatch.setattr(guard, "consume_override", lambda *a, **k: False)
     assert command(spec("boot-luks"), system=SYSTEM, action="boot") == 1
     assert code in capsys.readouterr().err
+
+
+def test_mounted_target_reports_each_efi_entries_own_unlock_settings(tmp_path, monkeypatch, capsys):
+    from lx_administration.storage import generation_check
+
+    plan = {"spec": {"host": "host"}, "config": {
+        "in_place": {"root_device": PARTITION}, "closure": SYSTEM,
+    }}
+    monkeypatch.setattr(Path, "is_mount", lambda p: p == tmp_path / "boot")
+    monkeypatch.setattr(guard, "mounted_root_state", lambda root: guard.ENCRYPTED)
+    monkeypatch.setattr(guard.boot, "key_device", lambda *a: (UUID, 1, 2))
+    for number, change in enumerate(["bridge", "legacy", "wrong", "missing", "no-initrd", "pinned"], 1):
+        system = SYSTEM.replace("a" * 32, chr(96 + number) * 32)
+        boot_entry(tmp_path / "boot", number, system)
+        if change == "missing":
+            continue
+        data = spec("legacy-containers" if change == "legacy" else "boot-luks")
+        data["initrd"]["plaintext_bridge"] = change == "bridge"
+        if change == "wrong":
+            data["root"]["partition"] = "/dev/other"
+        if change == "no-initrd":
+            data["initrd"]["unlocks_root"] = False
+        if change == "pinned":
+            data["root"]["expected_luks_uuid"] = "different"
+        etc = guard.under(tmp_path, system) / "etc"
+        etc.parent.mkdir(parents=True)
+        etc.symlink_to(f"/nix/store/etc-{number}")
+        contract = tmp_path / f"nix/store/etc-{number}/luxnix/root-storage.json"
+        contract.parent.mkdir(parents=True)
+        contract.write_text(json.dumps(data))
+    generation_check.report(plan, tmp_path)
+    output = capsys.readouterr().out
+    assert "Generation 1 (planned system): LUKS2 unlock configured (bridge checks LUKS2 first)" in output
+    assert "Generation 2: no declared LUKS root unlock" in output
+    assert "Generation 3: root unlock settings differ" in output
+    assert "Generation 4: missing or unreadable" in output
+    assert "Generation 5: no declared LUKS root unlock" in output
+    assert "Generation 6: root unlock settings differ" in output
+    assert "boot unverified" in output
+    monkeypatch.setattr(guard, "mounted_root_state", lambda root: guard.ENCRYPTING)
+    generation_check.report(plan, tmp_path)
+    assert "Generation 1" not in capsys.readouterr().out

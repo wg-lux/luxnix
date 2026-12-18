@@ -55,7 +55,6 @@ let
     runtimeStreamableVideoProcessedRootPath
     runtimeStaticRootPath
     runtimeWheelRootPath
-    runtimeWheelVenvPath
     envDataDir
     envConfDir
     sslKeyPath
@@ -220,117 +219,42 @@ let
     if cfg.runtime.wheelPath == null then "" else "${cfg.runtime.wheelPath}";
   wheelStaticAssetCheck = pkgs.runCommand "lx-annotate-wheel-static-check-${packageVersion}" { } ''
     ${pkgs.python3}/bin/python ${./scripts/wheel-static-check.py} \
-      --wheel ${lib.escapeShellArg wheelStaticAssetCheckInput} --require-central-paths
+      --wheel ${lib.escapeShellArg wheelStaticAssetCheckInput} --require-central-paths --require-runtime-commands \
+      load-base-data watch export-frames import-sap ${lib.optionalString cfg.hub.nodeProvisioning.enable "provision-hub-nodes"}
     touch "$out"
   '';
-  wheelRuntimePackage = pkgs.runCommand "lx-annotate-wheel-runtime-${packageVersion}" { } ''
-    # A broken candidate must fail the build before activation or migrations.
-    test -f ${wheelStaticAssetCheck}
-    mkdir -p "$out/bin" "$out/libexec" "$out/share/lx-annotate"
-    ln -s ${lib.escapeShellArg runtimeStaticRootPath} "$out/share/lx-annotate/staticfiles"
-
-    cat > "$out/libexec/lx-annotate-wheel-runtime-lib" <<'EOF'
-    set -euo pipefail
-
-    export PATH="${
-      lib.makeBinPath (
-        [
-          pkgs.coreutils
-          pkgs.findutils
-          pkgs.gnused
-          pkgs.rsync
-          pkgs.util-linux
-        ]
-        ++ mediaRuntimePackages
-      )
-    }:''${PATH:-}"
-
-    lx_annotate_wheel_read_required_secret() {
-      local path="$1"
-      local label="$2"
-      local value=""
-
-      if [ -z "$path" ]; then
-        echo "ERROR: $label file path is empty." >&2
-        exit 1
-      fi
-      if [ ! -r "$path" ]; then
-        echo "ERROR: Unable to read $label from $path." >&2
-        exit 1
-      fi
-
-      value="$(tr -d '\r\n' < "$path")"
-      if [ -z "$value" ]; then
-        echo "ERROR: $label file is empty: $path" >&2
-        exit 1
-      fi
-
-      printf '%s' "$value"
-    }
-
-    lx_annotate_wheel_read_keycloak_secret() {
-      local path="$1"
-      local line=""
-      local value=""
-
-      if [ -z "$path" ]; then
-        return 0
-      fi
-      if [ ! -r "$path" ]; then
-        echo "ERROR: Unable to read OIDC_RP_CLIENT_SECRET from $path." >&2
-        exit 1
-      fi
-
-      while IFS= read -r line || [ -n "$line" ]; do
-        line="$(printf '%s' "$line" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
-        [ -z "$line" ] && continue
-        case "$line" in
-          \#*) continue ;;
-          export\ *) line="$(printf '%s' "$line" | sed -E 's/^export[[:space:]]+//')" ;;
-        esac
-        case "$line" in
-          DJANGO_KEYCLOAK_CLIENT_SECRET=*|KEYCLOAK_CLIENT_SECRET=*|OIDC_RP_CLIENT_SECRET=*)
-            value="''${line#*=}"
-            value="$(printf '%s' "$value" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/^"//; s/"$//')"
-            break
-            ;;
-        esac
-      done < "$path"
-
-      if [ -z "$value" ]; then
-        value="$(tr -d '\r\n' < "$path")"
-      fi
-
-      printf '%s' "$value"
-    }
-
-    lx_annotate_wheel_export_secret_env() {
-      local secret_key_file="''${DJANGO_SECRET_KEY_FILE:-}"
-      local db_password_file="''${DJANGO_DB_PASSWORD_FILE:-}"
-      local keycloak_secret_file="''${DJANGO_KEYCLOAK_CLIENT_SECRET_FILE:-}"
-
-      if [ -z "''${DJANGO_SECRET_KEY:-}" ] && [ -n "$secret_key_file" ]; then
-        export DJANGO_SECRET_KEY
-        DJANGO_SECRET_KEY="$(lx_annotate_wheel_read_required_secret "$secret_key_file" "DJANGO_SECRET_KEY")"
-      fi
-
-      if [ -z "''${DJANGO_DB_PASSWORD:-}" ] && [ -n "$db_password_file" ]; then
-        export DJANGO_DB_PASSWORD
-        DJANGO_DB_PASSWORD="$(lx_annotate_wheel_read_required_secret "$db_password_file" "DJANGO_DB_PASSWORD")"
-      fi
-      if [ -n "''${DJANGO_DB_PASSWORD:-}" ]; then
-        export DJANGO_DJANGO_DB_PASSWORD="$DJANGO_DB_PASSWORD"
-      fi
-
-      if [ -z "''${OIDC_RP_CLIENT_SECRET:-}" ] && [ -n "$keycloak_secret_file" ]; then
-        export OIDC_RP_CLIENT_SECRET
-        OIDC_RP_CLIENT_SECRET="$(lx_annotate_wheel_read_keycloak_secret "$keycloak_secret_file")"
-      fi
-      if [ -n "''${OIDC_RP_CLIENT_SECRET:-}" ]; then
-        export DJANGO_KEYCLOAK_CLIENT_SECRET="$OIDC_RP_CLIENT_SECRET"
-      fi
-    }
-
+  # Host-local wheelhouses are not available in a Nix sandbox. Only a
+  # derivation explicitly supplies a build-time dependency closure.
+  useStoreWheel = useWheelRuntime && lib.isDerivation cfg.runtime.wheelhousePath;
+  storeWheel =
+    # Bind every archive and filename before the installer can consume the directory.
+    let
+      attrs = cfg.runtime.wheelhousePath.drvAttrs or cfg.runtime.wheelhousePath;
+    in
+    assert lib.assertMsg (
+      (attrs.outputHashMode or null) == "recursive"
+      && builtins.isString (attrs.outputHash or null)
+      && attrs.outputHash != ""
+      && ((attrs.outputHashAlgo or null) == "sha256" || lib.hasPrefix "sha256-" attrs.outputHash)
+    ) "Immutable runtime.wheelhousePath requires a recursive SHA-256 fixed-output derivation.";
+    pkgs.runCommand "lx-annotate-offline-${packageVersion}"
+      {
+        python = pythonInterpreter;
+        LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
+        wheel = wheelStaticAssetCheckInput;
+        wheelhouse = cfg.runtime.wheelhousePath;
+        guard = "${wheelDowngradeGuard}/guard.py";
+        checker = ./scripts/wheel-static-check.py;
+        version = packageVersion;
+        overrides = builtins.toJSON wheelDependencyOverrides;
+      }
+      ''
+        test -f ${wheelStaticAssetCheck}
+        bash ${./scripts/offline-wheel.sh} ${lib.escapeShellArgs wheelDependencyOverrides}
+      '';
+  runtimeWheelVenvPath =
+    if useStoreWheel then toString storeWheel else runtime.paths.runtimeWheelVenvPath;
+  mutableWheelFunctions = ''
     lx_annotate_wheel_ensure() {
       local wheel_path=${lib.escapeShellArg wheelFilePath}
       local wheelhouse_path=${lib.escapeShellArg wheelhousePath}
@@ -440,7 +364,7 @@ let
         # Resolve both install steps before changing the shared environment.
         # shellcheck disable=SC2086
         ${lib.escapeShellArg "${runtimeWheelVenvPath}/bin/python"} ${wheelDowngradeGuard}/guard.py \
-          --wheel "$staged_wheel_path" --expected-version "$expected_package_version" \
+          --wheel "$staged_wheel_path" --previous-stamp "$wheel_install_stamp_file" --expected-version "$expected_package_version" \
           --overrides-json ${lib.escapeShellArg (builtins.toJSON wheelDependencyOverrides)} \
           --application-constraints "$application_constraints" --override-constraints "$override_constraints" \
           -- $pip_install_args
@@ -496,6 +420,152 @@ let
       find ${lib.escapeShellArg runtimeStaticRootPath} -type d -exec chmod 0750 {} +
       find ${lib.escapeShellArg runtimeStaticRootPath} -type f -exec chmod 0640 {} +
     }
+  '';
+  storeAdmission =
+    "${wheelDowngradeGuard}/guard.py "
+    + lib.escapeShellArgs [
+      "--publish-store"
+      runtime.paths.runtimeWheelVenvPath
+      "--expected-version"
+      packageVersion
+      "--previous-stamp"
+      "${runtimeRootPath}/.wheel-install.sha256"
+    ];
+
+  storeWheelFunctions = ''
+    lx_annotate_wheel_sync_static() {
+      test -s ${lib.escapeShellArg "${storeWheel}/staticfiles/.vite/manifest.json"}
+    }
+
+    lx_annotate_wheel_ensure() {
+      lx_annotate_wheel_sync_static
+      local stamp=${lib.escapeShellArg "${runtimeRootPath}/.wheel-install.sha256"}
+      local release=${lib.escapeShellArg runtimeWheelVenvPath}
+      if [ "''${LX_ANNOTATE_WHEEL_INSTALL_ALLOWED:-true}" = true ]; then
+        (
+          flock 9
+          "$release/bin/python" -sE ${storeAdmission}
+        ) 9>${lib.escapeShellArg "${runtimeRootPath}/.wheel-install.lock"}
+      fi
+      if ! read -r active < "$stamp" || [ "$active" != "store:$release" ]; then
+        echo "ERROR: This immutable release has not been admitted." >&2
+        exit 1
+      fi
+      export PATH="$release/bin:$PATH"
+      export LX_ANNOTATE_WHEEL_VENV="$release"
+      export LX_ANNOTATE_WHEEL_APP_ROOT=${lib.escapeShellArg runtimeWheelRootPath}
+      export WHEEL_INSTALL_HASH="$(basename "$release")"
+    }
+  '';
+  wheelRuntimePackage = pkgs.runCommand "lx-annotate-wheel-runtime-${packageVersion}" { } ''
+    # A broken candidate must fail the build before activation or migrations.
+    test -f ${wheelStaticAssetCheck}
+    mkdir -p "$out/bin" "$out/libexec" "$out/share/lx-annotate"
+    ln -s ${lib.escapeShellArg packageStaticRoot} "$out/share/lx-annotate/staticfiles"
+
+    cat > "$out/libexec/lx-annotate-wheel-runtime-lib" <<'EOF'
+    set -euo pipefail
+
+    export PATH="${
+      lib.makeBinPath (
+        [
+          pkgs.coreutils
+          pkgs.findutils
+          pkgs.gnused
+          pkgs.rsync
+          pkgs.util-linux
+        ]
+        ++ mediaRuntimePackages
+      )
+    }:''${PATH:-}"
+
+    lx_annotate_wheel_read_required_secret() {
+      local path="$1"
+      local label="$2"
+      local value=""
+
+      if [ -z "$path" ]; then
+        echo "ERROR: $label file path is empty." >&2
+        exit 1
+      fi
+      if [ ! -r "$path" ]; then
+        echo "ERROR: Unable to read $label from $path." >&2
+        exit 1
+      fi
+
+      value="$(tr -d '\r\n' < "$path")"
+      if [ -z "$value" ]; then
+        echo "ERROR: $label file is empty: $path" >&2
+        exit 1
+      fi
+
+      printf '%s' "$value"
+    }
+
+    lx_annotate_wheel_read_keycloak_secret() {
+      local path="$1"
+      local line=""
+      local value=""
+
+      if [ -z "$path" ]; then
+        return 0
+      fi
+      if [ ! -r "$path" ]; then
+        echo "ERROR: Unable to read OIDC_RP_CLIENT_SECRET from $path." >&2
+        exit 1
+      fi
+
+      while IFS= read -r line || [ -n "$line" ]; do
+        line="$(printf '%s' "$line" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+        [ -z "$line" ] && continue
+        case "$line" in
+          \#*) continue ;;
+          export\ *) line="$(printf '%s' "$line" | sed -E 's/^export[[:space:]]+//')" ;;
+        esac
+        case "$line" in
+          DJANGO_KEYCLOAK_CLIENT_SECRET=*|KEYCLOAK_CLIENT_SECRET=*|OIDC_RP_CLIENT_SECRET=*)
+            value="''${line#*=}"
+            value="$(printf '%s' "$value" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/^"//; s/"$//')"
+            break
+            ;;
+        esac
+      done < "$path"
+
+      if [ -z "$value" ]; then
+        value="$(tr -d '\r\n' < "$path")"
+      fi
+
+      printf '%s' "$value"
+    }
+
+    lx_annotate_wheel_export_secret_env() {
+      local secret_key_file="''${DJANGO_SECRET_KEY_FILE:-}"
+      local db_password_file="''${DJANGO_DB_PASSWORD_FILE:-}"
+      local keycloak_secret_file="''${DJANGO_KEYCLOAK_CLIENT_SECRET_FILE:-}"
+
+      if [ -z "''${DJANGO_SECRET_KEY:-}" ] && [ -n "$secret_key_file" ]; then
+        export DJANGO_SECRET_KEY
+        DJANGO_SECRET_KEY="$(lx_annotate_wheel_read_required_secret "$secret_key_file" "DJANGO_SECRET_KEY")"
+      fi
+
+      if [ -z "''${DJANGO_DB_PASSWORD:-}" ] && [ -n "$db_password_file" ]; then
+        export DJANGO_DB_PASSWORD
+        DJANGO_DB_PASSWORD="$(lx_annotate_wheel_read_required_secret "$db_password_file" "DJANGO_DB_PASSWORD")"
+      fi
+      if [ -n "''${DJANGO_DB_PASSWORD:-}" ]; then
+        export DJANGO_DJANGO_DB_PASSWORD="$DJANGO_DB_PASSWORD"
+      fi
+
+      if [ -z "''${OIDC_RP_CLIENT_SECRET:-}" ] && [ -n "$keycloak_secret_file" ]; then
+        export OIDC_RP_CLIENT_SECRET
+        OIDC_RP_CLIENT_SECRET="$(lx_annotate_wheel_read_keycloak_secret "$keycloak_secret_file")"
+      fi
+      if [ -n "''${OIDC_RP_CLIENT_SECRET:-}" ]; then
+        export DJANGO_KEYCLOAK_CLIENT_SECRET="$OIDC_RP_CLIENT_SECRET"
+      fi
+    }
+
+    ${if useStoreWheel then storeWheelFunctions else mutableWheelFunctions}
 
     lx_annotate_wheel_exec() {
       if ${boolString cfg.hub.transferApi.enable}; then
@@ -554,7 +624,9 @@ let
   '';
   effectiveRuntimePackage = if useWheelRuntime then wheelRuntimePackage else cfg.runtime.package;
   packageStaticRoot =
-    if useWheelRuntime then
+    if useStoreWheel then
+      "${storeWheel}/staticfiles"
+    else if useWheelRuntime then
       runtimeStaticRootPath
     else
       "${cfg.runtime.package}/share/lx-annotate/staticfiles";
@@ -800,7 +872,7 @@ let
     runtimeRootPath
     runtimeStaticRootPath
     runtimeWheelRootPath
-    runtimeWheelVenvPath
+    runtime.paths.runtimeWheelVenvPath
     cfg.runtime.modelTrainingStagingRoot
     "/var/endoreg-service-user/lx-annotate"
   ];
@@ -957,6 +1029,43 @@ let
       // serviceConfig;
     }
     // optionalAttrs (restartIfChanged != null) { inherit restartIfChanged; };
+  mkIdentitySaltService =
+    { apply }:
+    let
+      command =
+        "${effectiveRuntimePackage}/bin/lx-annotate-manage rotate_identity_salt"
+        + lib.optionalString apply " --apply --allow-partial";
+    in
+    mkLxAnnotateAppService {
+      description =
+        if apply then
+          "Migrate verified LX-Annotate identities to the active salt"
+        else
+          "Preview LX-Annotate identity salt migration";
+      wantedBy = [ ];
+      after = [
+        "lx-annotate.service"
+        "lx-annotate-master-key-check.service"
+      ];
+      requires = [
+        "lx-annotate-master-key-check.service"
+      ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart =
+          if cfg.django.identitySaltMigrationReviewFile == null then
+            command
+          else
+            pkgs.writeShellScript "lx-annotate-reviewed-identity-migration" ''
+              exec ${command} --review-file ${lib.escapeShellArg cfg.django.identitySaltMigrationReviewFile}
+            '';
+        TimeoutStartSec = "15m";
+        Nice = 10;
+        IOWeight = 10;
+        UMask = "0077";
+      };
+    };
+
   # Application setup and intake commands.
   loadBaseDataServiceScript = pkgs.writeShellScript "lx-annotate-load-base-data-service" ''
     set -euo pipefail
@@ -984,10 +1093,10 @@ let
       local current_size=""
 
       for _ in $(${pkgs.coreutils}/bin/seq 1 6); do
-        if [ ! -f "$file_path" ]; then
+        if [ ! -f "$file_path" ] || [ -L "$file_path" ]; then
           return 1
         fi
-        current_size="$(${pkgs.coreutils}/bin/stat -c %s "$file_path" 2>/dev/null || echo -1)"
+        current_size="$(${pkgs.coreutils}/bin/stat -c %s "$file_path" 2>/dev/null)" || return 1
         if [ "$current_size" = "$previous_size" ]; then
           stable_checks=$((stable_checks + 1))
           if [ "$stable_checks" -ge 2 ]; then
@@ -1002,21 +1111,24 @@ let
       return 1
     }
 
+    failed=0
     shopt -s nullglob
     for zip_path in "$sap_drop_dir"/*.zip; do
       zip_name="$(${pkgs.coreutils}/bin/basename "$zip_path")"
       if ! wait_for_stable_zip "$zip_path"; then
-        echo "SAP import zip did not become stable in time: $zip_path" >&2
+        echo "SAP archive unavailable or unsettled. Leaving it for review or retry." >&2
         continue
       fi
 
       if ${effectiveRuntimePackage}/bin/lx-annotate-import-sap "$zip_path" --output_dir "$sap_output_dir"; then
         ${pkgs.coreutils}/bin/mv "$zip_path" "$sap_processed_dir/$zip_name"
       else
-        echo "SAP import failed for $zip_path" >&2
+        failed=1
+        echo "SAP conversion failed. Check the protected failure directory." >&2
         ${pkgs.coreutils}/bin/mv "$zip_path" "$sap_failed_dir/$zip_name"
       fi
     done
+    exit "$failed"
   '';
   # Worker policy, service rendering and schedules.
   maintenanceWorkerPool = cfg.runtime.workerPools.maintenance // {
@@ -1027,15 +1139,15 @@ let
       unitName = "lx-annotate-celery-worker";
       hostname = "maintenance";
       queues = [
-        "maintenance"
-        "default"
+        envContract.celeryMaintenanceQueueName
+        envContract.celeryDefaultQueueName
       ];
       pool = maintenanceWorkerPool;
     };
     hub-transfer = mkWorker {
       unitName = "lx-annotate-celery-hub-transfer-worker";
       hostname = "hub-transfer";
-      queues = [ "hub_transfer" ];
+      queues = [ envContract.celeryHubTransferQueueName ];
       pool = cfg.runtime.workerPools.hubTransfer;
       taskSoftTimeLimitSeconds = cfg.hub.outboundTransfer.taskSoftTimeLimitSeconds;
       taskHardTimeLimitSeconds = cfg.hub.outboundTransfer.taskHardTimeLimitSeconds;
@@ -1066,13 +1178,13 @@ let
     pipeline = mkWorker {
       unitName = "lx-annotate-celery-pipeline-worker";
       hostname = "pipeline";
-      queues = [ "pipeline" ];
+      queues = [ envContract.celeryPipelineQueueName ];
       pool = cfg.runtime.workerPools.pipeline;
     };
     ffmpeg = mkWorker {
       unitName = "lx-annotate-celery-ffmpeg-worker";
       hostname = "ffmpeg-media";
-      queues = [ "ffmpeg_media" ];
+      queues = [ envContract.celeryFfmpegMediaQueueName ];
       pool = cfg.runtime.workerPools.ffmpeg;
       mode = cfg.runtime.ffmpegWorker.mode;
       timeoutStopSec = cfg.runtime.ffmpegWorker.timeoutStopSec;
@@ -1081,7 +1193,7 @@ let
     inference = mkWorker {
       unitName = "lx-annotate-celery-inference-worker";
       hostname = "inference";
-      queues = [ "inference" ];
+      queues = [ envContract.celeryInferenceQueueName ];
       pool = cfg.runtime.workerPools.inference;
       mode = cfg.runtime.inferenceWorker.mode;
       cudaVisibleDevices = cfg.runtime.inferenceWorker.cudaVisibleDevices;
@@ -1089,7 +1201,7 @@ let
     training = mkWorker {
       unitName = "lx-annotate-celery-training-worker";
       hostname = "model-training";
-      queues = [ "model_training" ];
+      queues = [ envContract.celeryTrainingQueueName ];
       pool = cfg.runtime.workerPools.training;
       mode = cfg.runtime.trainingWorker.mode;
       cudaVisibleDevices = cfg.runtime.trainingWorker.cudaVisibleDevices;
@@ -1097,7 +1209,7 @@ let
     llm-inference = mkWorker {
       unitName = "lx-annotate-celery-llm-inference-worker";
       hostname = "llm-inference";
-      queues = [ "llm_inference" ];
+      queues = [ envContract.celeryLlmInferenceQueueName ];
       pool = cfg.runtime.workerPools.llmInference;
       mode = llmWorkerMode;
       environment = llmInferenceWorkerEnv;
@@ -1447,6 +1559,7 @@ let
     // {
       inherit
         effectiveRuntimePackage
+        runtimeWheelVenvPath
         envContract
         ;
     }
@@ -1568,6 +1681,7 @@ let
       mkForce
       mkIf
       mkLxAnnotateAppService
+      mkIdentitySaltService
       packageStaticRoot
       pkgs
       publicSslCertificatePath
@@ -1618,6 +1732,7 @@ let
       ./subservices/lx-annotate-hub-transfer-verify.nix
       ./subservices/lx-annotate-identity-salts.nix
       ./subservices/lx-annotate-identity-salt-migration.nix
+      ./subservices/lx-annotate-identity-salt-preview.nix
       ./subservices/lx-annotate-sap-import.nix
       ./subservices/lx-annotate-export-frames.nix
       ./subservices/lx-annotate.nix
@@ -1628,6 +1743,7 @@ let
       ./subservices/lx-annotate-hls-materialization.nix
       ./subservices/lx-annotate-hls-backfill.nix
       ./subservices/lx-annotate-data-cleanup.nix
+      ./subservices/lx-annotate-media-cleanup.nix
       ./subservices/lx-annotate-emergency-storage-relief.nix
       ./subservices/lx-annotate-hub-backup.nix
       ./subservices/lx-annotate-acceptance.nix
@@ -1704,6 +1820,12 @@ in
                   "lx-annotate.service"
                 ];
               };
+
+          environment.etc."luxnix/wheel-preflight" = mkIf useStoreWheel {
+            source = pkgs.writeShellScript "lx-annotate-wheel-preflight" ''
+              exec ${storeWheel}/bin/python -IB ${storeAdmission} --check-only
+            '';
+          };
 
           environment.etc."lx-annotate/monitoring.json" = mkIf cfg.runtime.monitoring.enable {
             source = monitoringConfig;
@@ -1803,6 +1925,10 @@ in
               assertion =
                 !(builtins.hasAttr "UPLOAD_JOB_SOURCE_REAPER_APPLY_ENABLED" cfg.runtime.extraEnvironment);
               message = "Set runtime.automaticMediaCleanup instead of overriding UPLOAD_JOB_SOURCE_REAPER_APPLY_ENABLED through runtime.extraEnvironment.";
+            }
+            {
+              assertion = envContract.queueOverridesValid;
+              message = "LX-Annotate runtime.extraEnvironment cannot redirect Celery queues independently of worker subscriptions.";
             }
             {
               assertion = !(builtins.hasAttr "CELERY_VISIBILITY_TIMEOUT_SECONDS" cfg.runtime.extraEnvironment);
@@ -2584,8 +2710,8 @@ in
                 "d ${endoreg-service-user-home} 0750 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
                 "d ${runtimeWheelRootPath} 0750 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
                 "z ${runtimeWheelRootPath} 0750 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
-                "d ${runtimeWheelVenvPath} 0750 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
-                "z ${runtimeWheelVenvPath} 0750 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
+                "d ${runtime.paths.runtimeWheelVenvPath} 0750 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
+                "z ${runtime.paths.runtimeWheelVenvPath} 0750 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
                 "d ${runtimeRootPath} 0750 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
                 "z ${runtimeRootPath} 0750 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
                 "d ${envDataDir} 0750 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"

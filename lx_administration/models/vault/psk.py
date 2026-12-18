@@ -61,9 +61,6 @@ class PreSharedKey(BaseModel):
         self.vault_id_prefix = prefix.replace("@", "--")
         return self
 
-    def get_vid(self) -> str:
-        return f"{self.vault_id_prefix}@{self.file}"
-
     @property
     def file_path(self) -> Path:
         """Return the expanded absolute PSK path."""

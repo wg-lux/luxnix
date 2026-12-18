@@ -33,6 +33,11 @@ let
       maxTasksPerChild = limit "Recycle each child after this many tasks.";
       taskSoftTimeLimitSeconds = limit "Soft per-task timeout in seconds.";
       taskHardTimeLimitSeconds = limit "Hard per-task timeout in seconds, greater than the soft timeout.";
+      resources = mkOption {
+        type = types.submodule { inherit (services.resourceLimits) options; };
+        default = { };
+        description = "Resource limits for this worker. Each set value replaces the application value.";
+      };
     };
   };
 in
@@ -71,15 +76,24 @@ in
       beatName = "${name}.celery-beat";
       renderWorker =
         pool: settings:
-        lib.nameValuePair "${name}.celery-worker.${pool}" (
-          services.celeryWorker (
-            removeAttrs settings [ "startAtBoot" ]
+        let
+          unit = services.celeryWorker (
+            removeAttrs settings [
+              "startAtBoot"
+              "resources"
+            ]
             // {
               command = command ++ [ "worker" ];
               hostname = "${name}.${pool}";
               always = settings.startAtBoot;
             }
-          )
+          );
+        in
+        lib.nameValuePair "${name}.celery-worker.${pool}" (
+          unit
+          // {
+            serviceConfig = unit.serviceConfig // services.resourceLimits.render settings.resources;
+          }
         );
     in
     lib.mapAttrs' renderWorker cfg.workers

@@ -4,12 +4,17 @@
 
 | Goal | Where to start |
 | --- | --- |
-| Install LX-Annotate at a study site | Choose **study-client** in the [installation guide](getting-started.md#continue-a-fresh-installation). This role includes Nginx. |
+| Install LX-Annotate at a study site | Start with [required root encryption](getting-started.md#choose-a-root-encryption-workflow). For new installations choose **study-client** in the [installation guide](getting-started.md#continue-a-fresh-installation). This role includes Nginx. |
 | Add a foreground container to a registered machine | [Use the container wizard](#add-a-container-application). Choose local access, HTTPS or no published port. |
 | Put Nginx in front of an HTTP service that already runs on the host | [Proxy an existing HTTP listener](#proxy-an-existing-http-listener). |
 | Test a packaged LX-Annotate image on an isolated machine | Use [CPU image staging](#lx-annotate-image-staging). |
 
 ### LX-Annotate on a study workstation
+
+**Before clinical use, verify LUKS2 root encryption.** Run
+`devenv shell luxnix setup` on the installed target after a cold boot and
+choose **2**. If the check fails, [resolve the storage issue](lx-annotate-encrypted-data.md#check-storage)
+before starting clinical work.
 
 Select the approved receiver and center in the [study checklist](getting-started.md#study-client).
 The role configures Django and its Nginx virtual host together. Avoid creating
@@ -689,6 +694,25 @@ when the service starts. Provide secret values through the host's existing
 runtime secret delivery. Use `requires` for external units that must start
 first, such as a local broker or secret provisioner. The module adds both
 `Requires` and `After`. The host owns storage guards and account creation.
+
+### Match limits to the host
+
+Keep the application under `group_services` and set limits per machine under
+`host_services`. Unset limits leave the systemd defaults in place.
+
+```yaml
+host_services:
+  luxnix.nativeApps.reports.resources.memoryMax: '"2G"'
+  luxnix.nativeApps.reports.celery.workers.ingest.concurrency: 4
+  luxnix.nativeApps.reports.celery.workers.ingest.resources.memoryMax: '"8G"'
+  luxnix.nativeApps.reports.celery.workers.ingest.resources.cpuQuota: '"400%"'
+```
+
+`resources` accepts `memoryHigh`, `memoryMax`, `cpuQuota`, `cpuWeight` and
+`ioWeight`. Application limits apply to each unit separately, not to their
+total. A worker value replaces the application value for the same setting.
+For `protectedApps`, set `memoryMax` (for example `"2g"`) and `cpus` on the
+application. Podman enforces these on the container.
 
 ### Add a scheduler, manual worker or installer
 

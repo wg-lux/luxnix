@@ -4,6 +4,11 @@ LuxNix is a NixOS configuration framework for reproducible multi-host deployment
 
 ## Start Here
 
+**Clinical LX-Annotate requires verified LUKS2 root encryption.** From this
+checkout, run `devenv shell luxnix setup` or open **Setup → Choose root
+encryption workflow**. [Choose the correct workflow](docs/getting-started.md#choose-a-root-encryption-workflow)
+before installing or bringing a host into clinical use.
+
 | Goal | Entry point |
 | --- | --- |
 | Set up or deploy a host | [Getting Started](docs/getting-started.md) |

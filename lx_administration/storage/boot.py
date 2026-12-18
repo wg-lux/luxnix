@@ -43,7 +43,7 @@ def require_luks2(device: str) -> None:
 
 def verify_mount(path: str, expected: str, expected_type: str | None = None,
                  subvolume: str | None = None, *,
-                 encrypted: bool = True) -> None:
+                 encrypted: bool = True, allow_plaintext_bridge: bool = True) -> None:
     # Diagnostic mode skips encryption policy but still verifies mount identity.
     records = probe("findmnt", "--json", "--mountpoint", path,
                     "--output", "SOURCE,FSTYPE,UUID,FSROOT")["filesystems"]
@@ -85,6 +85,12 @@ def verify_mount(path: str, expected: str, expected_type: str | None = None,
     if os.stat(source).st_rdev != expected_info.st_rdev:
         raise ValueError(f"Unexpected backing device at {path}")
     if encrypted and encrypted_storage(Path(path)):
+        if not allow_plaintext_bridge:
+            raise ValueError(
+                f"Plaintext root bridge detected at {path}. Clinical LX-Annotate requires "
+                "verified LUKS2 root encryption. Run devenv shell luxnix setup "
+                "and choose 3 to preserve the existing installation"
+            )
         return  # The operator-enabled bridge verifier already matched the sole member.
     # Install mode still rejects incomplete members; runtime requires LUKS2 too.
     for device in filesystem_devices(fs):
