@@ -298,6 +298,33 @@ def test_postgres_listener_overrides_keep_firewall_and_policy_consistent() -> No
 
 
 @pytest.mark.skipif(shutil.which("nix") is None, reason="Nix evaluation required")
+def test_s02_keycloak_and_postgres_ports_are_vpn_only() -> None:
+    expression = r"""
+      let
+        f = builtins.getFlake ("git+file://" + builtins.toString ./.);
+        c = f.nixosConfigurations.s-02.config;
+      in {
+        interface = c.services.ssh.network.vpnInterface;
+        vpn = c.networking.firewall.interfaces.${c.services.ssh.network.vpnInterface}.allowedTCPPorts;
+        global = c.networking.firewall.allowedTCPPorts;
+      }
+    """
+    result = subprocess.run(
+        ["nix", "eval", "--json", "--impure", "--expr", expression],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=True,
+    )
+    ports = json.loads(result.stdout)
+    assert ports["interface"] == "tun0"
+    assert {5432, 8443} <= set(ports["vpn"])
+    assert {5432, 8443}.isdisjoint(ports["global"])
+    assert {80, 443} <= set(ports["global"])
+
+
+@pytest.mark.skipif(shutil.which("nix") is None, reason="Nix evaluation required")
 def test_network_restart_triggers_and_boot_policy() -> None:
     expression = r"""
       let
