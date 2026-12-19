@@ -64,6 +64,9 @@ entrypoints:
 - name: task-list
   file: tasks/todo.md
   purpose: Maintainer working task list (CI/CD follow-ups, release and branch decisions); excluded from the published site through mkdocs exclude_docs.
+- name: prototype-review-2026-12-19
+  file: tasks/prototype-review-2026-12-19.md
+  purpose: Dated review of prototype after maxhild's 2026-12-15..18 changes - compatibility with PRs #170-#180, open decisions (automatic fleet deployment workflow, direct pushes, s-01 dev-01 key), CI state and branch mergeability; excluded from the published site.
 - name: lx-annotate-remote-tunnel
   file: lx-annotate-remote-tunnel.md
   purpose: Operator workflow and sshd contract for annotating and starting hub exports on another host through the scoped SSH tunnel.
