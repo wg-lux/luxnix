@@ -105,9 +105,19 @@ reachable hosts that differ:
 
 - [ ] **gc-05** and **gs-02**: the checkout is in `~/dev/luxnix` (branch
   `lx-annotate_ollama`), and `~/luxnix` is missing, so `nh` without a path
-  fails. Either move the checkout to `~/luxnix` or declare `dev/luxnix` in the
-  inventory like gc-06. For gs-02 this is part of the controller-checkout
-  decision in #177.
+  fails. Decision 2026-12-19: **move the checkout to `~/luxnix`**, keeping the
+  inventory default. Both copies hold local work (gc-05: 7 unpushed commits
+  and 6 stashes; gs-02: 2 stashes and a second worktree), so move them rather
+  than re-clone, after agreeing on it with whoever works there:
+
+  ```bash
+  mv ~/dev/luxnix ~/luxnix && cd ~/luxnix
+  git worktree repair                       # re-links worktrees after the move
+  sed -i "s|^WORKING_DIR=.*|WORKING_DIR=$HOME/luxnix|" .env
+  rm -rf .devenv .direnv                    # cached absolute paths; rebuilt on next use
+  ```
+
+  For gs-02 this settles the controller-checkout question in #177.
 - [ ] **h-01**: runs a generation built from `~/lx-production` (branch
   `server-migration`) and has no `~/luxnix`. Clone `~/luxnix` before the
   rebuild from `prototype` (#193, task 8).
