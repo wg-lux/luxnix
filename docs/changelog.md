@@ -48,6 +48,11 @@
   build warns while it is set. It is removed after enrollment.
 - **Enroll a VPN client step by step** with the CA on a separate drive:
   [AGLNet VPN certificates](guides/aglnet-vpn-certificates.md).
+- **Desktop icon for lx-annotate tunnels.** Home Manager option
+  `programs.lx-annotate-tunnel` (`enable`, `hosts`) adds **LX-Annotate Tunnel**
+  to the menu and desktop; it asks for a host in a terminal and runs
+  `devenv shell lx-annotate-tunnel`. See
+  [Remote annotation tunnel](lx-annotate-remote-tunnel.md#desktop-icon).
 
 ## 2026-12-16 — Fresh-install boot fix, h-01 VPN server, git and Claude Code
 

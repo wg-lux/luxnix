@@ -165,6 +165,31 @@
       register: fleet_remote_tmpfs
       failed_when: fleet_remote_tmpfs.rc != 0 or fleet_remote_tmpfs.stdout | trim != 'tmpfs'
 
+    - name: Check active Vault over trusted TLS before requesting credentials
+      ansible.builtin.uri:
+        url: '{{ (fleet_hub_eval.stdout | from_json).address }}/v1/sys/health'
+        ca_path: '{{ (fleet_hub_eval.stdout | from_json).ca }}'
+        validate_certs: true
+        follow_redirects: none
+        use_proxy: false
+        use_netrc: false
+        timeout: 5
+      register: fleet_health
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Require an initialized unsealed leader before enrollment
+      ansible.builtin.assert:
+        that:
+          - fleet_health.status | default(-1) == 200
+          - fleet_health.json.initialized | default(false) is true
+          - fleet_health.json.sealed | default(true) is false
+          - fleet_health.json.standby | default(true) is false
+        fail_msg: >-
+          Vault health could not be verified. Check gs-02 storage, TLS trust,
+          seal state and leader election in docs/vault-maintainer-operations.md.
+
     - name: Enter the Vault enrollment token to authorize the listed sites
       ansible.builtin.pause:
         prompt: 'Vault enrollment token (hidden; not a Linux sudo password or unseal share; authorizes the listed sites)'

@@ -90,7 +90,8 @@ def test_wheel_path_contract_requires_shared_resolver(tmp_path, source, accepted
 def test_build_requires_central_paths_before_runtime_publication():
     source = (CHECK.parent.parent / "config.nix").read_text()
     assert (
-        "--wheel ${lib.escapeShellArg wheelFilePath} --require-central-paths" in source
+        "--wheel ${lib.escapeShellArg wheelStaticAssetCheckInput} --require-central-paths --require-runtime-commands"
+        in source
     )
     assert "test -f ${wheelStaticAssetCheck}" in source
 
@@ -204,3 +205,32 @@ def test_invalid_installed_assets_leave_served_tree_untouched(tmp_path):
     assert "static asset validation failed" in result.stderr
     assert sorted(path.name for path in served.iterdir()) == ["previous.js"]
     assert (served / "previous.js").read_text() == "previous release"
+
+
+CORE = ("web", "manage", "migrate", "worker", "celery")
+UNITS = ("load-base-data", "watch", "export-frames", "import-sap")
+HUB = "provision-hub-nodes"
+
+
+@pytest.mark.parametrize("omit", [None, *CORE, *UNITS, HUB])
+def test_wheel_requires_configured_unit_commands(tmp_path, omit):
+    source = (CHECK.parent.parent / "config.nix").read_text()
+    assert " ".join(UNITS) + ' ${lib.optionalString cfg.hub.nodeProvisioning.enable "provision-hub-nodes"}' in source
+    candidate = wheel(tmp_path)
+    root = "lx_annotate-1.0.dist-info/"
+    with zipfile.ZipFile(candidate, "a") as archive:
+        archive.writestr(root + "METADATA", "Name: lx-annotate\nVersion: 1.0\n")
+        archive.writestr(
+            root + "entry_points.txt",
+            "[console_scripts]\n"
+            + "".join(
+                f"lx-annotate-{name} = lx_annotate.cli:{name.replace('-', '_')}\n"
+                for name in (*CORE, *UNITS, HUB)
+                if name != omit
+            ),
+        )
+    args = ("--wheel", candidate, "--require-runtime-commands", *UNITS)
+    if omit == HUB:
+        assert run(*args).returncode == 0
+    result = run(*args, HUB)
+    assert result.returncode == (0 if omit is None else 1), result.stderr

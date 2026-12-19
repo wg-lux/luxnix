@@ -597,3 +597,71 @@ def test_unusual_filename_is_enumerated_without_splitting(repository: Path):
         search_code("lx-annotate", "unusual_filename_marker")["matches"][0]["sources"][0]["path"]
         == name
     )
+
+
+def test_recall_ranks_committed_requirements_with_exact_provenance(repository: Path):
+    from wg_lux_mcp.tools.recall import get_committed_requirement, recall_features
+
+    tracker = repository / "feature-tracking" / "ExampleFeature.yml"
+    committed = tracker.read_text(encoding="utf-8")
+    (repository / "feature-tracking" / "policy.yml").write_text("schema_version: '1.0'\n")
+    git(repository, "add", ".")
+    git(repository, "commit", "-m", "Add policy")
+    tracker.write_text(committed.replace("underway", "uncommitted_marker"), encoding="utf-8")
+
+    result: Any = recall_features("lx-annotate", "tests/test_example.py")
+    match = result["matches"][0]
+    assert (match["feature_id"], match["requirement_id"]) == ("example_feature", "implemented")
+    assert match["status"] == "in_progress"
+    assert match["excerpts"] == ["tests/test_example.py"]
+    source = match["sources"][0]
+    assert source["commit"] == result["commit"]
+    assert recall_features("lx-annotate", "uncommitted_marker")["matches"] == []
+
+    detail: Any = get_committed_requirement("lx-annotate", "example_feature", "implemented")
+    start, end = source["lines"]
+    assert detail["text"] == "\n".join(committed.splitlines()[start - 1 : end])
+    assert "Focused implementation is underway." in detail["text"]
+    assert "id: documented" not in detail["text"]
+    last: Any = get_committed_requirement("lx-annotate", "example_feature", "documented")
+    assert last["text"].endswith("assessed_at: '2026-08-20T10:00:00Z'")
+
+
+def test_recall_rejects_malformed_yaml_and_unknown_requirements(repository: Path):
+    from wg_lux_mcp.repo import RepositoryError
+    from wg_lux_mcp.tools.recall import get_committed_requirement, recall_features
+
+    with pytest.raises(RepositoryError, match="Unknown committed requirement"):
+        get_committed_requirement("lx-annotate", "example_feature", "missing")
+    with pytest.raises(ValueError, match="max_results"):
+        recall_features("lx-annotate", "example", 21)
+    (repository / "feature-tracking" / "Broken.yml").write_text("id: [", encoding="utf-8")
+    git(repository, "add", ".")
+    git(repository, "commit", "-m", "Broken tracker")
+    with pytest.raises(RepositoryError, match="Broken.yml"):
+        recall_features("lx-annotate", "example")
+    git(repository, "rm", "-r", "-q", "feature-tracking")
+    git(repository, "commit", "-m", "Remove tracker")
+    with pytest.raises(RepositoryError, match="no committed feature tracking"):
+        recall_features("lx-annotate", "example")
+
+
+def test_recall_tools_are_registered(repository: Path) -> None:
+    async def scenario() -> None:
+        async with Client(mcp) as client:
+            result = await client.call_tool(
+                "recall_features", {"repo": "lx-annotate", "query": "documented"}
+            )
+            assert result.is_error is not True
+            assert result.structured_content["matches"][0]["requirement_id"] == "documented"
+            detail = await client.call_tool(
+                "get_committed_requirement",
+                {
+                    "repo": "lx-annotate",
+                    "feature_id": "example_feature",
+                    "requirement_id": "documented",
+                },
+            )
+            assert detail.is_error is not True
+
+    anyio.run(scenario)

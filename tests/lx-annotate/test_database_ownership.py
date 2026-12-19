@@ -53,6 +53,10 @@ def contracts():
           services.luxnix.lxAnnotateLocal.enable = true;
         }));
         remote = inspect (extend external);
+        legacyRole = inspect (extend {
+          roles.endoreg-client.lxAnnotate.runtime.externalServices =
+            external.services.luxnix.lxAnnotateLocal.runtime.externalServices;
+        });
         customRole = inspect (extend {
           roles.endoreg-client.database = { host = "custom.internal"; port = 6544; };
           services.luxnix.lxAnnotateLocal.database.ownership = "external";
@@ -149,8 +153,11 @@ def test_external_ownership_does_not_depend_on_local_postgres(contracts, case):
     assert result["localPostgres"] is True
 
 
-def test_legacy_endpoint_aliases_reach_application_environment(contracts):
-    assert contracts["remote"]["environment"] == {
+@pytest.mark.parametrize("case", ["remote", "legacyRole"])
+def test_legacy_endpoint_aliases_reach_application_environment(contracts, case):
+    assert contracts[case]["failures"] == []
+    assert contracts[case]["database"]["ownership"] == "external"
+    assert contracts[case]["environment"] == {
         "DJANGO_DB_HOST": "postgres.example.internal",
         "DJANGO_DB_PORT": "6543",
         "DJANGO_DB_NAME": "endoregDbLocal",

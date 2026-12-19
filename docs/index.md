@@ -24,6 +24,7 @@ New here? Read [Getting Started](getting-started.md), then
 | Continue at the RAM terminal | [Console checklist](migration-environment.md#already-at-the-ram-terminal) |
 | Unlock a laptop's encrypted root over SSH | [Laptop remote unlock](remote-unlock-laptop.md) |
 | Connect a machine to the VPN | [AGLNet VPN certificates, step by step](guides/aglnet-vpn-certificates.md) |
+| Run LX-Annotate clinically | Verified LUKS2 root encryption is required. Run [`devenv shell luxnix setup`](getting-started.md#choose-a-root-encryption-workflow) before clinical use. |
 | Set up an application | [LX-Annotate, Podman and Nginx setup](deploying-services-lx-annotate-style.md#choose-an-application) |
 | See what changed in a release | [Operator change notes](changelog.md) |
 | See what was deployed where | [Deployment log](deployment-log.md) |

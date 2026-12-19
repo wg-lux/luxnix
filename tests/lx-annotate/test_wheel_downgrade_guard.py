@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -11,7 +12,7 @@ from zipfile import ZipFile
 import pytest
 import yaml
 
-from nix_eval_helpers import REPO_ROOT, eval_json
+from nix_eval_helpers import REPO_FLAKE_URI, REPO_ROOT, eval_json
 
 MODULE_ROOT = REPO_ROOT / "modules/nixos/services/lx-annotate-local"
 spec = importlib.util.spec_from_file_location(
@@ -42,6 +43,8 @@ def test_each_protected_distribution_rejects_downgrade(name: str) -> None:
         {"version": "1"},
         {"version": "2", "install": []},
         {"version": "1", "install": [{}]},
+        report("foo\n--no-index", "1.0"),
+        report("--extra-index-url", "1.0"),
         {"version": "1", "install": [{"metadata": {"name": "lx-dtypes"}}]},
     ],
 )
@@ -133,6 +136,84 @@ def test_constraints_publish_exact_local_versions_atomically(
     assert list(tmp_path.iterdir()) == [target]
 
 
+def _wheel(
+    wheelhouse: Path, name: str, version: str, requires: str = "", *,
+    tag: str = "py3-none-any", hls_contract: str = "hls_state_v1",
+) -> Path:
+    root = f"{name}-{version}"
+    wheel = wheelhouse / f"{root}-py3-none-any.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr(
+            f"{root}.dist-info/METADATA",
+            f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n{requires}",
+        )
+        archive.writestr(
+            f"{root}.dist-info/WHEEL",
+            f"Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: {tag}\n",
+        )
+        if name == "endoreg_db":
+            archive.writestr(
+                "endoreg_db/utils/rust_backend.py",
+                "def has_native_capability(name, contract):\n"
+                f"    return (name, contract) == ('hls_state_machine', {hls_contract!r})\n",
+            )
+        if name == "lx_annotate":
+            archive.writestr(
+                f"{root}.dist-info/entry_points.txt",
+                "[console_scripts]\n" + "".join(
+                    f"lx-annotate-{command} = lx_annotate.cli:{command.replace('-', '_')}\n"
+                    for command in (
+                        "web", "worker", "migrate", "manage", "celery", "watch",
+                        "load-base-data", "export-frames", "import-sap", "provision-hub-nodes",
+                    )
+                ),
+            )
+            archive.writestr(
+                "lx_annotate/settings/settings_base.py",
+                "from endoreg_db.utils.paths import get_runtime_paths\npaths = get_runtime_paths()\n",
+            )
+            archive.writestr("lx_annotate/staticfiles/main.js", "export {};")
+            archive.writestr(
+                "lx_annotate/staticfiles/.vite/manifest.json",
+                '{"src/main.ts":{"file":"main.js","isEntry":true}}',
+            )
+        archive.writestr(
+            f"{root}.dist-info/RECORD", "".join(f"{key},,\n" for key in archive.namelist())
+        )
+    return wheel
+
+
+def test_offline_pip_replays_admitted_dependencies_and_separate_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from lx_administration.utils import file_operations
+
+    monkeypatch.setitem(sys.modules, "wheel_guard_file_operations", file_operations)
+
+    app = _wheel(tmp_path, "lx_annotate", "1.0", "Requires-Dist: lx_test_helper>=1\n")
+    _wheel(tmp_path, "lx_test_helper", "1.0")
+    _wheel(tmp_path, "lx_test_helper", "2.0")
+    offline = ["--no-index", "--ignore-installed", "--find-links", str(tmp_path)]
+    app_plan = guard.check_plan([str(app)], offline, {})
+    override = ["lx-test-helper==1.0"]
+    override_plan = guard.check_plan(override, offline, app_plan, no_deps=True)
+    assert app_plan["lx-test-helper"] == guard.Version("2.0")
+    assert override_plan["lx-test-helper"] == guard.Version("1.0")
+
+    # A new wheel appears between resolution and execution.
+    _wheel(tmp_path, "lx_test_helper", "3.0")
+    for step, requirements, plan in [
+        ("application", [str(app)], app_plan),
+        ("override", override, override_plan),
+    ]:
+        constraints = tmp_path / f"{step}.constraints"
+        guard.write_constraints(constraints, plan)
+        replay = guard.check_plan(
+            requirements, [*offline, "--constraint", str(constraints)], {}, no_deps=step == "override"
+        )
+        assert replay["lx-test-helper"] == plan["lx-test-helper"]
+
+
 def test_installs_use_separate_validated_constraints() -> None:
     source = (MODULE_ROOT / "config.nix").read_text()
     guard_position = source.index("${wheelDowngradeGuard}/guard.py")
@@ -182,11 +263,11 @@ def test_pts_failure_does_not_trigger_schema_repair(
         "true" if require_timelines else "false",
     )
     background = site_node and not require_timelines
-    script = script.replace(
-        '${lib.boolToString (\n'
-        '      cfg.runtime.deploymentRole == "site_node" && !cfg.runtime.requireVideoTimelineBackfill\n'
-        '    )}',
+    script = re.sub(
+        r'\$\{\s*lib\.boolToString\s*\(\s*cfg\.runtime\.deploymentRole == "site_node"'
+        r' && !cfg\.runtime\.requireVideoTimelineBackfill\s*\)\s*\}',
         "true" if background else "false",
+        script,
     )
     # Exercise the actual shell control flow with deterministic command outcomes.
     script = script.replace("exec manage", "manage")
@@ -420,3 +501,217 @@ def test_managed_deployment_detects_unpersisted_activation(tmp_path: Path, persi
     )
     result = subprocess.run(["sh", "-c", script], capture_output=True, text=True)
     assert (result.returncode == 0) == (persisted == "active")
+
+
+def test_offline_store_admission_and_failed_replacement(tmp_path: Path) -> None:
+    import shutil
+    import signal
+    import time
+
+    scripts = MODULE_ROOT / "scripts"
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    build = tmp_path / "build"
+    build.mkdir()
+    stamp = tmp_path / "stamp"
+    release = tmp_path / "release"
+    shutil.copy(scripts / "wheel-downgrade-guard.py", build / "guard.py")
+    shutil.copy(REPO_ROOT / "lx_administration/utils/file_operations.py", build / "wheel_guard_file_operations.py")
+
+    requires = "Requires-Dist: lx-dtypes\nRequires-Dist: endoreg-db\n"
+    _wheel(wheelhouse, "onnxruntime", "1.0")
+    _wheel(wheelhouse, "onnxruntime_gpu", "1.0")
+    app = _wheel(wheelhouse, "lx_annotate", "1.0", requires + "Requires-Dist: onnxruntime\n")
+    _wheel(wheelhouse, "lx_dtypes", "1.0")
+    db = _wheel(wheelhouse, "endoreg_db", "1.0")
+    env = dict(
+        os.environ, wheel=str(app), wheelhouse=str(wheelhouse), python=sys.executable,
+        checker=str(scripts / "wheel-static-check.py"), guard=str(build / "guard.py"),
+        version="1.0", overrides="[]", TMPDIR=str(build), out=str(release),
+    )
+    stage = ["bash", str(scripts / "offline-wheel.sh")]
+    subprocess.run(stage, env=env, check=True, timeout=60)
+    assert not stamp.exists()
+    assert (release / "staticfiles/main.js").is_file()
+    def admission(path: Path, version: str) -> list[str]:
+        return [
+            str(path / "bin/python"), "-sE", env["guard"], "--publish-store", str(tmp_path / "legacy"),
+            "--expected-version", version, "--previous-stamp", str(stamp),
+        ]
+
+    publish = admission(release, "1.0")
+    check = [publish[0], "-IB", *publish[2:], "--check-only"]
+    subprocess.run(check, check=True)
+    assert not stamp.exists()
+    subprocess.run(publish, check=True)
+    admitted = stamp.read_bytes()
+    assert admitted.startswith(f"store:{release}\n".encode())
+
+    gpu = requires + "Requires-Dist: onnxruntime-gpu\n"
+    conflict = _wheel(wheelhouse, "lx_annotate", "1.2", gpu + "Requires-Dist: onnxruntime\n")
+    rejected = subprocess.run(
+        stage, env={**env, "wheel": str(conflict), "version": "1.2", "out": str(tmp_path / "conflict")},
+        capture_output=True, text=True, timeout=60,
+    )
+    assert rejected.returncode and "Conflicting ONNX Runtime providers" in rejected.stderr
+    assert stamp.read_bytes() == admitted
+
+    # Repackaging the same version with a compatible tag removes the pip warning.
+    # Both variants still need to match the admitted archive.
+    unknown = _wheel(wheelhouse, "lx_annotate", "1.3", requires + "Requires-Dist: decord==0.6.0\n")
+    for tag in ("cp36-cp36m-manylinux2010_x86_64", "py3-none-any"):
+        _wheel(wheelhouse, "decord", "0.6.0", tag=tag)
+        rejected = subprocess.run(
+            stage, env={**env, "wheel": str(unknown), "version": "1.3", "out": str(tmp_path / tag)},
+            capture_output=True, text=True, timeout=60,
+        )
+        assert rejected.returncode and "Unrecognized Decord wheel" in rejected.stderr
+        assert stamp.read_bytes() == admitted
+
+    # A rebuilt generation with unchanged protected versions can roll back.
+    rebuilt = tmp_path / "rebuilt"
+    subprocess.run(stage, env={**env, "out": str(rebuilt)}, check=True, timeout=60)
+    subprocess.run(admission(rebuilt, "1.0"), check=True)
+    assert stamp.read_bytes().startswith(f"store:{rebuilt}\n".encode())
+    subprocess.run(publish, check=True)
+    assert stamp.read_bytes() == admitted
+
+    db.unlink()
+    failed = subprocess.run(stage, env={**env, "out": str(tmp_path / "replacement")}, timeout=60)
+    assert failed.returncode != 0
+    assert stamp.read_bytes() == admitted
+    subprocess.run([publish[0], "-m", "pip", "check"], check=True)
+    # Even a resolvable backend version can lack the required native contract.
+    _wheel(wheelhouse, "endoreg_db", "1.1", hls_contract="hls_state_v0")
+    incompatible = tmp_path / "incompatible"
+    rejected = subprocess.run(
+        stage, env={**env, "out": str(incompatible)}, capture_output=True, text=True, timeout=60,
+    )
+    assert rejected.returncode and "Missing native capability: hls_state_machine/hls_state_v1" in rejected.stderr
+    assert not (incompatible / "staticfiles").exists()
+    assert stamp.read_bytes() == admitted
+
+    # Kill the actual installer midway through creating a new generation.
+    _wheel(wheelhouse, "endoreg_db", "1.1")
+    upgrade = _wheel(wheelhouse, "lx_annotate", "1.1", gpu)
+    interrupted = tmp_path / "interrupted"
+    env.update(wheel=str(upgrade), version="1.1", out=str(interrupted))
+    with subprocess.Popen(stage, env=env, start_new_session=True) as installer:
+        deadline = time.monotonic() + 30
+        try:
+            while not (interrupted / "pyvenv.cfg").exists():
+                assert installer.poll() is None and time.monotonic() < deadline
+                time.sleep(0.01)
+        finally:
+            if installer.poll() is None:
+                os.killpg(installer.pid, signal.SIGKILL)
+        assert installer.wait(timeout=10) == -signal.SIGKILL
+    assert stamp.read_bytes() == admitted
+    subprocess.run([publish[0], "-m", "pip", "check"], check=True)
+
+    next_release = tmp_path / "next"
+    subprocess.run(stage, env={**env, "out": str(next_release)}, check=True, timeout=60)
+    assert stamp.read_bytes() == admitted
+    subprocess.run(admission(next_release, "1.1"), check=True)
+    assert guard.previous_versions(stamp, None)["endoreg-db"] == guard.Version("1.1")
+    newer = stamp.read_bytes()
+    for command in (check, publish):
+        rejected = subprocess.run(command, capture_output=True, text=True)
+        assert rejected.returncode != 0
+        assert "downgrade" in rejected.stderr
+        assert stamp.read_bytes() == newer
+
+
+@pytest.mark.parametrize("record", ["", "sto", "store:/release\n", "store:/release\n{}\n", "garbage\n"])
+def test_corrupt_release_stamp_is_not_a_legacy_install(tmp_path, record):
+    stamp = tmp_path / "stamp"
+    stamp.write_text(record)
+    with pytest.raises(ValueError):
+        guard.previous_versions(stamp, None)
+
+
+def test_store_to_mutable_checks_unchanged_dependencies(tmp_path, monkeypatch):
+    stamp = tmp_path / "stamp"
+    versions = {name: "2.0" for name in guard.PROTECTED_PACKAGES}
+    stamp.write_text("store:/release\n" + json.dumps(versions, sort_keys=True) + "\n")
+    app = _wheel(tmp_path, "lx_annotate", "2.0")
+    monkeypatch.setattr(sys, "argv", [
+        "guard", "--wheel", str(app), "--expected-version", "2.0", "--previous-stamp", str(stamp),
+        "--check-only", "--", "--no-index",
+    ])
+    baseline = {key: guard.Version(value) for key, value in versions.items()}
+    monkeypatch.setattr(guard, "installed_versions", lambda: baseline)
+    guard.main()
+    baseline["lx-dtypes"] = guard.Version("1.0")
+    with pytest.raises(ValueError, match="downgrade"):
+        guard.main()
+
+
+@pytest.mark.parametrize("linked", ["directory", "wheel"])
+def test_offline_store_rejects_unbound_links(tmp_path, linked):
+    source = tmp_path / "source"
+    source.mkdir()
+    wheel = _wheel(source, "lx_test_helper", "1.0")
+    wheels = tmp_path / "wheels"
+    if linked == "directory":
+        wheels.symlink_to(source)
+    else:
+        wheels.mkdir()
+        (wheels / wheel.name).symlink_to(wheel)
+    result = subprocess.run(
+        ["bash", str(MODULE_ROOT / "scripts/offline-wheel.sh")],
+        env={"PATH": os.environ["PATH"], "wheelhouse": str(wheels), "out": str(tmp_path / "release")},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode and "without symlinks" in result.stderr
+    assert not (tmp_path / "release").exists()
+
+
+def test_store_wheelhouse_selects_immutable_assets_and_runtime(tmp_path):
+    wheel = _wheel(tmp_path, "lx_test_helper", "1.0")
+    digest = subprocess.check_output(["nix", "hash", "path", str(tmp_path)], text=True).strip()
+    fixture = """
+      let
+        f = builtins.getFlake "__LUXNIX_FLAKE_URI__";
+        pkgs = f.inputs.nixpkgs.legacyPackages.x86_64-linux;
+        source = builtins.path { path = __SOURCE__; name = "test-wheels"; };
+        wheelhouse = attrs: pkgs.runCommand "offline-input" attrs "cp -R ${source} $out";
+        pinned = { outputHashMode = "recursive"; outputHashAlgo = "sha256"; outputHash = __PIN__; };
+        configured = attrs: (f.nixosConfigurations.gc-02.extendModules {
+          modules = [({ lib, ... }: {
+            services.luxnix.lxAnnotateLocal.runtime.wheelhousePath =
+              lib.mkForce (wheelhouse attrs);
+          })];
+        }).config;
+        c = configured pinned;
+        app = c.services.lx-annotate;
+        hostname = c.services.luxnix.lxAnnotateLocal.django.hostname;
+      in
+    """.replace("__SOURCE__", json.dumps(str(tmp_path))).replace("__PIN__", json.dumps(digest))
+    rendered = eval_json(fixture + """{
+        preflight = c.environment.etc."luxnix/wheel-preflight".source.text;
+        unpinned = (builtins.tryEval (configured {}).services.lx-annotate.package.buildCommand).success;
+        runtime = app.package.buildCommand;
+        django = app.extraEnv.DJANGO_STATIC_ROOT;
+        nginx = c.services.nginx.virtualHosts.${hostname}.locations."/static/".alias;
+      }
+    """)
+    assert not rendered["unpinned"]
+    assert "/bin/python -IB " in rendered["preflight"]
+    assert "--publish-store" in rendered["preflight"] and "--check-only" in rendered["preflight"]
+    assert "/nix/store/" in rendered["django"] and "-lx-annotate-offline-" in rendered["django"]
+    assert rendered["nginx"] == rendered["django"] + "/"
+    assert rendered["django"] in rendered["runtime"]
+    assert "--publish-store" in rendered["runtime"]
+    assert "/bin/pip" not in rendered["runtime"]
+
+    # Keep the name and version. Changing even an unused archive must fail before staging.
+    with ZipFile(wheel, "a") as archive:
+        archive.writestr("lx_test_helper/changed.py", "changed = True")
+    result = subprocess.run(
+        ["nix", "build", "--offline", "--no-link", "--impure", "--option", "builders", "",
+         "--max-jobs", "1", "--cores", "1", "--expr",
+         fixture.replace("__LUXNIX_FLAKE_URI__", REPO_FLAKE_URI) + "wheelhouse pinned"],
+        text=True, capture_output=True, timeout=120,
+    )
+    assert result.returncode and "hash mismatch" in result.stderr and digest in result.stderr

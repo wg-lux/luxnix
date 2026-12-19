@@ -49,6 +49,8 @@
       defaultCenterKey = "university_hospital_wuerzburg";
       enable = true;
     };
+
+    ssh-access.dev-01.enable = true;
   };
 
   services = {

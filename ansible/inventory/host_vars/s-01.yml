@@ -9,6 +9,7 @@ host_roles:
   # NVIDIA GPU, so it keeps the CPU (libx264) HLS profile. Hub transfer needs the
   # site defaults that currently live in gpu_client; see docs/tasks/todo.md.
   endoreg_client.defaultCenterKey: '"university_hospital_wuerzburg"'
+  ssh_access.dev_01.enable: "true"
 
 host_services:
   luxnix.lxAnnotateLocal.runtime.mode: '"wheel"'

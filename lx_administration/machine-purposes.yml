@@ -5,7 +5,7 @@ gpu-server:
   label: NVIDIA GPU server with desktop and Ollama
   groups: [gpu_server]
 study-client:
-  label: NVIDIA study workstation with enrolled receiver
+  label: NVIDIA study workstation with enrolled receiver (LX-Annotate requires encrypted root)
   groups: [gpu_client, endoreg_client]
 laptop:
   label: Managed laptop with desktop and hardware selected separately

@@ -109,7 +109,7 @@ def locked(wait=False):
 
 DATA_DIVERGENCE = 'operator-accepted-data-divergence'
 RECONCILE = (
-    'Rollback does not restore the database or the shared virtualenv; reconcile over '
+    'Rollback does not restore the database. Check wheel recovery and reconcile over '
     'SSH: inspect systemctl --failed and journalctl -u lx-annotate.service, then roll '
     'forward a fixed generation with devenv shell safe-switch <host>.')
 
@@ -275,6 +275,7 @@ def report_failure(identifier, phase, error):
                 f'target generation: {value["target"]}',
                 f'acceptance: {value.get("acceptance", "not-recorded")}',
                 f'compatibility: {value.get("compatibility", "not-recorded")}',
+                f'wheel recovery: {value.get("wheel_recovery", "not-requested")}',
                 f'rollback units: {value.get("rollback_units", "not-recorded")}',
                 'invariants: '
                 + json.dumps(value.get('invariants', {}), sort_keys=True),
@@ -334,7 +335,12 @@ def storage_preflight(target, action, *, required=False):
     return True
 
 
-def start(target, action, receipt=None, accept_data_rollback=False):
+def wheel_state(value, action):
+    hook = Path(value['target']) / 'etc/luxnix/wheel-recovery'
+    run(str(hook), action, value['id'], timeout=600)
+
+
+def start(target, action, receipt=None, accept_data_rollback=False, annotate=False):
     if not CLOSURE.fullmatch(target) or action not in {'boot', 'switch'}:
         raise ValueError('Select a built system closure and boot or switch')
     # Detached system services do not inherit the wrapper's pinned runtime tools.
@@ -342,6 +348,10 @@ def start(target, action, receipt=None, accept_data_rollback=False):
     script = retained_helper()
     previous = str(CURRENT.resolve(strict=True))
     identifier = hashlib.sha256((previous + target + action).encode()).hexdigest()[:24]
+    if annotate:
+        if action != 'switch' or not (Path(target) / 'etc/luxnix/wheel-recovery').is_file():
+            raise ValueError('LX release requires a wheel recovery hook and live switch')
+        identifier = hashlib.sha256((identifier + ':annotate').encode()).hexdigest()[:24]
     with locked():
         path = BASE / (identifier + '.json')
         for other in BASE.glob('*.json'):
@@ -367,7 +377,7 @@ def start(target, action, receipt=None, accept_data_rollback=False):
         acceptance_contract(target)
         acceptance_contract(previous)
         record = {'id': identifier, 'previous': previous, 'target': target, 'action': action,
-                  'status': 'preparing', 'compatibility': mode, 'created': time.time()}
+                  'status': 'preparing', 'annotate': annotate, 'compatibility': mode, 'created': time.time()}
         save(path, record)
         for label, closure in [('previous', previous), ('target', target)]:
             run('nix-store', '--add-root', str(BASE / (identifier + '-' + label)), '--indirect', '--realise', closure)
@@ -399,6 +409,13 @@ def worker(identifier):
                 (Path(system) / 'etc/luxnix/root-storage.json').is_file()
                 for system in (value['previous'], value['target'])
             ))
+            admission = Path(value['target']) / 'etc/luxnix/wheel-preflight'
+            try:
+                admission.lstat()
+            except FileNotFoundError:
+                pass  # Generations without an immutable LX release have no hook.
+            else:
+                run(str(admission))
             # A boot activation leaves the outgoing generation running: there is
             # nothing to observe until the operator reboots.
             if value['action'] == 'switch':
@@ -413,6 +430,15 @@ def worker(identifier):
                         **{name: 'baselined' for name, _, _ in paired},
                         **{name: 'no-baseline' for name in unpaired},
                     }
+                if value.get('annotate'):
+                    run('systemctl', 'is-active', '--quiet', 'lx-annotate.service')
+                    wheel_state(value, 'save')
+                    value['wheel_saved'] = True
+                    if contract is None:
+                        contract = {'units': [], 'settle_seconds': 30, 'attempts': 3, 'interval_seconds': 20}
+                    unit = 'lx-annotate-acceptance.service'
+                    if unit not in contract['units']:
+                        contract['units'].append(unit)
         except (ValueError, OSError, subprocess.SubprocessError):
             value['status'] = 'rejected'
             save(path, value)
@@ -462,6 +488,8 @@ def acknowledge(identifier):
         value['status'] = 'accepted'
         save(path, value)
     run('systemctl', 'stop', 'luxnix-rollback-' + identifier + '.timer')
+    if value.get('wheel_saved'):
+        wheel_state(value, 'discard')
 
 
 def stop_activation_worker(identifier):
@@ -498,12 +526,22 @@ def recover(identifier, stop_worker=True):
         save(path, value)
         storage_preflight(value['previous'], value['action'], required=(
             Path(value['target']) / 'etc/luxnix/root-storage.json').is_file())
+        if value.get('wheel_saved'):
+            try:
+                run('systemctl', 'stop', 'lx-annotate-wheel-runtime.service', timeout=300)
+                wheel_state(value, 'restore')
+                value['wheel_recovery'] = 'restored'
+            except (ValueError, OSError, subprocess.SubprocessError):
+                # Always recover the previous network and SSH configuration.
+                value['wheel_recovery'] = 'failed; reconcile over SSH'
         run('nix-env', '--profile', str(PROFILE), '--set', value['previous'])
         try:
             run(value['previous'] + '/bin/switch-to-configuration', value['action'],
                 timeout=1800, env=guarded(identifier))
+            if value.get('wheel_saved'):
+                run('systemctl', 'restart', 'lx-annotate-acceptance.service', timeout=600)
             value['rollback_units'] = 'started'
-        except ValueError:
+        except (ValueError, OSError, subprocess.SubprocessError):
             # Units that fail to start (for example an application refusing a
             # database migrated by the target) do not undo the rollback: the
             # previous network and SSH configuration is active again.
@@ -527,6 +565,7 @@ def main():
     parser.add_argument('--system')
     parser.add_argument('--action', choices=['boot', 'switch'])
     parser.add_argument('--receipt', type=Path)
+    parser.add_argument('--annotate', action='store_true')
     parser.add_argument(
         '--accept-data-rollback', action='store_true',
         help='arm automatic rollback although the stateful footprint differs')
@@ -536,7 +575,7 @@ def main():
     try:
         if args.command == 'start':
             print(start(args.system or '', args.action or '', args.receipt,
-                        args.accept_data_rollback))
+                        args.accept_data_rollback, args.annotate))
         elif args.command == 'worker':
             worker(args.id)
         elif args.command == 'ack':

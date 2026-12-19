@@ -298,6 +298,33 @@ def test_postgres_listener_overrides_keep_firewall_and_policy_consistent() -> No
 
 
 @pytest.mark.skipif(shutil.which("nix") is None, reason="Nix evaluation required")
+def test_s02_keycloak_and_postgres_ports_are_vpn_only() -> None:
+    expression = r"""
+      let
+        f = builtins.getFlake ("git+file://" + builtins.toString ./.);
+        c = f.nixosConfigurations.s-02.config;
+      in {
+        interface = c.services.ssh.network.vpnInterface;
+        vpn = c.networking.firewall.interfaces.${c.services.ssh.network.vpnInterface}.allowedTCPPorts;
+        global = c.networking.firewall.allowedTCPPorts;
+      }
+    """
+    result = subprocess.run(
+        ["nix", "eval", "--json", "--impure", "--expr", expression],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=True,
+    )
+    ports = json.loads(result.stdout)
+    assert ports["interface"] == "tun0"
+    assert {5432, 8443} <= set(ports["vpn"])
+    assert {5432, 8443}.isdisjoint(ports["global"])
+    assert {80, 443} <= set(ports["global"])
+
+
+@pytest.mark.skipif(shutil.which("nix") is None, reason="Nix evaluation required")
 def test_network_restart_triggers_and_boot_policy() -> None:
     expression = r"""
       let
@@ -348,3 +375,89 @@ def test_network_restart_triggers_and_boot_policy() -> None:
     assert (
         cases["changedNetworkManager"]["nmTriggers"] != cases["default"]["nmTriggers"]
     )
+
+
+@pytest.mark.skipif(shutil.which("nix") is None, reason="Nix evaluation required")
+def test_lx_ai_manual_gpu_job_submission() -> None:
+    expression = r"""
+      let
+        flake = builtins.getFlake ("git+file://" + builtins.toString ./.);
+        pkgs = flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+        lib = pkgs.lib.extend (_: base: { luxnix = import ./lib/module { lib = base; }; });
+        evaluate = enable: cluster: (lib.evalModules {
+          specialArgs = { inherit pkgs lib; };
+          modules = [
+            ./modules/nixos/services/lx-ai-local
+            {
+              options = {
+                luxnix.generic-settings.postgres.enable = lib.mkEnableOption "postgres";
+                systemd.tmpfiles.rules = lib.mkOption { type = lib.types.listOf lib.types.str; default = []; };
+                systemd.services = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = {}; };
+              };
+              config.services.luxnix.lxAiLocal = { inherit enable cluster; };
+            }
+          ];
+        }).config;
+        job = {
+          apiVersion = "batch/v1";
+          kind = "Job";
+          metadata = { generateName = "lx-ai-training-"; namespace = "training"; };
+          spec = {
+            backoffLimit = 0;
+            template.spec = {
+              restartPolicy = "Never";
+              automountServiceAccountToken = false;
+              nodeSelector."luxnix.org/compute" = "server";
+              nodeSelector."luxnix.org/training" = "dedicated";
+              containers = [{
+                command = [ "python" "-m" "lx_ai.training.container" ];
+                image = "test@sha256:" + builtins.hashString "sha256" "training";
+                resources.limits."nvidia.com/gpu" = 1;
+              }];
+            };
+          };
+        };
+        cluster = { inherit job; kubeconfigFile = "/run/credentials/training"; };
+        active = evaluate true cluster;
+        local = evaluate true null;
+        rejected = override: !(builtins.tryEval
+          (builtins.deepSeq (evaluate true (lib.recursiveUpdate cluster override)).systemd.services.lx-ai-boot true)
+        ).success;
+      in {
+        disabled = (evaluate false null).systemd.services;
+        localPostgres = local.luxnix.generic-settings.postgres.enable;
+        localAfter = local.systemd.services.lx-ai-boot.after;
+        clusterPostgres = active.luxnix.generic-settings.postgres.enable;
+        tmpfiles = active.systemd.tmpfiles.rules;
+        unit = active.systemd.services.lx-ai-boot;
+        invalid = map rejected [
+          { job.spec.backoffLimit = 1; }
+          { job.spec.template.spec.containers = []; }
+          { job.spec.template.spec.automountServiceAccountToken = true; }
+          { kubeconfigFile = "/nix/store/credentials"; }
+          { kubeconfigFile = "/run/../nix/store/credentials"; }
+        ];
+      }
+    """
+    result = json.loads(
+        subprocess.check_output(
+            ["nix", "eval", "--impure", "--json", "--expr", expression],
+            cwd=REPO_ROOT,
+            text=True,
+            timeout=90,
+        )
+    )
+    assert result["disabled"] == {}
+    assert result["localPostgres"] and "postgres-endoreg-setup.service" in result["localAfter"]
+    assert not result["clusterPostgres"] and not result["tmpfiles"]
+    assert all(result["invalid"])
+    unit = result["unit"]
+    assert unit["wantedBy"] == [] and not unit["restartIfChanged"]
+    assert unit["after"] == ["network-online.target"]
+    service = unit["serviceConfig"]
+    assert service["Type"] == "oneshot" and service["Restart"] == "no"
+    assert service["DynamicUser"] and "ExecStartPre" not in service
+    assert service["LoadCredential"] == "kubeconfig:/run/credentials/training"
+    assert "kubectl --kubeconfig=%d/kubeconfig" in service["ExecStart"]
+    assert "--namespace=training" in service["ExecStart"]
+    assert " create --filename=" in service["ExecStart"]

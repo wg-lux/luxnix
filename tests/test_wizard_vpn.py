@@ -109,6 +109,15 @@ def test_check_requires_correct_tunnel_and_ping(monkeypatch):
     assert all("restart" not in cmd for cmd in calls)
 
 
+def test_vpn_tools_keep_ca_settings_without_python_libraries(monkeypatch):
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/foreign/lib")
+    monkeypatch.setenv("EASYRSA_CERT_EXPIRE", "30")
+    env = vpn.vpn_tool_env()
+    assert "LD_LIBRARY_PATH" not in env
+    assert env["EASYRSA_CERT_EXPIRE"] == "30"
+    assert vpn.os.environ["LD_LIBRARY_PATH"] == "/foreign/lib"
+
+
 @pytest.mark.skipif(not shutil.which("easyrsa") or not shutil.which("openvpn"), reason="EasyRSA and OpenVPN required")
 @pytest.mark.parametrize("retire_first", [False, True])
 def test_disposable_lifecycle(local, tmp_path, monkeypatch, retire_first):
@@ -122,7 +131,10 @@ def test_disposable_lifecycle(local, tmp_path, monkeypatch, retire_first):
         if name.startswith("EASYRSA"):
             monkeypatch.delenv(name)
     for args in (["init-pki"], ["--req-cn=Disposable", "build-ca", "nopass"]):
-        subprocess.run(["easyrsa", f"--pki-dir={pki}", "--batch", *args], cwd=tmp_path, check=True, capture_output=True)
+        subprocess.run(
+            ["easyrsa", f"--pki-dir={pki}", "--batch", *args],
+            cwd=tmp_path, env=vpn.vpn_tool_env(), check=True, capture_output=True,
+        )
     actions = ["request", "sign", "install", "reserve", "renew", "install"]
     if retire_first:
         actions.append("retire")
@@ -136,7 +148,7 @@ def test_disposable_lifecycle(local, tmp_path, monkeypatch, retire_first):
     shutil.copy(issued, incoming / "crt.crt")
     shutil.copy(pki / "ca.crt", incoming / "ca.pem")
     tls = incoming / "tls.pem"
-    subprocess.run(["openvpn", "--genkey", "secret", tls], check=True, capture_output=True)
+    subprocess.run(["openvpn", "--genkey", "secret", tls], env=vpn.vpn_tool_env(), check=True, capture_output=True)
     tls.chmod(0o600)
     with pytest.raises(ValueError, match="common name"):
         vpn.credentials("other", install=True)

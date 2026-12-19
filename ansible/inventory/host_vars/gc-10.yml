@@ -9,6 +9,8 @@ host_roles:
   endoreg_client.defaultCenterKey: '"university_hospital_wuerzburg"'
 
 host_services:
+  # Extra verified cleanup when the application filesystem falls below 20% free.
+  luxnix.lxAnnotateLocal.runtime.mediaCleanupFreePercent: "20"
   # Recover media timelines in the background so schema readiness can start the web app.
   luxnix.lxAnnotateLocal.runtime.requireVideoTimelineBackfill: "false"
   # Interactive annotation hit CPU throttling and memory reclaim on this 32 GiB host.

@@ -42,14 +42,22 @@ Run the full host evaluation and build loop from the repository root:
 ./tests/run-configuration-tests.sh
 ```
 
-The script discovers every `nixosConfigurations` output, evaluates each host,
-and builds it with `--no-link` without activating it. It continues after
-per-host failures, returns nonzero when any host fails, and writes diagnostic
-output below `tests/eval-logs/`. The build phase has an 80-second timeout per
-host, so a timeout can indicate a large derivation or unavailable cache rather
-than an evaluation error. Host discovery uses an impure flake read so local
-repository inputs can be enumerated; each host evaluation and build remains a
-non-activating per-host operation.
+By default the suite evaluates every exported host and builds each successful
+configuration with `--no-link`. It never activates a host. Builds run one at a
+time with an 80-second limit each. For faster feedback, check derivation paths
+without building, or retry just the slow hosts with a larger budget.
+
+```bash
+./tests/run-configuration-tests.sh --eval-only
+./tests/run-configuration-tests.sh --timeout 1800 gc-06 gs-01 gs-02 s-02
+```
+
+Put options before host names. The suite validates the entire selection against
+the flake before evaluating individual hosts. It continues after failures,
+lists failed hosts at the end and exits nonzero if any failed. Each attempt
+writes diagnostics to `tests/eval-logs/<host>-eval.log` and, in build mode,
+`tests/eval-logs/<host>-build.log`. Evaluation alone leaves build logs intact.
+A targeted retry only covers the selected hosts.
 
 ## Nixtest entry point
 

@@ -155,7 +155,6 @@ lib.foldl' lib.recursiveUpdate
 
           hub = {
             backup.enable = true;
-            enable = true;
 
             nodeProvisioning = {
               enable = true;
@@ -222,6 +221,8 @@ lib.foldl' lib.recursiveUpdate
               ];
             };
 
+            state = "central_hub";
+
             transferApi = {
               clientCaFile = "/var/lib/lx-annotate/hub-pki/client-ca.pem";
               enable = true;
@@ -235,7 +236,6 @@ lib.foldl' lib.recursiveUpdate
 
           runtime = {
             celeryBroker.secureTransportConfirmed = lib.mkForce true;
-            deploymentRole = "central_hub";
             externalServices.redisUrl = null;
             ffmpegWorker.cudaVisibleDevices = "0";
             hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";

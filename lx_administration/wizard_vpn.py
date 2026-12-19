@@ -210,6 +210,11 @@ def client_cert(path, host, ca, *, allow_expired=False):
     return cert
 
 
+def vpn_tool_env():
+    # Devenv Python's libraries can shadow the system OpenSSL used by EasyRSA.
+    return {key: value for key, value in os.environ.items() if key != "LD_LIBRARY_PATH"}
+
+
 def authority(action, host, pki):
     require(
         pki.is_absolute() and pki.resolve() == pki and not pki.is_relative_to(Path.cwd()),
@@ -224,7 +229,7 @@ def authority(action, host, pki):
     request = pki / "reqs" / f"{host}.req"
 
     def run(*args):
-        result = subprocess.run(["easyrsa", f"--pki-dir={pki}", "--batch", *args], cwd=pki)
+        result = subprocess.run(["easyrsa", f"--pki-dir={pki}", "--batch", *args], cwd=pki, env=vpn_tool_env())
         require(not result.returncode, f"EasyRSA {args[0]} failed")
 
     with directory_lock(pki):

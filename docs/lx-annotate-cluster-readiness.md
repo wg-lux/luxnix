@@ -69,6 +69,44 @@ marker at:
 ${LX_ANNOTATE_BOOTSTRAP_MARKER_DIR}/release-${LX_ANNOTATE_RELEASE_ID}.ready
 ```
 
+## Manual LX-AI GPU jobs
+
+The optional `services.luxnix.lxAiLocal.cluster` setting changes the manual
+`lx-ai-boot.service` into a Kubernetes Job submitter. Leaving it null keeps
+the existing local trainer. Set the service's enable option through its
+owning role when that role manages the host. A switch does not submit work.
+
+Use the [LX-AI Job renderer](https://github.com/wg-lux/lx-ai/blob/5f3661e300d9ff6f9345c400a8e3ee00723ccf9b/cluster/job.nix)
+from a reviewed, pinned LX-AI source. A site module with the source path
+`lxAiSource`, renderer arguments `trainingJobArgs` and runtime credential
+path `kubeconfigFile` can set the following option.
+
+```nix
+services.luxnix.lxAiLocal.cluster = {
+  inherit kubeconfigFile;
+  job = import (lxAiSource + "/cluster/job.nix") trainingJobArgs;
+};
+```
+
+The Job is public Nix store data. Supply only resource names, a trainer
+image digest and non-secret settings. Use a protected, self-contained
+kubeconfig under `/run` or `/etc` with verified server TLS and client
+authentication. The dynamic service user receives it through LoadCredential.
+Restrict the principal to Job submission in the target namespace. Enforce
+the allowed image, workload security policy and volume references through
+cluster admission. Provision the [training inputs and output claim](https://github.com/wg-lux/lx-ai/blob/5f3661e300d9ff6f9345c400a8e3ee00723ccf9b/README.md#independent-gpu-jobs-on-luxnix)
+separately. The submitter does not provision PostgreSQL, clone a repository,
+fetch weights, read the clinical master key or consume Celery deliveries.
+
+Each authorized `systemctl start lx-ai-boot.service` submits a new independent
+Job. Read the generated name with `journalctl -u lx-ai-boot.service`.
+A successful unit exit confirms submission only. Inspect Job conditions and
+the trainer's JSON events for completion. If submission times out, reconcile
+existing Jobs in the namespace before starting again. Stopping the submitter
+cannot cancel an accepted Job. Use the cluster's authorized cancellation
+workflow and keep partial artifacts separate. This path does not register
+or promote clinical models.
+
 ## Required Release Flow
 
 1. Update the image tag in the Kubernetes manifests.
@@ -452,7 +490,32 @@ post-run signal is best effort. A worker crash or a failed site publication
 can omit a check, and redelivery can duplicate a pure check. No clinical
 transition depends on its result.
 
-### Prepare the two hosts
+### Check one candidate before enrollment
+
+Use the approved inventory name for any candidate. For gs-01, verify VPN
+reachability and pin its SSH host key against an independent console fingerprint
+before remote use. On the candidate, from a reviewed LuxNix checkout as an
+unprivileged user with subordinate UID/GID ranges, run
+
+```sh
+host=gs-01
+nix run ".#nixosConfigurations.${host}.config.services.luxnix.atomicCompute.preflightPackage"
+```
+
+This works with the consumer disabled. It checks the local hostname, rootless
+Podman and cgroup v2 CPU, memory and PID controllers, then runs one networkless
+`timeline_span` task from the immutable catalog. Expect `local_compute` to be
+`passed`. No broker credentials, queue subscription or NixOS switch are needed.
+Repeat as `lx-compute` after provisioning to check that account's delegation.
+Hostname matching catches operator mistakes. SSH trust still requires the pin.
+
+A pass covers only local execution. For gs-01, follow the
+storage rollout gate in `systems/x86_64-linux/gs-01/storage-node-rollout.yml`
+before switching the declared system. Keep hub balancing disabled. Verify the
+archive encryption and restore evidence, release pins and storage identities
+separately. Never use application Redis as the compute broker.
+
+### Prepare the pool hosts
 
 Provision a separate Redis endpoint for this pool, with plaintext TCP disabled,
 client certificate authentication required, server hostname verification,

@@ -317,6 +317,14 @@
           pkgs = inputs.nixpkgs.legacyPackages.${system};
           repoRoot = ./.;
         };
+        startup-recovery =
+          let
+            pkgs = inputs.nixpkgs.legacyPackages.${system};
+          in
+          pkgs.testers.runNixOSTest (import ./tests/nixtest/startup_recovery_vm_test.nix { inherit pkgs; });
+        activation-recovery = import ./tests/nixtest/activation_vm_test.nix {
+          pkgs = inputs.nixpkgs.legacyPackages.${system};
+        };
         root-guard = import ./tests/nixtest/root_guard_vm_test.nix {
           pkgs = inputs.nixpkgs.legacyPackages.${system};
           repoRoot = ./.;

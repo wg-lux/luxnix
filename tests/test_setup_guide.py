@@ -295,6 +295,8 @@ def test_status_is_noninteractive_and_does_not_run_steps(context, monkeypatch, c
     before = context.receipt.read_bytes()
     guide.main(["--status", "demo", "--profile", str(context.profile)])
     result = capsys.readouterr().out
+    assert "LX-Annotate requires verified LUKS2 root encryption" in result
+    assert "devenv shell luxnix setup" in result
     assert "Next: No hardware profile" in result and "wizard continue demo" in result
     assert context.receipt.read_bytes() == before
     with pytest.raises(SystemExit):

@@ -35,7 +35,13 @@ workflow before enabling the application on a host.
 ### Operation
 
 1. Confirm the inventory targets, addresses and pinned SSH keys. Run
-   `devenv shell check-connectivity <host-or-group>`.
+   `devenv shell check-connectivity <host-or-group>`. The controller uses
+   the inventory address and the verified Ed25519 pins in
+   `conf/ssh-host-keys/known_hosts`. It ignores personal SSH configuration.
+   Load the authorized personal key into your local SSH agent if needed.
+   Resolve missing or changed pins through host enrollment before retrying.
+   Select a sending site for offload. A storage endpoint or staging host
+   does not become a sender by enabling monitoring.
 2. Run `devenv shell lx-annotate-monitor --user <personal-login> <host> [<host> ...]`
    from the LuxNix root. Open the printed local URL and enter the session code
    from the same terminal. Keep the code private. Stop the controller with

@@ -41,8 +41,7 @@ def connection(host, variables):
 
 
 def observe(host, ssh):
-    if s.remote(ssh, "hostname", "-s") != host:
-        raise s.SafeSwitchError(f"{host}: hostname mismatch")
+    s.verify_hostname(host, ssh)
     state = [s.remote(ssh, "readlink", "-e", path) for path in (CURRENT, PROFILE)]
     if not all(CLOSURE.fullmatch(path) for path in state):
         raise s.SafeSwitchError(f"{host}: invalid active system or profile")
@@ -107,11 +106,41 @@ def plan(mode=None, selector=None):
     if not active or not active <= hosts.keys() or not active <= set(configs):
         raise s.SafeSwitchError("Active inventory and flake configurations disagree")
 
+    versions = {}
+    if mode == "annotate":
+        # Restrict evaluation to active inventory members, including hubs.
+        if not all(re.fullmatch(r"[a-z0-9][a-z0-9-]*", h) for h in active):
+            raise s.SafeSwitchError("Invalid active inventory host")
+        versions = json.loads(
+            s.run(
+                "nix",
+                "eval",
+                "--no-update-lock-file",
+                "--json",
+                ".#nixosConfigurations",
+                "--apply",
+                "systems: builtins.listToAttrs (map (name: let "
+                "app = systems.${name}.config.services.luxnix.lxAnnotateLocal; "
+                "in { inherit name; value = if !app.enable then null "
+                'else if app.runtime.mode == "wheel" then app.runtime.packageVersion '
+                'else throw (name + ": expected wheel mode"); }) '
+                + "["
+                + " ".join(map(json.dumps, sorted(active)))
+                + "]"
+                + ")",
+            )
+        )
+        active = {host for host in active if versions[host] is not None}
+        if any(not versions[h] for h in active):
+            raise s.SafeSwitchError("Missing LX-Annotate wheel version")
+
     def inspect(host):
         if host not in active:
             return dict(Host=host, Action="excluded")
         ssh = connection(host, hosts[host])
         row = dict(Host=host, Address=ssh[-1])
+        if mode == "annotate":
+            row["Annotate"] = versions[host]
         try:
             s.remote(ssh, "true")
         except s.SafeSwitchError as error:
@@ -231,15 +260,21 @@ def worker(phase, row, password):
 
     if row.get("Terminology"):
         return terminology_worker(phase, row, ssh, sudo)
+    annotate = bool(row.get("Annotate"))
     if phase == "prepare":
         s.run("check-connectivity", host)
         impact = s.prepare(ssh, desired, "switch")
         print(host, *s.describe(impact))
         privileged(
-            ssh, password, s.start_command(desired, "switch", None, False), check=True
+            ssh,
+            password,
+            s.start_command(desired, "switch", None, annotate, annotate=annotate),
+            check=True,
         )
     elif phase == "switch":
-        identifier = s.start(ssh, desired, "switch", None, False, sudo=sudo)
+        identifier = s.start(
+            ssh, desired, "switch", None, annotate, sudo=sudo, annotate=annotate
+        )
         s.await_acknowledgement(ssh, desired, identifier, sudo=sudo)
         s.verify(ssh, desired, "switch")
         print(f"{host} accepted and persisted {desired} ({identifier})")

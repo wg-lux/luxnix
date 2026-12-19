@@ -10,6 +10,7 @@ import re
 import shlex
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, cast
@@ -35,9 +36,12 @@ def run_command(command: list[str], cwd: Path) -> str:
             command,
             cwd=cwd,
             check=True,
+            timeout=15 if command[0] == "ssh" else None,
             capture_output=True,
             text=True,
         )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError("connection timed out") from error
     except FileNotFoundError as error:
         raise RuntimeError(f"required command is unavailable: {command[0]}") from error
     except subprocess.CalledProcessError as error:
@@ -129,8 +133,11 @@ def ssh_identity_is_pinned(registry: Path, host: str, address: str) -> bool:
     return ssh_identity_status(registry, host, address) == "pinned"
 
 
-def _target_eval_expression() -> str:
-    return """c: {
+def _target_eval_expression(host: str) -> str:
+    if not HOST_PATTERN.fullmatch(host):
+        raise ValueError("invalid inventory host")
+    return f'nodes: let c = nodes."{host}".config; in ' + """{
+      receiver = nodes.gs-02.config.services.luxnix.lxAnnotateLocal.hub.nodeProvisioning.nodes;
       hostname = c.networking.hostName;
       centerKey = c.roles.endoreg-client.defaultCenterKey;
       vault = {
@@ -329,9 +336,9 @@ def inspect_repository(
                     "nix",
                     "eval",
                     "--json",
-                    f".#nixosConfigurations.{host}.config",
+                    ".#nixosConfigurations",
                     "--apply",
-                    _target_eval_expression(),
+                    _target_eval_expression(host),
                 ],
                 repository,
             )
@@ -392,24 +399,15 @@ def inspect_repository(
             "outbound transfer requires mTLS",
         )
 
-    try:
-        receiver_output = runner(
-            [
-                "nix",
-                "eval",
-                "--json",
-                ".#nixosConfigurations.gs-02.config.services.luxnix.lxAnnotateLocal.hub.nodeProvisioning.nodes",
-            ],
-            repository,
-        )
-        receiver_nodes = json.loads(receiver_output)
+        receiver_nodes = target_config.get("receiver")
         matches = [
             node
             for node in receiver_nodes
             if isinstance(node, dict) and node.get("nodeKey") == host
-        ]
+        ] if isinstance(receiver_nodes, list) else []
         receiver_ok = (
-            len(matches) == 1
+            center_key is not None
+            and len(matches) == 1
             and matches[0].get("role") == "site_node"
             and matches[0].get("centerKey") == center_key
             and matches[0].get("sharedSecretFile")
@@ -420,9 +418,6 @@ def inspect_repository(
             receiver_ok,
             "gs-02 has one matching site receiver identity",
         )
-    except (RuntimeError, json.JSONDecodeError, TypeError) as error:
-        record("nix.receiver_contract", False, f"receiver evaluation failed: {error}")
-
     ready = all(check.status == "pass" for check in checks)
     return {
         "schema_version": "1.0",
@@ -435,20 +430,116 @@ def inspect_repository(
     }
 
 
+HUB = "gs-02"
+MIGRATION = "lx-annotate-identity-salt-migration.service"
+COUNTS = ("blocked_groups", "pending_examiners", "examiner_failures")
+
+
+def pinned_ssh_destination(
+    repository: Path, host: str, addresses: dict[str, str] | None = None
+) -> list[str]:
+    """Bind the requested inventory alias and unique address to one reviewed key."""
+    if addresses is None:
+        addresses, _ = parse_inventory(repository / "ansible/inventory/hosts.ini")
+    if not HOST_PATTERN.fullmatch(host) or host not in addresses:
+        raise ValueError("Select one inventory host")
+    address = addresses[host]
+    ip = literal_ip(address)
+    if ip is None or sum(literal_ip(v) == ip for v in addresses.values()) != 1:
+        raise ValueError(f"{host} requires a unique inventory IP")
+    registry = repository / "conf/ssh-host-keys/known_hosts"
+    if not ssh_identity_is_pinned(registry, host, address):
+        raise ValueError(f"Verify the SSH pin for {host} in {registry} before connecting")
+    return [
+        "-F", "/dev/null", "-oBatchMode=yes", "-oConnectTimeout=5",
+        "-oStrictHostKeyChecking=yes", "-oUpdateHostKeys=no", "-oHostKeyAlgorithms=ssh-ed25519",
+        f'-oUserKnownHostsFile="{registry}"', "-oGlobalKnownHostsFile=/dev/null", f"admin@{address}",
+    ]
+
+
+def live_checks(repository: Path, site: str, runner: RunCommand = run_command) -> list[CheckResult]:
+    """Inspect one site and its hub without sudo, a Vault login or any writes."""
+    addresses, groups = parse_inventory(repository / "ansible/inventory/hosts.ini")
+    if (
+        not HOST_PATTERN.fullmatch(site)
+        or site == HUB
+        or any(site not in groups.get(group, set()) for group in REQUIRED_GROUPS)
+    ):
+        raise ValueError("select one active GPU client from inventory")
+    hosts = (site, HUB)
+    destinations = {host: pinned_ssh_destination(repository, host, addresses) for host in hosts}
+
+    def inspect(host: str) -> list[CheckResult]:
+        units = ("vault", "luxnix-hub-crl-bootstrap") if host == HUB else ("vault-auth-setup",)
+        units += ("managed-secrets-setup", "lx-annotate", "nginx")
+        # Only send allowlisted counters across SSH. Bind them to this run, even
+        # when the latest invocation failed before emitting its JSON summary.
+        probe = f"""
+set -eu
+test "$(hostname)" = {host}
+for unit in {" ".join(units)}; do
+  systemctl show "$unit.service" --value -p ActiveState
+done
+id=$(systemctl show {MIGRATION} --value -p InvocationID)
+systemctl show {MIGRATION} --value -p Result
+if test -n "$id"; then
+  journalctl --namespace=lx-annotate -b "_SYSTEMD_INVOCATION_ID=$id" -o cat --no-pager |
+    python3 -I -c 'import json, sys
+for line in sys.stdin:
+    if not line.startswith("{{"):
+        continue
+    try:
+        report = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(report, dict) and report.get("applied") is True and report.get("rolled_back") is False:
+        counts = [report.get(k) for k in {json.dumps(COUNTS)}]
+        if all(type(n) is int and n >= 0 for n in counts):
+            print(*counts)'
+  test "$id" = "$(systemctl show {MIGRATION} --value -p InvocationID)"
+fi
+"""
+        command = ["ssh", "-n", *destinations[host], probe]
+        try:
+            lines = runner(command, repository).splitlines()
+        except RuntimeError:
+            return [CheckResult(host, "fail", "check pinned SSH access and systemd permissions")]
+        checks: list[CheckResult] = []
+        for index, unit in enumerate(units):
+            active = lines[index : index + 1] == ["active"]
+            checks.append(
+                CheckResult(
+                    f"{host}.{unit}",
+                    "pass" if active else "fail",
+                    "active" if active else "inspect unit dependencies and journal",
+                )
+            )
+        result = lines[len(units) :]
+        values = result[1].split() if len(result) == 2 else []
+        counts = {}
+        if len(values) == len(COUNTS) and all(re.fullmatch(r"[0-9]{1,12}", n) for n in values):
+            counts = dict(zip(COUNTS, map(int, values), strict=True))
+        passed = bool(counts) and not any(counts.values()) and result[0] == "success"
+        detail = json.dumps(counts, sort_keys=True) if counts else "latest applied migration report unavailable"
+        checks.append(CheckResult(f"{host}.identity_migration", "pass" if passed else "fail", detail))
+        return checks
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return [check for results in pool.map(inspect, hosts) for check in results]
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Validate non-secret prerequisites for one Vault site enrollment."
-    )
-    parser.add_argument(
-        "host", help="Exact inventory hostname; groups are not accepted"
-    )
+    parser = argparse.ArgumentParser(description="Validate non-secret prerequisites for one Vault site enrollment.")
+    parser.add_argument("host", help="Exact inventory hostname; groups are not accepted")
     parser.add_argument(
         "--repository",
         type=Path,
         default=Path.cwd(),
         help="Reviewed LuxNix deployment checkout (default: current directory)",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--status", action="store_true", help="Read site and hub service status over pinned SSH")
+    mode.add_argument(
         "--controller",
         action="store_true",
         help="Validate delivery from a separate controller checkout; no Nix activation",
@@ -462,6 +553,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.status:
+        try:
+            checks = live_checks(args.repository.resolve(), args.host)
+        except (OSError, ValueError):
+            checks = [CheckResult("inventory", "fail", "verify site groups, unique IPs and both SSH pins")]
+        if args.json:
+            print(json.dumps({"mode": "status", "checks": [asdict(c) for c in checks]}))
+        else:
+            for check in checks:
+                print(f"{check.status.upper():4} {check.id}  {check.detail}")
+            if any(c.id.endswith(".identity_migration") and c.status == "fail" for c in checks):
+                print("Review the latest run in docs/center-identity-salt-activation.md before applying mappings.")
+        return int(any(c.status != "pass" for c in checks))
     report = inspect_repository(args.repository, args.host, controller=args.controller)
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))

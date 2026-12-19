@@ -305,6 +305,28 @@ def test_unguarded_old_generation_cannot_be_used_for_encrypted_rollback(tmp_path
         a.storage_preflight(str(tmp_path), 'boot', required=True)
 
 
+@pytest.mark.parametrize("action", ["boot", "switch"])
+def test_worker_release_rejection_precedes_profile_change(state, tmp_path, monkeypatch, action):
+    value, _, _ = state
+    target = tmp_path / 'candidate'
+    hook = target / 'etc/luxnix/wheel-preflight'
+    hook.parent.mkdir(parents=True)
+    hook.touch()
+    value.update(target=str(target), action=action)
+    a.save(a.BASE / (value['id'] + '.json'), value)
+    calls = []
+
+    def reject(*args, **kwargs):
+        calls.append(args)
+        raise ValueError('wheel downgrade')
+
+    monkeypatch.setattr(a, 'run', reject)
+    with pytest.raises(ValueError, match='wheel downgrade'):
+        a.worker(value['id'])
+    assert calls == [(str(hook),)]
+    assert a.load(value['id'])[1]['status'] == 'rejected'
+
+
 def test_worker_storage_rejection_never_changes_profile_or_arms_rollback(
     state, monkeypatch
 ):
@@ -686,3 +708,67 @@ def test_rollback_that_never_reaches_previous_generation_stays_unresolved(
     with pytest.raises(ValueError, match='did not restore'):
         a.recover(value['id'])
     assert a.load(value['id'])[1]['status'] == 'recovering'
+
+
+@pytest.mark.parametrize('healthy', [True, False])
+def test_annotate_release_guards_even_without_opt_in(state, tmp_path, monkeypatch, healthy):
+    old, new, calls, run = _generations(state, tmp_path, monkeypatch)
+    value = state[0]
+    value['annotate'] = True
+    a.save(a.BASE / (value['id'] + '.json'), value)
+    hook = str(new / 'etc/luxnix/wheel-recovery')
+    check = ('systemctl', 'restart', 'lx-annotate-acceptance.service')
+
+    def observe(*args, **kwargs):
+        result = run(*args, **kwargs)
+        if args == check and not healthy and state[1].resolve() == new:
+            raise ValueError('startup failed')
+        return result
+
+    monkeypatch.setattr(a, 'run', observe)
+    if healthy:
+        a.worker(value['id'])
+        assert calls.count(check) == 3
+        assert (hook, 'discard', value['id']) not in calls
+        a.acknowledge(value['id'])
+        assert (hook, 'discard', value['id']) in calls
+    else:
+        with pytest.raises(ValueError, match='acceptance failed'):
+            a.worker(value['id'])
+        assert calls.index((hook, 'restore', value['id'])) < calls.index(
+            (str(old) + '/bin/switch-to-configuration', 'switch'))
+        assert calls[-1] == check
+        assert a.load(value['id'])[1]['wheel_recovery'] == 'restored'
+    assert calls.index((hook, 'save', value['id'])) < calls.index(
+        (str(new) + '/bin/switch-to-configuration', 'switch'))
+
+
+@pytest.mark.parametrize('store', [True, False])
+def test_wheel_recovery_restores_only_package_state(tmp_path, store):
+    script = Path('modules/nixos/services/lx-annotate-local/scripts/wheel-recovery.sh')
+    venv = tmp_path / '.venv'
+    stamp = tmp_path / '.wheel-install.sha256'
+    python = venv / 'bin/python'
+    python.parent.mkdir(parents=True)
+    python.write_text('old')
+    python.chmod(0o700)
+    original = 'store:/nix/store/previous\n{}\n' if store else 'a' * 64 + '\n'
+    stamp.write_text(original)
+
+    def invoke(action, check=True):
+        return a.subprocess.run(
+            ['bash', script, tmp_path, venv, action, 'a' * 24], check=check)
+
+    invoke('save')
+    assert invoke('save', check=False).returncode
+    stamp.write_text('b' * 64)
+    python.write_text('candidate')
+    invoke('restore')
+    invoke('restore')
+    assert stamp.read_text() == original
+    assert python.read_text() == ('candidate' if store else 'old')
+    invoke('discard')
+    assert not list(tmp_path.glob('.venv.rollback-*'))
+    stamp.write_text('invalid')
+    assert invoke('save', check=False).returncode
+    assert not list(tmp_path.glob('.venv.rollback-*'))

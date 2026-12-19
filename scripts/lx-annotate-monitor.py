@@ -14,6 +14,7 @@ from pathlib import Path
 from lx_administration.safe_switch import FRESH, REPO_ROOT, run, tool
 
 PAGE = Path(__file__).with_suffix(".html")
+SSH_REGISTRY = REPO_ROOT / "conf/ssh-host-keys/known_hosts"
 INVENTORY = REPO_ROOT / "ansible/inventory/hosts.ini"
 ACTIONS = ("status", "offload")
 
@@ -38,12 +39,22 @@ def invoke(target: str, action: str) -> dict:
     output = subprocess.run(
         [
             "ssh",
+            "-F",
+            "/dev/null",
             "-T",
             "-n",
             "-o",
             "BatchMode=yes",
             "-o",
             "StrictHostKeyChecking=yes",
+            "-o",
+            f'UserKnownHostsFile="{SSH_REGISTRY}"',
+            "-o",
+            "GlobalKnownHostsFile=/dev/null",
+            "-o",
+            "UpdateHostKeys=no",
+            "-o",
+            "HostKeyAlgorithms=ssh-ed25519",
             "-o",
             "ConnectTimeout=10",
             "-o",
@@ -80,6 +91,10 @@ def invoke(target: str, action: str) -> dict:
     )
     if not isinstance(data, dict) or set(data) != keys:
         raise ValueError("Invalid site response")
+    if action == "offload" and any(
+        type(count) is not int or count < 0 for count in data.values()
+    ):
+        raise ValueError("Invalid transfer counts")
     return data
 
 

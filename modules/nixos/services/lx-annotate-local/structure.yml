@@ -4,6 +4,8 @@ path: modules/nixos/services/lx-annotate-local
 parent: ../../structure.yml
 summary: LuxNix deployment composition for the upstream LX-Annotate application.
 responsibilities:
+- Use the endoreg-client externalServices option schema for the broker URL and legacy PostgreSQL aliases. Keep endpoint conflict checks and database ownership in options/database.nix.
+- Bind Celery producer queue names and worker subscriptions together and reject conflicting environment overrides.
 - Reject retired file-free identity delivery and preserve established local identity storage.
 - Own service options, runtime environment contracts and systemd composition
 - Bind study vocabulary publication to provisioned HTTPS peers, explicit certificate identities, VPN access and the shared CRL gate.
@@ -18,9 +20,24 @@ boundaries:
 - Runtime dependency versions belong to the selected application artifact, not independent source inputs
 - Preserve database ownership, encrypted storage and least-privilege secret contracts
 entrypoints:
+- name: wheel-recovery
+  file: scripts/wheel-recovery.sh
+  purpose: Retain and restore the exact admitted local wheel environment under the install lock for guarded fleet switches.
+- name: offline-wheel
+  file: scripts/offline-wheel.sh
+  purpose: Stage immutable dependencies and assets before switching. Reject conflicting ONNX Runtime providers.
+- name: wheel-plan
+  file: scripts/wheel-downgrade-guard.py
+  purpose: Pin every pip candidate separately for application and overrides while protecting clinical packages against downgrades.
+- name: wheel-interface
+  file: scripts/wheel-static-check.py
+  purpose: Check core and configured unit console commands, runtime paths and packaged assets before activation.
 - name: hls-backfill
   file: subservices/lx-annotate-hls-backfill.nix
   purpose: Schedule full HLS reconciliation through the boot and hourly timer so job failures remain independent of system activation.
+- name: media-cleanup
+  file: subservices/lx-annotate-media-cleanup.nix
+  purpose: Schedule low-space sweeps through the selected application runtime.
 - name: site-monitor
   file: scripts.nix
   purpose: Bind the two site monitoring operations to the personal sudo caller and deployed runtime.
@@ -36,6 +53,9 @@ entrypoints:
 - name: wheel-python-repair
   file: scripts/wheel-python-repair.py
   purpose: Rebind configured Python or repair collected certifi CA links using system trust while preserving downgrade evidence.
+- name: identity-salt-preview
+  file: subservices/lx-annotate-identity-salt-preview.nix
+  purpose: Check identity migration evidence on demand without applying changes.
 - name: identity-salt-enrollment
   file: subservices/lx-annotate-identity-salts.nix
   purpose: Package the shared storage verifier, preserve local generations and enroll managed center salts.
@@ -44,7 +64,7 @@ entrypoints:
   purpose: Capture outbound hub transfer counts before a switch and fail acceptance when records, completions or failure classes regress.
 - name: start-retry
   file: subservices/lx-annotate-start-retry.nix
-  purpose: Re-queue enabled web, worker and hub nginx units left inactive after a failed start dependency; preserve their startup gates.
+  purpose: Re-queue enabled web, worker and hub nginx units left inactive after a failed start dependency; preserve startup gates and stop retries with the timer.
 - name: module
   file: default.nix
   purpose: Inspect module ownership and interfaces.
@@ -98,4 +118,4 @@ contracts:
   doc: ../../../../docs/database-ownership.md
 tests:
   directory: ../../../../tests/lx-annotate
-  command: python -m pytest -q tests/lx-annotate/test_lx_annotate_module_layout.py tests/lx-annotate/test_database_ownership.py tests/lx-annotate/test_lx_annotate_switch_lifecycle.py
+  command: python -m pytest -q tests/lx-annotate/test_lx_annotate_worker_shape.py tests/lx-annotate/test_lx_annotate_module_layout.py tests/lx-annotate/test_database_ownership.py tests/lx-annotate/test_lx_annotate_switch_lifecycle.py tests/lx-annotate/test_wheel_downgrade_guard.py tests/lx-annotate/test_lx_annotate_nix_eval_contract.py::test_retry_respects_maintenance_stops

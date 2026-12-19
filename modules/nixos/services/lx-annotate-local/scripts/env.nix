@@ -120,6 +120,27 @@ rec {
       if cfg.runtime.llm.clientKeyFile == null then "" else cfg.runtime.llm.clientKeyFile;
   };
 
+  queueEnvironment = {
+    CELERY_DEFAULT_QUEUE = celeryDefaultQueueName;
+    CELERY_PIPELINE_QUEUE = celeryPipelineQueueName;
+    CELERY_FFMPEG_MEDIA_QUEUE = celeryFfmpegMediaQueueName;
+    CELERY_INFERENCE_QUEUE = celeryInferenceQueueName;
+    CELERY_TRAINING_QUEUE = celeryTrainingQueueName;
+    CELERY_LLM_INFERENCE_QUEUE = celeryLlmInferenceQueueName;
+    CELERY_MAINTENANCE_QUEUE = celeryMaintenanceQueueName;
+    CELERY_HUB_TRANSFER_QUEUE = celeryHubTransferQueueName;
+  };
+  # Django accepts both default queue spellings. Neither may redirect only producers.
+  queueOverridesValid =
+    let
+      expected = queueEnvironment // {
+        CELERY_TASK_DEFAULT_QUEUE = celeryDefaultQueueName;
+      };
+    in
+    builtins.all (key: (cfg.runtime.extraEnvironment.${key} or expected.${key}) == expected.${key}) (
+      builtins.attrNames expected
+    );
+
   commonEnv = {
     ENDOREG_REPORT_EMBEDDING_MODEL_PATH = toString (
       pkgs.callPackage ../../../../../packages/report-embedding-model { }
@@ -187,14 +208,6 @@ rec {
     LX_ANNOTATE_HUB_EXPORT_MAX_RETRIES = toString cfg.hub.outboundTransfer.maxRetries;
     CELERY_BROKER_URL = celeryBrokerUrl;
     CELERY_VISIBILITY_TIMEOUT_SECONDS = toString cfg.runtime.celeryBroker.visibilityTimeoutSeconds;
-    CELERY_DEFAULT_QUEUE = celeryDefaultQueueName;
-    CELERY_PIPELINE_QUEUE = celeryPipelineQueueName;
-    CELERY_FFMPEG_MEDIA_QUEUE = celeryFfmpegMediaQueueName;
-    CELERY_INFERENCE_QUEUE = celeryInferenceQueueName;
-    CELERY_TRAINING_QUEUE = celeryTrainingQueueName;
-    CELERY_LLM_INFERENCE_QUEUE = celeryLlmInferenceQueueName;
-    CELERY_MAINTENANCE_QUEUE = celeryMaintenanceQueueName;
-    CELERY_HUB_TRANSFER_QUEUE = celeryHubTransferQueueName;
     CELERY_FFMPEG_MEDIA_REQUIRE_SECURE_TRANSPORT = boolString cfg.runtime.celeryBroker.requireSecureTransport;
     CELERY_BROKER_SECURE_TRANSPORT_CONFIRMED = boolString cfg.runtime.celeryBroker.secureTransportConfirmed;
     MODEL_TRAINING_JOB_MODE = "celery";
@@ -267,6 +280,7 @@ rec {
   // optionalAttrs cfg.django.centerIdentitySalt {
     DJANGO_IDENTITY_CENTER_ID = config.roles.endoreg-client.defaultCenterKey;
   }
+  // queueEnvironment
   // cfg.runtime.extraEnvironment
   // llmEnv;
 

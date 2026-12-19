@@ -9,6 +9,168 @@ Before restarting or shutting down an LX-Annotate host, follow the central
 Shutdown waits for workers to stop within their configured grace periods,
 including the longer FFmpeg allowance; plan maintenance around active tasks.
 
+## LX operator handbook
+
+### Choose the path
+
+Use one storage profile for site and hub. The hub adds its authenticated
+ingress, broker, coordinated backup and transfer checks. Keep those role
+differences explicit. Use a clean, locked release and record the host, source
+paths, revisions, lock hashes, closure and application digests, credential
+generation identifiers and last compatible boot entry off-machine. Keep
+trusted recovery media, verified credentials and the console passphrase
+independently available. Never put secrets in this record.
+
+1. **New or expressly disposable** — use the [fresh guide](boot-storage-quickstart.md#fresh-installation)
+   on x86_64 UEFI with systemd-boot, one GPT disk with EFI and manual LUKS2 Btrfs root.
+   Add independent encrypted data disks only for capacity or isolation.
+   Confirm UUID, by-id, serial, bytes, inactive swap, administrator access
+   and the exact erase preview. Keep the bundle, state and encrypted credentials.
+   Preserve required Secure Boot policy. Stop if the installer cannot meet it.
+2. **Encrypted** — run `devenv shell luxnix inspect <host>` on the target.
+   Verify every backing member, key and mount against inventory. Adopt only
+   matching storage through guarded activation. Never reformat on mismatch.
+3. **Anything else** — preserve the disks. Prefer replacement and verified
+   restore. Keep legacy containers for recovery, existing arrays under their
+   own rehearsed procedure and [in-place conversion](boot-storage-quickstart.md#preserve-an-existing-installation)
+   for exceptions. A rebuild cannot change the disk layout.
+
+Unlock locally without DNS, VPN, TPM, USB or a secrets server. Keep secondary
+keys on encrypted root and swap encrypted or disabled. Use one configured
+[central backend](openbao.md) for managed credentials. Keep local account
+access independent. Do not add a local secrets server to unlock root. Require
+authenticated secrets, encrypted mounts and schema compatibility before
+starting dependent writers. Keep transfer mTLS and key checks intact.
+
+### Upgrade and recover
+
+* Before building, review the [controller dry run](#credentials-and-local-preflight).
+  `safe-switch` requires 2 GiB currently free on each of
+  `/`, `/var` and `/nix/store` on the controller. Check the estimated
+  closure size and build scratch requirements separately.
+  [gc-02 NCCL compilation](guides/cuda-source-builds.md) and a
+  [gs-02 closure fetch](operations/gs-02-local-redis-broker.md#preflight)
+  exhausted space before activation. Stop if unpacked inputs and build
+  scratch cannot fit alongside the recovery margin. Isolate large builds
+  from clinical storage. The target copy check runs only after the build.
+* Before copying, check `df -h / /var /nix/store /boot`, `df -i` and
+  `sudo btrfs filesystem usage /`. Guarded copies estimate missing NAR
+  bytes and require 2 GiB spare on root, /var and the store after that estimate.
+  `safe-switch` rechecks the target margin immediately before activation.
+  These checks cannot reserve blocks or predict metadata use or concurrent
+  writes. On pressure, keep the console and existing login open, pause
+  ingestion and builds, check quotas and snapshots and expand capacity or
+  remove only identified disposable artifacts under the [cleanup policy](#post-deployment-cleanup).
+  Retain logs, rollback generations, backups and keys. Verify a fresh login.
+  Reconcile [failed imports](guides/lx-annotate-configuration-ownership-audit.md)
+  by job ID before retrying. Freeing space does not replay failed writes.
+* For an [offline wheel release](https://github.com/wg-lux/luxnix/blob/main/modules/nixos/services/lx-annotate-local/README.md#wheel-install-behavior),
+  pin `runtime.wheelPath` as a Nix input and `runtime.wheelhousePath` as
+  a recursive SHA-256 fixed-output derivation of the complete platform wheel set without symlinks. A host directory
+  still requires dependency resolution on the target. Build on the controller
+  after the dry run with `--print-out-paths`. Verify the printed closure with
+  `nix-store -qR <system-store-path> | grep -- '-lx-annotate-offline-'`.
+  Match the returned store path to the reviewed release. Stop on mismatch
+  or interrupted staging. Keep the previous generation and admission stamp.
+* Verify a paired restore and console access. From the controller run
+  `devenv shell check-connectivity <host>`, then
+  `devenv shell safe-switch <host> --require-compatibility`
+  for compatible changes. For a changed footprint supply `--receipt <host-path>` with a reviewed
+  [compatibility receipt](#safe-remote-activation). Stage kernel or loaded
+  NVIDIA version changes with `--action boot` and arrange attended boot.
+  GPU clients use production with PRIME where configured, GPU servers use
+  stable. Check PCI IDs, loaded module, `nvidia-smi`, CDI where enabled and
+  an actual inference job. See [driver recovery](activation-failure-recovery.md).
+* On disconnect, wait for the watchdog. Read
+  `luxnix-safe-activate status --id <id>` from the candidate's `sw/bin`.
+  Never retry an unresolved activation. A restored OS can still have an
+  incompatible database or wheel. Keep writers stopped and roll forward
+  to a matching release or recover the verified pair in isolation.
+* For interrupted fresh installation use the [original resume preview](boot-storage-quickstart.md#continue-an-interrupted-fresh-installation).
+  For failed boot, use trusted media and [classify the partition](boot-storage-recovery.md#identify-the-disk-state).
+  Resume an interrupted conversion only from its original evidence. Stop on
+  unknown state. Select only a matching generation.
+* After a cold boot verify the console chooser, administrator login and sudo,
+  fresh SSH, encrypted mounts, `systemctl --failed`, and `bootctl status`.
+  Compare `readlink -e` for /run/booted-system, /run/current-system and
+  /nix/var/nix/profiles/system. Check the default entry, application health,
+  a protected read and worker dispatch before resuming ingress.
+
+### Deliberate maintenance stop
+
+Pause intake and scheduling. Record active units and timers with
+`systemctl list-units 'lx-annotate*' --state=active`. On the target run
+`sudo systemctl stop lx-annotate-start-retry.timer` **before** stopping
+the affected units. Wait for the command to finish, stop relevant triggers
+and let workers drain with storage, database and broker available. Use
+`sudo systemctl stop <unit>` for each affected service and confirm
+`systemctl show <unit> -p ActiveState -p SubState` stays inactive across
+a retry interval (five minutes plus up to 30 seconds). A reboot or switch
+can start units again.
+
+Restore prerequisites and use `sudo systemctl start <unit>` for previously
+active services. Check worker health before restoring schedules and intake.
+If the retry timer was active, run
+`sudo systemctl start lx-annotate-start-retry.timer`. For failed units see the
+[retry diagnostics](https://github.com/wg-lux/luxnix/blob/main/modules/nixos/services/lx-annotate-local/Diagnostics.md#start-retry-after-a-failed-boot-dependency).
+The timer only retries inactive units.
+
+### Rehearse hub restore
+
+Use a disposable isolated guest with synthetic secrets and no delivery routes.
+For [coordinated snapshots](boot-storage-migration.md#coordinated-hub-snapshots),
+record one completed timestamp and its independently trusted manifest digest.
+Verify host, dump and checksum-file digests. From that snapshot run
+`sha256sum --check <absolute-checksum-file>` and `gzip -t database/all.sql.gz`.
+Stop on mismatch. Use a fresh compatible PostgreSQL cluster initialized with a
+distinct restore administrator to avoid role collisions. With shell pipefail
+enabled, stream `gzip -dc database/all.sql.gz | psql -X -v ON_ERROR_STOP=1 -d postgres`
+as that administrator. Restore the same snapshot excluding `database/` into
+an empty encrypted runtime root preserving ownership and modes. Restore
+[credentials separately](credential-backup.md). Check schema compatibility,
+ledger IDs, acknowledgements and authenticated media reads after restart.
+Discard a failed test target and preserve diagnostics. Never merge partial
+restores or treat a backup job's success as restore evidence.
+
+### Fleet exceptions to verify at the console
+
+| Host | Recorded risk and required check |
+| --- | --- |
+| gc-02 | [Stale account copy and offline Vault](guides/gc-02-boot-repair.md). Verify local login separately from authenticated application startup. The original lockout cause remains uncertain. |
+| gc-09 | [Network outage of uncertain cause](changelog.md). Confirm console access and actual encryption before trusting the boot-luks declaration. Keep the jump host available. |
+| gc-10 | [Legacy two-disk observation](guides/gc-10-boot-applicability.md) predates the boot-luks target. Verify both members and persistent generation. A test-only upgrade previously left a newer wheel behind. |
+| gs-02 | Inventory still selects legacy containers. A [502 followed failed broker dispatch](operations/gs-02-local-redis-broker.md). Verify loopback Redis, queue recovery, database ownership, web listener and coordinated restore independently. |
+
+These are historical findings and inventory targets. Run the
+[storage checks](https://github.com/wg-lux/luxnix/blob/main/boot-storage.yml)
+sequentially. The activation guest checks already staged synthetic closures
+with Nix offline, withholds acknowledgement and invokes rollback before timer
+expiry. It then acknowledges a replacement through fresh loopback SSH,
+cold boots, and rehearses delayed mount, credential and maintenance recovery.
+
+To include a reviewed candidate in this rehearsal, set shell variables
+`wheel` to its absolute Nix store file and `digest` to its independently
+verified lowercase SHA-256. From the LuxNix root with cached test inputs run
+
+```sh
+wheel="${wheel:?}" digest="${digest:?}" nix build --offline --no-link --impure --expr '
+  let f = builtins.getFlake ("git+file://" + toString ./.); in
+  import ./tests/nixtest/activation_vm_test.nix {
+    pkgs = f.inputs.nixpkgs.legacyPackages.x86_64-linux;
+    release = {
+      wheel = builtins.storePath (builtins.getEnv "wheel");
+      sha256 = builtins.getEnv "digest";
+    };
+  }'
+```
+
+The guest checks the wheel digest, static assets and service commands before
+acknowledgement and after reboot. Its counting services exercise the retry
+timer. Verify the installed clinical runtime and its database separately.
+An earlier direct-boot guest with GRUB hooks failed to restore the approved
+closure. Keep that combination outside routine support. Record physical boot,
+remote reachability, actual driver and application evidence separately.
+
 ## Scope
 
 - Example host names: `gc-02`, `s-02`, etc.
@@ -113,7 +275,12 @@ devenv shell safe-switch gc-05                 # live switch with rollback watch
 devenv shell safe-switch gc-05 --action boot   # stage for the next reboot only
 ```
 
-`safe-switch` builds the host on the controller, copies the closure over
+`safe-switch` checks that the remote short hostname matches the inventory name
+before building. If the reviewed system is already running, a live switch
+also checks the system profile. A mismatch stops the command and preserves
+the staged generation for review before reboot.
+
+The controller builds the system locally, copies the closure over
 pinned SSH, lists the SSH, network, VPN and firewall units a live switch would
 restart, refuses a live kernel change, and asks you to type the host name. It
 then starts `luxnix-safe-activate` on the host:
@@ -126,6 +293,9 @@ then starts `luxnix-safe-activate` on the host:
   switch. If the network does not come back, nothing can acknowledge and the
   host rolls back on its own. Do not intervene while it waits.
 - Declared acceptance units must pass first; a failure rolls back at once.
+- Check the activation ID in the status record before retrying. Only
+  `rolled-back` confirms restoration. A `recovering` record can persist if
+  recovery fails, and `rejected` indicates refusal before switching.
 
 **Policy: remote access outranks data continuity.** Automatic rollback does
 not undo database or shared-virtualenv changes. A rollback after a release that
@@ -257,6 +427,56 @@ Prefer a recoverable quarantine when the contents have not yet been independentl
 verified. Preserve structured deployment and acceptance logs, but move them to
 the approved audit-log location rather than leaving them in `/tmp`.
 
+## Release LX-Annotate to active machines
+
+Update the shared `runtime.wheelPath` URL and hash in
+`modules/nixos/services/lx-annotate-local/options/runtime.nix` following
+[Publishing.md](https://github.com/wg-lux/luxnix/blob/main/modules/nixos/services/lx-annotate-local/Publishing.md).
+Commit the reviewed settings and any host overrides. Keep the previous
+generation and a verified database backup. Check that the previous application
+can read the migrated schema and that each host has room for a second virtual
+environment. Schedule downtime for application restarts.
+
+```bash
+devenv shell luxnix-release annotate plan
+devenv shell luxnix-release annotate apply <plan-sha256> --ask-sudo-password
+```
+
+Review each version, closure and offline or excluded machine. Apply approves
+the **full NixOS switch** and accepts responsibility for reconciling migrated
+data separately. It recomputes the digest, prepares all changes before switching
+in parallel and acknowledges healthy machines independently via fresh SSH.
+Only active inventory hosts with LX-Annotate enabled are selected. Repo-mode
+targets require separate deployment. Rerun plan and apply for offline hosts.
+This upgrade path requires a running service and an existing wheel stamp.
+
+Before switching, the host saves the admission stamp and copies the mutable
+virtual environment under the installer lock. Immutable releases retain their
+store closure. The controller requires repeated live acceptance even on hosts
+without the general activation gate. Failure or missing acknowledgement triggers
+host-local recovery. The previous generation regenerates static assets and
+runs acceptance again. Check the activation report and journal for wheel
+recovery and rollback unit failures. A failed candidate may remain beside
+the virtual environment in `.venv.rollback-<activation-id>` for investigation.
+The database and media are never restored by this operation. If migrations
+prevent startup, reconcile over SSH and roll forward a compatible release.
+
+For CI, restrict a dedicated `luxnix-controller` runner group to the reviewed
+main-branch workflow and protect the `lx-annotate-production` environment with
+required reviewers and main-only deployments. Set its `LUXNIX_CHECKOUT`
+variable to the absolute durable checkout at the dispatch commit. Provision
+Devenv, pinned SSH trust, noninteractive sudo and private runner logs on the
+controller. Use a dedicated clean main branch tracking the trusted LuxNix
+origin with read-only fetch access. Merge the reviewed wheel URL and hash
+alone. Mixed changes require a separate manual plan. Both planning and
+application use the protected environment. Keep required reviews enabled.
+**LX-Annotate fleet release** fast-forwards that checkout and plans under
+production protection. Review the printed targets and plan digest before
+approving apply, including the responsibility for separate data reconciliation.
+A newer main or changed plan stops apply. A failed host rolls back individually.
+For manual recovery or offline hosts, dispatch on main with the digest blank,
+then dispatch at the same commit with the reviewed digest.
+
 ## Updating an existing LX-Annotate host
 
 > **Check the pinned LX-Annotate version first.** The shared wheel runtime
@@ -267,9 +487,10 @@ the approved audit-log location rather than leaving them in `/tmp`.
 > running version, and `nix eval --raw '.#nixosConfigurations.<host>.config.systemd.services.lx-annotate-wheel-runtime.serviceConfig.ExecStart'`
 > the version of the checkout.
 
-Use `nixos-rebuild switch` for a persistent live update after the source, build,
-connectivity, and target checks above. Run on the explicitly selected host from
-the reviewed checkout. The generic native command is cataloged as `rebuild-host-switch` in
+For remote changes use [safe remote activation](#safe-remote-activation).
+The native commands below are for the selected host's local console only,
+after the source, build, connectivity and target checks above.
+The generic native command is cataloged as `rebuild-host-switch` in
 `devenv/commands.yml`. Select the reviewed durable checkout and inventory host
 explicitly. Managed deployment and Secure Boot completion use the detached
 activation helper, compatibility evidence and fresh authenticated acknowledgement.
@@ -476,12 +697,15 @@ the live system.
 
 Review and commit the release. For independent verification, replace
 `<host>` with the registered name and run these checks on the controller.
-They build the system only. The guide prepares the installer separately.
+They evaluate and preview the system build. The guide prepares the installer separately.
 
 ```bash
 nix eval ".#nixosConfigurations.<host>.config.system.build.toplevel.drvPath"
-nix build ".#nixosConfigurations.<host>.config.system.build.toplevel" --no-link
+nix build --dry-run --no-update-lock-file ".#nixosConfigurations.<host>.config.system.build.toplevel" --no-link
 ```
+
+Once the inputs, scratch space and recovery margin fit, repeat the build
+without `--dry-run`.
 
 Optional full validation for all configured hosts:
 

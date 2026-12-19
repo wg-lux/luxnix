@@ -17,7 +17,6 @@ let
     runtimeStreamableVideoRootPath
     runtimeStreamableVideoRawRootPath
     runtimeStreamableVideoProcessedRootPath
-    runtimeWheelVenvPath
     envDataDir
     ;
   inherit (runtime.env)
@@ -47,7 +46,9 @@ let
   hlsMaterializationScriptName = "runLxAnnotateHlsMaterialization";
   repoVenvPythonPath = "${repoDir}/.devenv/state/venv/bin/python";
   repoLegacyVenvPythonPath = "${repoDir}/.venv/bin/python";
-  wheelVenvPythonPath = "${runtimeWheelVenvPath}/bin/python";
+  wheelVenvPythonPath = "${
+    args.runtimeWheelVenvPath or runtime.paths.runtimeWheelVenvPath
+  }/bin/python";
   helperPythonPath = pythonInterpreter;
   masterKeyCheckServiceName = "lx-annotate-master-key-check.service";
   masterKeyCheckScriptName = "runLocalMasterKeyCheck";

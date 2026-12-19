@@ -782,6 +782,7 @@ def inspect(host: str, checkout: Path) -> None:
             expected["fsType"],
             subvolume,
             encrypted=path != "/boot",
+            allow_plaintext_bridge=False,
         )
     for line in config["crypttab"].splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
@@ -792,6 +793,8 @@ def inspect(host: str, checkout: Path) -> None:
         boot.verify_unlock(
             {"path": fields[2], "device": fields[1], "mapping": fields[0]}
         )
+    if config["mounts"].get("/", {}).get("fsType") in (None, "tmpfs"):
+        raise Error("No persistent root mount to verify. Run devenv shell luxnix setup")
     migration.verify_accounts({"config": config}, Path("/"))
     print("Encrypted storage and administrator hash verified; no changes made.")
 

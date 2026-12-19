@@ -307,6 +307,11 @@ in
               unavailable.
             '';
           };
+          mediaCleanupFreePercent = mkOption {
+            type = types.ints.between 0 100;
+            default = 0;
+            description = "Run additional upload cleanup below this percentage of available space on the media filesystem. Zero disables the timer.";
+          };
           automaticMediaCleanup = mkOption {
             type = types.bool;
             default = true;
@@ -325,7 +330,7 @@ in
             type = types.nullOr types.path;
             default = null;
             example = "/var/lib/lx-annotate/artifacts/wheelhouse";
-            description = "Optional directory containing prebuilt dependency wheels. When set, wheel installs run with --no-index --find-links so the service does not resolve/download dependencies from the network during startup.";
+            description = "Immutable staging requires a recursive SHA-256 fixed-output wheelhouse directory without symlinks and a Nix-bound application wheel. A host directory keeps offline installation on the host using --no-index --find-links.";
           };
           wheelDependencyOverrides = mkOption {
             type = types.listOf types.str;
@@ -718,28 +723,7 @@ in
             description = "Shared LLM configuration for LX-Annotate and lx-anonymizer consumers.";
           };
           externalServices = mkOption {
-            type = types.submodule {
-              options = {
-                redisUrl = mkOption {
-                  type = types.nullOr types.str;
-                  default = null;
-                  example = "rediss://redis.lx-annotate.svc.cluster.local:6379/1";
-                  description = "Optional external Redis/Celery broker URL. Defaults to the local endoreg-client CELERY_BROKER_URL contract when unset.";
-                };
-                postgresHost = mkOption {
-                  type = types.nullOr types.str;
-                  default = null;
-                  example = "postgres.lx-annotate.svc.cluster.local";
-                  description = "Legacy endpoint alias; prefer services.luxnix.lxAnnotateLocal.database.host and explicit database.ownership.";
-                };
-                postgresPort = mkOption {
-                  type = types.nullOr types.port;
-                  default = null;
-                  example = 5432;
-                  description = "Legacy endpoint alias; prefer services.luxnix.lxAnnotateLocal.database.port.";
-                };
-              };
-            };
+            type = (import ../../../roles/endoreg-client/lx-annotate.nix { inherit lib; }).externalServicesType;
             default = { };
             description = "Explicit external service endpoints for cluster-oriented lx-annotate deployments.";
           };

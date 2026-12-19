@@ -94,6 +94,9 @@ entrypoints:
   - name: root-guard
     file: root_guard.py
     purpose: Target-host preflight comparing one generation's root-storage contract with the physical disk; applies persistence requirements to boot, switch and test activation alike; ships in the host closure.
+  - name: generation-check
+    file: generation_check.py
+    purpose: Compare retained EFI entries with the encrypted root and each generation's initrd contract without selecting a boot entry.
   - name: root-recovery
     file: root_recovery.py
     purpose: Classify a root partition from its own metadata and select a matching generation from recovery media without touching disk data.

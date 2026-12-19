@@ -1,5 +1,5 @@
 # Purpose: Define only the lx-annotate-start-retry.service unit and its matching timer.
-# Command: systemctl start --no-block for enabled long-running units that are inactive.
+# Command: systemctl start --no-block --job-mode=fail for enabled long-running units that are inactive.
 #
 # systemd does not re-queue a start job cancelled with result "dependency". When
 # Vault or encrypted storage becomes available only after boot, the preparation
@@ -31,7 +31,8 @@ let
       # policy or operator review; it is never reset here.
       if [ "$state" = "inactive" ]; then
         echo "Queueing start for inactive unit $unit."
-        ${pkgs.systemd}/bin/systemctl start --no-block "$unit"
+        # A conflicting stop queued since the state check takes precedence.
+        ${pkgs.systemd}/bin/systemctl start --no-block --job-mode=fail "$unit"
       fi
     done
   '';
@@ -39,6 +40,8 @@ in
 {
   systemd.services.lx-annotate-start-retry = {
     description = "Re-queue enabled LX-Annotate units left inactive after a failed start dependency";
+    # A maintenance stop must also finish any retry already in flight.
+    partOf = [ "lx-annotate-start-retry.timer" ];
     serviceConfig = {
       Type = "oneshot";
       User = "root";

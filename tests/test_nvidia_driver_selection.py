@@ -41,6 +41,7 @@ def policy_for(host: str, module: str = ""):
         standard = c.luxnix.nvidia-default;
         branch = if prime.enable then prime.nvidiaDriver else standard.nvidiaDriver;
       in {
+        server = c.roles.gpu-server.enable;
         shared = c.luxnix.generic-settings.gpu.nvidia.driver;
         prime = prime.nvidiaDriver;
         standard = standard.nvidiaDriver;
@@ -65,7 +66,7 @@ def test_every_host_has_consistent_driver_selection():
     # Separate processes bound evaluator memory independently of fleet size.
     for host in hosts:
         policy = policy_for(host)
-        assert policy["shared"] == "production", host
+        assert policy["shared"] == ("stable" if policy["server"] else "production"), host
         assert policy["prime"] == policy["standard"] == policy["shared"], host
         assert policy["matches"], host
         nvidia_failures = [
@@ -95,8 +96,9 @@ def test_explicit_branch_controls_package(host, branch):
 
 def test_conflicting_enabled_modules_fail_assertion():
     policy = policy_for(
-        "gs-02",
+        "gc-10",
         """
+      luxnix.nvidia-default.enable = lib.mkForce true;
       luxnix.nvidia-prime.nvidiaDriver = lib.mkForce "beta";
       luxnix.nvidia-default.nvidiaDriver = lib.mkForce "production";
     """,
@@ -139,7 +141,7 @@ def test_invalid_driver_branch_is_rejected(option):
 def test_loaded_driver_guard(tmp_path, action, loaded, expected, code):
     source = (ROOT / "modules/nixos/luxnix/generic-settings/default.nix").read_text()
     script = source.split("system.preSwitchChecks.nvidiaDriver =", 1)[1]
-    script = script.split(") ''\n", 1)[1].split("    '';", 1)[0]
+    script = script.split("''\n", 1)[1].split("    '';", 1)[0]
     version_file = tmp_path / "version"
     if loaded is not None:
         version_file.write_text(loaded + "\n")

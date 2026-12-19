@@ -190,13 +190,13 @@ entrypoints:
     purpose: Validate the shared CIDR type and role-derived follower and leader allowlists.
   - name: acknowledged-activation
     file: test_activation.py
-    purpose: Exercise detached activation acknowledgement, compatibility checks, acceptance observation, cross-switch invariants and watchdog recovery.
+    purpose: Exercise detached activation acknowledgement, compatibility checks, wheel restoration, acceptance observation, cross-switch invariants and watchdog recovery.
   - name: connectivity-guard
     file: test_connectivity_guard.py
     purpose: Decide live-switch admission from unit and restart-list changes, safe-activation records and single-use console approvals.
   - name: safe-remote-activation
     file: test_safe_switch.py
-    purpose: Exercise the controller safe-switch flow, fresh-login acknowledgement, rollback reporting and refusal paths with mocked SSH and Nix.
+    purpose: Exercise the controller safe-switch flow, fresh-login acknowledgement, rollback reporting, protected CI handoff and refusal paths without live hosts.
   - name: independent-custody
     file: test_recovery_custody.py
     purpose: Exercise independent age custody, legacy preservation and authenticated two-recipient backups.
@@ -239,6 +239,12 @@ entrypoints:
   - name: boot-default-hold-vm
     file: nixtest/boot_default_hold_vm_test.nix
     purpose: Under real UEFI firmware and systemd-boot, a held boot default survives power cuts and the hand-over boots the installed generation.
+  - name: startup-recovery-vm
+    file: nixtest/startup_recovery_vm_test.nix
+    purpose: Exercise the retry timer with delayed LUKS2 storage, systemd credentials, one start per consumer and an explicit maintenance stop.
+  - name: activation-recovery-vm
+    file: nixtest/activation_vm_test.nix
+    purpose: Rehearse offline activation, wheel rollback after startup and acceptance failure, cold boot, optional wheel validation and maintenance with delayed encrypted mounts and credentials in one guest.
   - name: root-guard-vm
     file: nixtest/root_guard_vm_test.nix
     purpose: Run the real preflight against plaintext, LUKS2 and interrupted disposable disks.

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from lx_administration import safe_switch
 from lx_administration.autoconf.config import AutoconfConfig
 from lx_administration.autoconf.imports.sources import load_home_host_vars
 from lx_administration.models.ansible.inventory import AnsibleInventory
@@ -103,6 +104,14 @@ def test_h01_is_the_remote_vpn_server_with_default_home_groups() -> None:
     assert shared["generic_settings.network.serviceHosts.openvpn"] == '"h-01"'
     assert home_hosts["h-01"] == {}
     assert "h-01" in home_vars
+
+    # During VPN cutover hosts.ini shares a reservation. Resolve Ansible
+    # precedence exactly as safe-switch does before comparing destinations.
+    def destination(host: str):
+        target = safe_switch.ssh_target(host, INVENTORY_PATH)[-1]
+        return ipaddress.ip_address(target.rsplit("@", 1)[-1])
+
+    assert destination("h-01") != destination("s-01")
 
 
 def test_remote_inventory_contains_no_home_configuration_schema() -> None:

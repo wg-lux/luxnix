@@ -37,9 +37,6 @@ entrypoints:
   - name: flake
     file: flake.nix
     purpose: Inspect flake ownership and interfaces.
-  - name: overlays
-    file: overlays/hyprpanel/default.nix
-    purpose: Inspect overlays ownership and interfaces.
   - name: winapps-overlay
     file: overlays/winapps/default.nix
     purpose: Expose the pinned IMGW client with its adjacent Nix installer compatibility patch.
@@ -52,6 +49,9 @@ entrypoints:
   - name: tmux
     file: tmux/config.yml
     purpose: Inspect tmux ownership and interfaces.
+  - name: lx-annotate-release
+    file: .github/workflows/lx-annotate-release.yml
+    purpose: Plan shared wheel pin merges and apply the reviewed digest on the protected controller.
   - name: ci
     file: .github/workflows/nix-quality.yml
     purpose: Source checks, renderer contracts, sharded flake evaluation, the Python suite against its known-failure baseline, and MCP contracts.

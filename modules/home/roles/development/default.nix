@@ -104,7 +104,6 @@ in
         modern-unix.enable = true;
         network-tools.enable = true;
         nix-index.enable = true;
-        podman.enable = false;
         ssh.enable = true;
         starship.enable = true;
         yazi.enable = true;

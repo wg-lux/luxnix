@@ -30,6 +30,10 @@ let
         maxTasksPerChild = 5;
         taskSoftTimeLimitSeconds = 15;
         taskHardTimeLimitSeconds = 30;
+        resources = {
+          memoryMax = "75%";
+          cpuQuota = "150%";
+        };
       };
       archive = {
         queues = [ "archive" ];
@@ -52,6 +56,10 @@ let
         environmentFile = "/run/keys/reports";
         requires = [ "redis-reports.service" ];
         installJobs.index = installer;
+        resources = {
+          memoryMax = "2G";
+          cpuWeight = 50;
+        };
       };
       tools = {
         user = "tools";
@@ -144,6 +152,16 @@ assert lib.all (arg: lib.hasInfix arg worker.serviceConfig.ExecStart) [
   "--time-limit=30"
 ];
 assert worker.wantedBy == [ "multi-user.target" ] && worker.serviceConfig.Restart == "on-failure";
+assert worker.serviceConfig.MemoryMax == "75%" && worker.serviceConfig.CPUQuota == "150%";
+assert worker.serviceConfig.CPUWeight == 50;
+assert manual.serviceConfig.MemoryMax == "2G" && !(manual.serviceConfig ? CPUQuota);
+assert lib.all (key: !(auto.serviceConfig ? ${key})) [
+  "MemoryHigh"
+  "MemoryMax"
+  "CPUQuota"
+  "CPUWeight"
+  "IOWeight"
+];
 assert manual.wantedBy == [ ] && manual.serviceConfig.Restart == "no";
 assert beat.serviceConfig.StateDirectory == "reports.celery-beat";
 assert lib.hasInfix "/var/lib/reports.celery-beat/schedule" beat.serviceConfig.ExecStart;
@@ -167,6 +185,8 @@ assert rejects { nginxProxies."bad/name" = proxy; };
 assert invalidApp { user = "root"; };
 assert invalidApp { environmentFile = "/nix/store/public"; };
 assert invalidApp { workingDirectory = "/srv/../etc"; };
+assert invalidApp { resources.memoryMax = "lots"; };
+assert invalidApp { resources.cpuWeight = 0; };
 assert invalidWorker { queues = [ ]; };
 assert invalidWorker {
   queues = [

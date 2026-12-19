@@ -54,13 +54,13 @@ entrypoints:
     purpose: Preserve the audited EFF short wordlist with checksum validation and packaged provenance.
   - name: acknowledged-activation
     file: activation.py
-    purpose: Detached activation with compatibility-bound rollback, declared acceptance observation, cross-switch invariants, secret-free desktop failure reports and fresh authenticated acknowledgement.
+    purpose: Detached activation with compatibility-bound rollback, LX wheel recovery, declared acceptance observation, cross-switch invariants, secret-free desktop failure reports and fresh authenticated acknowledgement.
   - name: connectivity-guard
     file: connectivity_guard.py
     purpose: Pre-switch check that refuses live switches restarting SSH, network, VPN or firewall units unless luxnix-safe-activate runs them or a console operator approved one switch.
   - name: fleet-release
     file: fleet_release.py
-    purpose: Resolve active inventory, plan system or public terminology releases and retain verified terminology receipts.
+    purpose: Resolve active inventory, plan system, guarded LX wheel or public terminology releases and retain verified terminology receipts.
   - name: safe-remote-activation
     file: safe_switch.py
     purpose: Controller command (devenv shell safe-switch) that builds, copies and activates a remote host through luxnix-safe-activate and acknowledges only via a fresh SSH login.
