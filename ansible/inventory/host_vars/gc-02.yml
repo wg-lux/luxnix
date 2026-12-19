@@ -74,6 +74,9 @@ extra_secret_names:
   - "SCRT_roles_system_password_postgres_host_test_password"
 
 host_luxnix:
+  # This host keeps its checkout in a development path; must match
+  # host_home_luxnix luxnix.generic-settings.configurationPath (home/gc-02.yml).
+  generic_settings.configurationPath: '"/home/admin/dev/luxnix"'
   # Enrolled sender: keep local annotation available during a hub outage.
   vault.client.auth.deferUntilProvisioned: "false"
   vault.client.allowOffline: "true"

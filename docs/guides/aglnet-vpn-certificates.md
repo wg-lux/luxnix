@@ -18,8 +18,10 @@ rules behind each step are in
 | CA owner | gc-06 with the CA drive | Signs the request; keeps the CA key on the drive |
 | VPN server | h-01, SSH as `admin` | Reserves the client's address |
 
-**On all three machines:** a LuxNix checkout at `~/dev/luxnix`, at the **same
-reviewed revision**, with a working `devenv shell` (`.env` as in
+**On all three machines:** the admin's LuxNix checkout, at the **same
+reviewed revision**. It lives at `~/luxnix` (s-01, h-01) or `~/dev/luxnix` on
+gc-06; see
+[where the checkout lives](https://github.com/wg-lux/luxnix/blob/main/docs/best-practices.md#where-the-luxnix-checkout-lives). Each needs a working `devenv shell` (`.env` as in
 [Getting Started](https://github.com/wg-lux/luxnix/blob/main/docs/getting-started.md#start-on-bare-metal)). The wizard reads
 the inventory from the checkout and refuses to continue if the VPN server or the
 client address is ambiguous.
@@ -115,8 +117,8 @@ re-enrolling every client and is a separate, planned change.
 1. Get the checkout, at the same revision as the other machines:
 
    ```bash
-   git clone https://github.com/wg-lux/luxnix.git ~/dev/luxnix
-   cd ~/dev/luxnix && git switch prototype           # or the reviewed branch
+   git clone https://github.com/wg-lux/luxnix.git ~/luxnix
+   cd ~/luxnix && git switch prototype               # or the reviewed branch
    # create .env as in Getting Started
    ```
 
@@ -195,7 +197,7 @@ locally on it.
 2. On h-01:
 
    ```bash
-   cd ~/dev/luxnix
+   cd ~/luxnix
    devenv shell luxnix wizard network
    # 6  Register a VPN client  →  2  reserve  →  Client hostname: s-01
    ```
@@ -232,7 +234,7 @@ locally on it.
    sudo install -d -m 0700 -o root -g root /etc/openvpn/incoming
    for f in crt.crt ca.pem tls.pem; do sudo install -m 0600 -o root -g root ~/$f /etc/openvpn/incoming/$f; done
    rm ~/crt.crt ~/ca.pem ~/tls.pem
-   cd ~/dev/luxnix && devenv shell luxnix wizard network
+   cd ~/luxnix && devenv shell luxnix wizard network
    # 5  Join this machine to the VPN  →  2  install
    ```
 
@@ -261,7 +263,7 @@ controller cannot use `safe-switch` yet because it reaches s-01 only through
 the VPN.
 
 ```bash
-cd ~/dev/luxnix
+cd ~/luxnix
 sudo nixos-rebuild switch --flake .#s-01
 devenv shell luxnix wizard network      # 5 → 3  connect, then 7  check
 ```

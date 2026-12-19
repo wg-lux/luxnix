@@ -3,7 +3,6 @@
 template_name: "main"
 
 host_roles:
-  aglnet.client.enable: "lib.mkForce false"
   custom_packages.protonmail: "true"
   # Local LX-Annotate for the Wuerzburg center (decided 2026-12-17). s-01 has no
   # NVIDIA GPU, so it keeps the CPU (libx264) HLS profile. Hub transfer needs the

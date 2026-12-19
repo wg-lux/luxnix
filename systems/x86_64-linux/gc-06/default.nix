@@ -145,6 +145,7 @@
 
     generic-settings = {
       adminVpnIp = "172.16.255.106";
+      configurationPath = "/home/admin/dev/luxnix";
       enable = true;
 
       gpu = {

@@ -54,7 +54,7 @@ window. After a failure it waits for Enter so the message stays readable.
 | Option | Default | Effect |
 | --- | --- | --- |
 | `hosts` | none, required | Inventory hosts offered. Each needs [forwarding enabled](#one-time-enablement-per-host). |
-| `repositoryPath` | `$HOME/<luxnix.generic-settings.configurationPath>` | LuxNix checkout whose inventory, SSH pins and Devenv are used. |
+| `repositoryPath` | `luxnix.generic-settings.flakePath`, the admin's checkout (`/home/admin/luxnix` unless the host declares another; see [best practices](best-practices.md#where-the-luxnix-checkout-lives)) | LuxNix checkout whose inventory, SSH pins and Devenv are used. |
 | `desktopShortcut` | `true` | Also place the icon in the desktop folder. |
 | `desktopDirectory` | `Desktop` | Desktop folder relative to the home directory (`XDG_DESKTOP_DIR`). |
 

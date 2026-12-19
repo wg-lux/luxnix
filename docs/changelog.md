@@ -1,6 +1,25 @@
 # Operator change notes
 
-## 2026-12-17 (hotfix) — LX-Annotate 1.9.4, Claude Code 2.1.332, s-01 LX-Annotate and CI runner
+## Unreleased
+
+- **One checkout path per host.** On gc-06 and gc-02, `nh` and the system
+  `NH_FLAKE` pointed to `/home/admin/luxnix`, which does not exist there; only
+  the Home Manager variables pointed to the real checkout in `~/dev/luxnix`.
+  Both hosts now declare `/home/admin/dev/luxnix` on the NixOS side too, and a
+  host fails to evaluate when its NixOS and Home Manager checkout paths
+  disagree. On c-01, `client-user`'s `LUXNIX_FLAKE` now points to the admin's
+  checkout. See
+  [where the checkout lives](best-practices.md#where-the-luxnix-checkout-lives).
+- **s-01 runs LX-Annotate** for the `university_hospital_wuerzburg` center
+  (wheel mode, CPU video encoding; NVIDIA PRIME stays off) once it is switched.
+  Hub transfer follows later; see the
+  [s-01 plan](guides/s-01-ssh-deployment-log.md#next-steps-updated-2026-12-17).
+- **Self-hosted CI runner** (`services.luxnix.ciRunner`): a GitHub Actions
+  runner in an isolated NixOS container, enabled on s-01. It starts only after
+  a one-time registration token is placed; no workflow uses it yet. See
+  [continuous integration](ci.md#self-hosted-runner-on-s-01).
+
+## 2026-12-17 (hotfix) — LX-Annotate 1.9.4, Claude Code 2.1.332, Proton and Obsidian
 
 - **LX-Annotate 1.9.4 is the default wheel** for every host in wheel mode, and
   gc-06 gates switches on its live acceptance check
@@ -19,14 +38,6 @@
   ([PR #179](https://github.com/wg-lux/luxnix/pull/179)). Proton Authenticator
   joined the `custom_packages.protonmail` bundle, which also installs Proton
   Mail Bridge and Planify. Obsidian is a system-wide machine package.
-- **s-01 runs LX-Annotate** for the `university_hospital_wuerzburg` center
-  (wheel mode, CPU video encoding; NVIDIA PRIME stays off) once it is switched.
-  Hub transfer follows later; see the
-  [s-01 plan](guides/s-01-ssh-deployment-log.md#next-steps-updated-2026-12-17).
-- **Self-hosted CI runner** (`services.luxnix.ciRunner`): a GitHub Actions
-  runner in an isolated NixOS container, enabled on s-01. It starts only after
-  a one-time registration token is placed; no workflow uses it yet. See
-  [continuous integration](ci.md#self-hosted-runner-on-s-01).
 - **Documentation:** a [best practices](best-practices.md) page with everyday
   workflows and examples, a fleet-wide [deployment log](deployment-log.md),
   navigation grouped by task, and corrected deployment steps now that h-01 is
