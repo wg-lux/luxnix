@@ -14,7 +14,7 @@
 | SSH | Over the VPN (`172.16.255.11`) and, temporarily, the local network (`192.168.178.0/24`) |
 | Permanent host key | `SHA256:bkn5U2…LKM`, confirmed at the console 2026-12-19 and registered in `conf/ssh-host-keys/known_hosts` |
 | AGLNet VPN client | Enrolled 2026-12-19: `172.16.255.11`, certificate serial `8FA3A06F363D17D86605BE03E80FE884` ([issue #177](https://github.com/wg-lux/luxnix/issues/177), [PR #199](https://github.com/wg-lux/luxnix/pull/199)) |
-| LX-Annotate | Configuration active since 2026-12-19 (`7f4f6efa`); service inactive: no application master key, no `luxnix-app-storage` volume, no `keycloak.env` or `hub-pki` files |
+| LX-Annotate | Configuration active since 2026-12-19 (`7f4f6efa`); service inactive: no application master key, no `keycloak.env` or `hub-pki` files. Data lives on the encrypted root (boot-LUKS layout) |
 | CI runner | Container configured and enabled; skipped until a registration token exists (step 9) |
 | Managed secrets | Not synced; needs the controller vault on gs-02. `managed-secrets-setup` fails at the LX-Annotate master key |
 | Client account | `client-user` created 2026-12-19; the password was chosen by the operator and its hash staged at the console |
@@ -103,7 +103,7 @@ Times are CET. All steps so far are read-only.
 | --- | --- | --- | --- |
 | 00:05 | gc-06 → s-01 (LAN) | SSH after the console rebuild with `ssh.network.lanSources` (generation `system-2`). Task 1.1 checks over SSH: `/proc/cmdline`, `swapon --show`, `systemctl --failed`, `ip -4 addr` | No `resume=`, one 6.2 GiB `zram0`, 0 failed units, `eno1` 192.168.178.41/24. No `/etc/openvpn` and no `~/dev/luxnix` yet |
 | 00:05 | gc-06 | Compared s-01's host key with gc-06's `known_hosts` | `SHA256:bkn5U2SjfJW0vEaxnYnDlodf/3tOJvcaeldbW1WfLKM` in both. **Console confirmation (task 1.2) still open** |
-| 00:06 | gc-06 → gs-02 (VPN) | Read controller state | Checkout `~/dev/luxnix` on branch `lx-annotate_ollama` (`bd4f692c`), clean, `.env` present. **No `~/.lxv` and no `~/.lxv.key`: no controller vault exists** |
+| 00:06 | gc-06 → gs-02 (VPN) | Read controller state | Checkout `~/dev/luxnix` on branch `lx-annotate_ollama` (`bd4f692c`), clean, `.env` present. **No `~/.lxv` and no `~/.lxv.key` on gs-02.** Correction 2026-12-19: the controller vault exists on gc-06 (`~/.lxv`, key from 2025-10-12), with PSKs and deploy folders for all 18 inventory hosts including s-01 |
 | 00:08 | gc-06 → h-01 (VPN) | SSH to `172.16.255.1` | Refused: host key changed. gc-06's entry for that address is old s-01's (it held `172.16.255.1` before). Not accepted |
 | 00:09 | gc-06 | `ssh-keyscan` of h-01 over the public address `178.104.136.182` and over the VPN | Same key over both paths: `SHA256:HaTXNIWy1SMJMwJom85oEOgjVHaCJ79zk+x+P6URgYk`. h-01 is not in `conf/ssh-host-keys/known_hosts`. **Hetzner console confirmation still open** |
 | 00:10 | gc-06, gs-02 | Searched for an EasyRSA PKI (user-readable paths) | None. gs-02's `/var/lib/luxnix-vault-pki` is the Vault TLS PKI, not AGLNet |
@@ -142,8 +142,9 @@ Times are CET.
 | before 19:54 | s-01 console | Operator chose the `client-user` password; `mkpasswd -m yescrypt` into `/var/lib/luxnix-account/client-password.hash`, copied to `/etc/secrets/vault/SCRT_client_user_password_hash`, both root 0400 | Hash staged; the password was not recorded here |
 | 19:54 | s-01 console | `nh os switch .` | Activated `lj2m5vk6…`; ended with status 4 (failed units) |
 | 19:55 | s-01 console | `sudo nixos-rebuild switch --flake .#s-01` | Same system, generation `system-4` (boot default); status 4 again |
-| after | gc-06 → s-01 (VPN) | Read-only checks: running system and revision, failed units, service states | Revision `7f4f6efa`. Failed: `managed-secrets-setup`, which refuses to generate `lx_annotate_master_key` on this boot-LUKS host. `lx-annotate` inactive (dependency). `container@ci-runner` skipped: no `/var/lib/luxnix-ci-runner/registration-token`. `/var/lib/luxnix-app-storage` does not exist. `/etc/secrets/vault` has no `keycloak.env` and no `hub-pki/`. `openvpn-aglnet` and `sshd` active, `tun0` 172.16.255.11 |
-| after | operator, gc-06 | Decided how s-01 gets the missing pieces | Master key: created once by hand at the console after the storage is set up ([step 1a](#step-1a-first-lx-annotate-application-master-key-console-prepared-2026-12-19-not-run)); sops is not used. Opened [issue #203](https://github.com/wg-lux/luxnix/issues/203) (create `luxnix-secrets` and `luxnix-app-storage` on s-01) and [issue #204](https://github.com/wg-lux/luxnix/issues/204) (documented path for first-time credentials on installed hosts) |
+| after | gc-06 → s-01 (VPN) | Read-only checks: running system and revision, failed units, service states | Revision `7f4f6efa`. Failed: `managed-secrets-setup`, which refuses to generate `lx_annotate_master_key` on this boot-LUKS host. `lx-annotate` inactive (dependency). `container@ci-runner` skipped: no `/var/lib/luxnix-ci-runner/registration-token`. `/var/lib/luxnix-app-storage` does not exist (expected on boot-LUKS, see below). `/etc/secrets/vault` has no `keycloak.env` and no `hub-pki/`. `openvpn-aglnet` and `sshd` active, `tun0` 172.16.255.11 |
+| after | operator, gc-06 | Decided how s-01 gets the missing pieces | Master key: created once by hand at the console ([step 1a](#step-1a-first-lx-annotate-application-master-key-console-prepared-2026-12-19-not-run)); sops is not used. Opened [issue #203](https://github.com/wg-lux/luxnix/issues/203) (create `luxnix-secrets` and `luxnix-app-storage` on s-01; closed the same day: boot-LUKS hosts do not use these containers, the data lives on the encrypted root) and [issue #204](https://github.com/wg-lux/luxnix/issues/204) (documented path for first-time credentials on installed hosts) |
+| later | gc-06 | Checked gs-02 for a controller vault, then gc-06 | gs-02 has no `~/.lxv`; it runs the HashiCorp Vault server, which is unrelated. gc-06 holds the controller vault (`~/.lxv`, key from 2025-10-12) covering all 18 inventory hosts including s-01. Step 6.2 is on hold: `vault-bootstrap` on gs-02 would create a second vault |
 
 gc-06's running generation does not have s-01's new `known_hosts` entry yet. The checks over
 the VPN pinned the key already verified for the LAN address (`HostKeyAlias=192.168.178.41`,
@@ -200,14 +201,15 @@ never replaces a key that encrypts existing data. The sops route
 documented first-key path is tracked in
 [issue #204](https://github.com/wg-lux/luxnix/issues/204).
 
-**Run this only after [issue #203](https://github.com/wg-lux/luxnix/issues/203):** the
-key belongs in `/etc/secrets/vault` inside the encrypted `luxnix-secrets` volume. A key
-written to the plain directory now would end up below the bind mount and hidden.
+s-01 uses the boot-LUKS layout: `/etc/secrets/vault` and `/var/lib/lx-annotate` live
+directly on the encrypted root (`cryptroot`). The `luxnix-secrets` and `luxnix-app-storage`
+containers in the configuration only apply to the legacy container layout and are not
+created on this host.
 
 1. Check the preconditions. Stop if any check fails:
 
    ```bash
-   mountpoint /etc/secrets/vault                 # must print "is a mountpoint"
+   findmnt -n -o SOURCE --target /etc/secrets/vault   # must be /dev/mapper/cryptroot
    sudo test ! -e /etc/secrets/vault/lx_annotate_master_key && echo "no key yet"
    sudo find /var/lib/lx-annotate -mindepth 1 -maxdepth 1 | head   # expect no application data
    systemctl is-active lx-annotate.service       # must not be active
@@ -331,9 +333,9 @@ On the VPN server, the address must be reserved before s-01 connects
    (`lx-annotate_ollama`). Decided 2026-12-19: move it to `~/luxnix`, the
    configured path ([todo](https://github.com/wg-lux/luxnix/blob/main/docs/tasks/todo.md)), and use `prototype` or
    `main` there.
-2. Create the controller vault **once** (operator confirmation):
-   `devenv shell vault-bootstrap --local-hostname gs-02`. Back up `~/.lxv.key`
-   offline. Never create a second vault elsewhere.
+2. **On hold (2026-12-19):** the controller vault already exists on gc-06. Do **not**
+   run `vault-bootstrap` on gs-02: it would create a second vault. Making gs-02 the
+   controller means moving the existing vault, which has no documented procedure yet.
 3. Import the s-01 admin password that was typed at installation, validate it
    and export it, following the
    [controller workflow](https://github.com/wg-lux/luxnix/blob/main/docs/admin-passwords.md#controller-workflow)

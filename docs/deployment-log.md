@@ -60,16 +60,16 @@ key fingerprints and certificate fingerprints are fine.
   stops at `lx_annotate_master_key_local`. On hosts with the boot-LUKS layout
   the configuration refuses to generate an application master key on purpose
   ("restore the existing key before startup"). `lx-annotate` is inactive
-  (dependency failed). The application volume `luxnix-app-storage` has not been
-  created. `keycloak.env` and `hub-pki/*` are missing. `container@ci-runner` is
+  (dependency failed). `keycloak.env` and `hub-pki/*` are missing. `container@ci-runner` is
   skipped because there is no registration token yet (step 9).
   `openvpn-aglnet` and `sshd` active, `tun0` 172.16.255.11, `client-user` exists.
-- **Follow-up:** create the encrypted storage
-  ([#203](https://github.com/wg-lux/luxnix/issues/203)), then the first
-  application master key by hand (operator decision; steps prepared in the s-01
-  log, step 1a; a documented path is
-  [#204](https://github.com/wg-lux/luxnix/issues/204)); controller vault and
-  secret sync from gs-02; register the CI runner. The `clientCredential` check runs before activation
+- **Follow-up:** the first application master key by hand (operator
+  decision; steps prepared in the s-01 log, step 1a; a documented path is
+  [#204](https://github.com/wg-lux/luxnix/issues/204)); secret sync from the
+  controller; register the CI runner. Correction the same day: the missing
+  `luxnix-app-storage` is expected. On boot-LUKS hosts the application data
+  lives on the encrypted root, and the containers are not used (#203 closed).
+  The controller vault exists on gc-06, not gs-02. The `clientCredential` check runs before activation
   copies the hash from the vault folder, so on a host that has never had a
   `client-user` account the hash has to be staged by hand. Details:
   [s-01 log](guides/s-01-ssh-deployment-log.md#action-log-2026-12-19-switch-to-prototype).
