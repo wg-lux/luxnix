@@ -31,40 +31,44 @@ in
       pkgs.e2fsprogs
     ];
     # The activation guest exercises these dependencies only after the final boot.
-    systemd.timers.lx-annotate-start-retry.wantedBy = lib.mkIf deferStart (lib.mkForce [ ]);
-    systemd.timers.lx-annotate-start-retry.timerConfig = {
-      OnBootSec = lib.mkForce "2s";
-      OnUnitActiveSec = lib.mkForce "3s";
-      RandomizedDelaySec = lib.mkForce "0";
-      AccuracySec = "100ms";
-    };
-    systemd.services = {
-      lx-annotate-start-retry.postStart = "echo tick >> /run/ticks";
-      lx-prerequisites = {
-        # Accelerated sweeps can queue one job per consumer.
-        startLimitIntervalSec = 0;
+    systemd = {
+      timers.lx-annotate-start-retry = {
+        wantedBy = lib.mkIf deferStart (lib.mkForce [ ]);
+        timerConfig = {
+          OnBootSec = lib.mkForce "2s";
+          OnUnitActiveSec = lib.mkForce "3s";
+          RandomizedDelaySec = lib.mkForce "0";
+          AccuracySec = "100ms";
+        };
+      };
+      services = {
+        lx-annotate-start-retry.postStart = "echo tick >> /run/ticks";
+        lx-prerequisites = {
+          # Accelerated sweeps can queue one job per consumer.
+          startLimitIntervalSec = 0;
+          serviceConfig = {
+            Type = "oneshot";
+            LoadCredential = "token:/run/delivery";
+          };
+          script = ''
+            test "$(stat -c %s "$CREDENTIALS_DIRECTORY/token")" = 32
+            echo checked >> /run/credentials-checked
+            ${pkgs.util-linux}/bin/findmnt -rn --mountpoint /srv/lx --source /dev/mapper/lx
+            ${pkgs.cryptsetup}/bin/cryptsetup status lx | grep -q LUKS2
+          '';
+        };
+      }
+      // lib.genAttrs consumers (name: {
+        wantedBy = lib.optionals (!deferStart) [ "multi-user.target" ];
+        requires = [ "lx-prerequisites.service" ];
+        after = [ "lx-prerequisites.service" ];
         serviceConfig = {
           Type = "oneshot";
-          LoadCredential = "token:/run/delivery";
+          RemainAfterExit = true;
         };
-        script = ''
-          test "$(stat -c %s "$CREDENTIALS_DIRECTORY/token")" = 32
-          echo checked >> /run/credentials-checked
-          ${pkgs.util-linux}/bin/findmnt -rn --mountpoint /srv/lx --source /dev/mapper/lx
-          ${pkgs.cryptsetup}/bin/cryptsetup status lx | grep -q LUKS2
-        '';
-      };
-    }
-    // lib.genAttrs consumers (name: {
-      wantedBy = lib.optionals (!deferStart) [ "multi-user.target" ];
-      requires = [ "lx-prerequisites.service" ];
-      after = [ "lx-prerequisites.service" ];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-      };
-      script = "echo started >> /run/${name}.starts";
-    });
+        script = "echo started >> /run/${name}.starts";
+      });
+    };
   };
 
   testScript = ''
