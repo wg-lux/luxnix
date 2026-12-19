@@ -64,6 +64,9 @@ entrypoints:
   - name: branch-policy
     file: .github/workflows/branch-policy.yml
     purpose: Restrict pull requests to main to release sources.
+  - name: daily-promotion
+    file: .github/workflows/promote.yml
+    purpose: Fast-forward main daily to the newest tested prototype commit; never versions, publishes or deploys by itself.
   - name: coordinator-ci
     file: .github/workflows/coordinator.yml
     purpose: Check Go races and lease safety on changes and audit the coordinator nightly.
