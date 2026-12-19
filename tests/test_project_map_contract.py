@@ -291,12 +291,14 @@ def test_readme_inspection_links_to_canonical_host_workflows() -> None:
     assert "deploy-new-host" not in workflows
     assert "nixos-anywhere --" not in inspection
     guide = (REPO_ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
+    # Clinical hosts need verified root encryption, so the guide asks for the
+    # encryption workflow before host discovery, validation and builds.
     ordered_workflows = (
+        "prepare-root-encryption",
         "discover-hosts",
         "validate-host",
         "build-host",
         "check-connectivity",
-        "prepare-root-encryption",
     )
 
     command_positions = [

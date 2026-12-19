@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import shlex
 import subprocess
 from pathlib import Path
 from typing import Any, cast
@@ -444,7 +445,7 @@ def test_streamable_migration_requires_a_host_before_migration_options() -> None
     assert missing_host.returncode == 2
     assert "target host is required" in missing_host.stderr
     assert help_result.returncode == 0
-    assert "<host>" in help_result.stdout
+    assert "<inventory-host>" in help_result.stdout
     assert option_as_host.returncode == 2
     assert "not a migration option" in option_as_host.stderr
 
@@ -454,7 +455,11 @@ def test_streamable_migration_executes_only_the_deployed_system_command() -> Non
         encoding="utf-8"
     )
 
-    assert "exec ssh -t" in script
+    # The destination is pinned to the reviewed host key, and SSH receives one
+    # shell-quoted command string.
+    assert "pinned_ssh_destination(Path.cwd(), host)" in script
+    assert 'os.execvp("ssh", ["ssh", "-t", *destination, command])' in script
+    assert "shlex.join(" in script
     assert (
         "/run/current-system/sw/bin/lx-annotate-migrate-video-streamable-storage"
         in script
@@ -497,9 +502,17 @@ exit 17
 
     assert result.returncode == 17
     arguments = capture_file.read_text(encoding="utf-8").splitlines()
-    assert arguments[:2] == ["-t", "gc-10"]
-    assert arguments[-3:] == [
-        "lx-annotate-streamable-migration",
+    assert arguments[0] == "-t"
+    assert "-oStrictHostKeyChecking=yes" in arguments
+    assert arguments[-2].startswith("admin@")
+    assert shlex.split(arguments[-1]) == [
+        "sudo",
+        "-u",
+        "endoreg-service-user",
+        "-g",
+        "endoreg-service",
+        "--",
+        "/run/current-system/sw/bin/lx-annotate-migrate-video-streamable-storage",
         "--dry-run",
         "--processed-only",
     ]

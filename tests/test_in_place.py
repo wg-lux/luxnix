@@ -155,7 +155,7 @@ def test_operator_is_told_to_back_up_and_nothing_says_erase(capsys):
     setup.show_target(spec())
     output = capsys.readouterr().out
     assert "Hardware failure can damage data" in output
-    assert "The target disk is preserved in place" in output
+    assert "Keep existing data. Encryption changes the selected disk in place." in output
     assert "erases" not in output
 
 
