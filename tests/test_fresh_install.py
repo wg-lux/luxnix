@@ -229,6 +229,7 @@ def test_inspect_dispatch_does_not_enter_migration(monkeypatch):
     assert calls == [["--inspect", "gc-02"]]
 
 
+@pytest.mark.nix_eval  # migration.evaluate runs nix eval
 def test_current_host_credential_contract_evaluates():
     # Exercise the actual Nix option graph: retired application LUKS options
     # previously made every annotation-host plan fail during evaluation.
@@ -495,6 +496,7 @@ def test_fresh_children_inherit_global_and_stable_state_locks(recovery, monkeypa
     assert [args[0] for args in calls] == ["/disko", "nixos-install"]
 
 
+@pytest.mark.nix_eval  # migration.evaluate runs nix eval
 def test_gc10_both_installation_workflows_evaluate():
     config = migration.evaluate(Path(__file__).resolve().parents[1], "gc-10")
     assert len(config["disks"]) == 2

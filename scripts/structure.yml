@@ -56,6 +56,12 @@ entrypoints:
   - name: test-baseline
     file: check-test-baseline.py
     purpose: Fail CI only on Python test failures that are not in tests/ci-known-failures.txt.
+  - name: ci-lane-selection
+    file: ci-changes.py
+    purpose: Skip the Nix CI lanes on pull requests that change only documentation.
+  - name: ci-test-durations
+    file: ci-test-durations.py
+    purpose: Write tests/ci-durations.json from Nix test shard JUnit reports to rebalance shards.
   - name: manual-operation-catalog
     file: manual-operations.yml
     purpose: Inspect manual operation catalog ownership and interfaces.

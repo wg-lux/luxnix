@@ -66,3 +66,11 @@ def encrypted_test_storage(monkeypatch):
 
     monkeypatch.setattr(secret_storage, "_probe", probe)
     monkeypatch.setattr(secret_storage, "_require_protected_swap", lambda: None)
+
+
+# CI lanes (--lane fast|nix, --shard K/N); see tests/ci_lanes.py.
+from tests.ci_lanes import (  # noqa: E402,F401
+    pytest_addoption,
+    pytest_collection_modifyitems,
+    pytest_configure,
+)

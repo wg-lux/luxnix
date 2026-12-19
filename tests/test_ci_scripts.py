@@ -25,6 +25,8 @@ def load(name: str):
 baseline = load("check-test-baseline")
 flake_eval = load("flake-eval")
 
+from tests import ci_lanes  # noqa: E402
+
 
 @pytest.mark.parametrize(
     ("node_id", "key"),
@@ -144,3 +146,190 @@ def test_shards_partition_the_targets(monkeypatch: pytest.MonkeyPatch) -> None:
     ]
     shards = [targets[k::3] for k in range(3)]
     assert sorted(t.label for shard in shards for t in shard) == sorted(t.label for t in targets)
+
+
+def test_partial_reports_do_not_flag_entries_run_elsewhere(tmp_path: Path) -> None:
+    known = "tests/test_x.py::test_b\ntests/test_x.py::test_elsewhere\n"
+    result = run_baseline(tmp_path, PASS_B, known, "--partial")
+    assert result.returncode == 0
+    assert "Known failure passed::tests/test_x.py::test_b" in result.stdout
+    assert "Baseline entry not run" not in result.stdout
+    new = run_baseline(tmp_path, ERROR_C, known, "--partial")
+    assert new.returncode == 1
+
+
+ci_changes = load("ci-changes")
+ci_durations = load("ci-test-durations")
+
+
+@pytest.mark.parametrize(
+    ("event", "changed", "nix"),
+    [
+        ("pull_request", ["docs/ci.md", "README.md", "modules/x/README.md"], False),
+        ("pull_request", ["mkdocs.yaml", ".github/ISSUE_TEMPLATE/bug.yml"], False),
+        ("pull_request", ["docs/ci.md", "modules/nixos/x.nix"], True),
+        ("pull_request", ["tests/test_x.py"], True),
+        ("pull_request", ["docs/assets/script.py"], False),
+        ("pull_request", [], True),
+        ("pull_request", None, True),
+        ("push", ["docs/ci.md"], True),
+        ("schedule", None, True),
+        ("workflow_dispatch", None, True),
+    ],
+)
+def test_only_documentation_pull_requests_skip_nix_lanes(
+    event: str, changed: list[str] | None, nix: bool
+) -> None:
+    assert ci_changes.needs_nix(event, changed)[0] is nix
+
+
+def test_lane_selection_reads_the_pull_request_diff(tmp_path: Path) -> None:
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+            cwd=tmp_path, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    git("init", "-q")
+    (tmp_path / "flake.nix").write_text("{}\n")
+    git("add", "."), git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/a.md").write_text("a\n")
+    git("add", "."), git("commit", "-qm", "docs")
+    docs = git("rev-parse", "HEAD")
+    (tmp_path / "flake.nix").write_text("{ }\n")
+    git("add", "."), git("commit", "-qm", "code")
+    code = git("rev-parse", "HEAD")
+
+    def select(*args: str) -> str:
+        return subprocess.run(
+            [sys.executable, str(REPO_ROOT / "scripts/ci-changes.py"), *args],
+            cwd=tmp_path, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    assert select("--event", "pull_request", "--base", base, "--head", docs) == "nix=false"
+    assert select("--event", "pull_request", "--base", base, "--head", code) == "nix=true"
+    assert select("--event", "pull_request", "--base", base, "--head", "0" * 40) == "nix=true"
+    assert select("--event", "push") == "nix=true"
+
+
+def test_durations_map_junit_classnames_back_to_node_ids(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "tests/lx-annotate").mkdir(parents=True)
+    (tmp_path / "tests/lx-annotate/test_a.py").write_text("")
+    monkeypatch.chdir(tmp_path)
+    report = junit(
+        tmp_path,
+        '<testcase classname="tests.lx-annotate.test_a" name="test_b[x.y]" time="12.345"/>'
+        '<testcase classname="tests.lx-annotate.test_a.TestC" name="test_d" time="0.5"/>',
+    )
+    assert ci_durations.read([report]) == {
+        "tests/lx-annotate/test_a.py::TestC::test_d": 0.5,
+        "tests/lx-annotate/test_a.py::test_b[x.y]": 12.35,
+    }
+
+
+def test_tracked_durations_name_collected_node_ids() -> None:
+    durations = ci_lanes.read_durations()
+    assert all("::" in node_id and node_id.split("::")[0].endswith(".py") for node_id in durations)
+    assert all(seconds >= 0 for seconds in durations.values())
+
+
+def test_nix_shards_keep_files_together_and_balance_by_duration() -> None:
+    node_ids = [f"tests/test_{name}.py::test_{index}" for name in "abcde" for index in range(3)]
+    durations = {"tests/test_a.py::test_0": 100.0, "tests/test_b.py::test_1": 60.0}
+    shards = ci_lanes.assign_shards(node_ids, 3, durations)
+    for name in "abcde":
+        assert len({shards[f"tests/test_{name}.py::test_{index}"] for index in range(3)}) == 1
+    assert shards["tests/test_a.py::test_0"] != shards["tests/test_b.py::test_0"]
+    assert set(shards.values()) == {1, 2, 3}
+    assert ci_lanes.assign_shards(node_ids, 3, durations) == shards
+
+
+@pytest.mark.parametrize(("value", "parsed"), [("1/1", (1, 1)), ("6/6", (6, 6))])
+def test_lane_shard_values(value: str, parsed: tuple[int, int]) -> None:
+    assert ci_lanes.parse_shard(value) == parsed
+
+
+@pytest.mark.parametrize("value", ["0/4", "5/4", "x"])
+def test_invalid_lane_shards_are_rejected(value: str) -> None:
+    with pytest.raises(pytest.UsageError):
+        ci_lanes.parse_shard(value)
+
+
+LANE_SAMPLES = '''
+import functools
+import subprocess
+
+
+@functools.lru_cache(maxsize=None)
+def evaluate(expression):
+    return subprocess.run(["nix", "eval", "--expr", expression])
+
+
+def build(attribute):
+    return subprocess.run(f"nix build {attribute}", shell=True)
+
+
+class Helper:
+    @staticmethod
+    def run():
+        return evaluate("1")
+
+
+def direct_list():
+    subprocess.run(["nix", "eval", ".#x"])
+
+
+def direct_string():
+    build(".#y")
+
+
+def through_cached_helper():
+    assert evaluate("{}") is not None
+
+
+def through_class():
+    Helper.run()
+
+
+def describes_command_only(commands):
+    assert commands[0] == ["nix", "copy", "--to", "file:///x"]
+    assert "nix eval" in "see nix eval"
+
+
+def unrelated():
+    subprocess.run(["bash", "-c", "echo nix"])
+'''
+
+
+@pytest.fixture
+def lane_samples(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    path = tmp_path / "lane_samples.py"
+    path.write_text(LANE_SAMPLES)
+    monkeypatch.setattr(ci_lanes, "TESTS_ROOT", tmp_path)
+    ci_lanes._function_starts_nix.cache_clear()
+    ci_lanes._scan_function.cache_clear()
+    spec = importlib.util.spec_from_file_location("lane_samples", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    yield module
+    ci_lanes._function_starts_nix.cache_clear()
+    ci_lanes._scan_function.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("name", "starts_nix"),
+    [
+        ("direct_list", True),
+        ("direct_string", True),
+        ("through_cached_helper", True),
+        ("through_class", True),
+        ("describes_command_only", False),
+        ("unrelated", False),
+    ],
+)
+def test_lane_detection_follows_helpers_and_ignores_assertions(
+    lane_samples, name: str, starts_nix: bool
+) -> None:
+    assert ci_lanes._function_starts_nix(getattr(lane_samples, name)) is starts_nix

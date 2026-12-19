@@ -222,31 +222,56 @@ def test_ci_runs_full_evaluation_and_python_contracts_on_pull_requests() -> None
     assert "scripts/nix-quality.py --json" in workflow
     assert "workflow_dispatch" in workflow
     jobs = yaml.safe_load(workflow)["jobs"]
+    # Only documentation-only pull requests skip the Nix lanes.
+    changes = jobs["changes"]
+    select = next(step for step in changes["steps"] if "ci-changes.py" in step.get("run", ""))
+    assert changes["outputs"]["nix"] == "${{ steps.select.outputs.nix }}"
+    assert select["env"]["EVENT"] == "${{ github.event_name }}"
+    nix_selected = "needs.changes.outputs.nix == 'true'"
     # Full evaluation runs in shards; "Full flake evaluation" requires all of them.
     shards = jobs["flake-eval"]
-    assert "if" not in shards
+    assert shards["needs"] == "changes"
+    assert shards["if"] == nix_selected
     assert shards["strategy"]["matrix"]["shard"] == [1, 2, 3, 4]
     assert shards["strategy"]["fail-fast"] is False
     assert shards["timeout-minutes"] > 0
     shard_run = next(step["run"] for step in shards["steps"] if "run" in step)
     assert 'scripts/flake-eval.py --shard "$SHARD/4"' in shard_run
+    # Tests that start nix run in their own shards; the Python job runs the rest.
+    nix_tests = jobs["nix-tests"]
+    assert nix_tests["needs"] == "changes"
+    assert nix_tests["if"] == nix_selected
+    assert nix_tests["strategy"]["fail-fast"] is False
+    shard_count = len(nix_tests["strategy"]["matrix"]["shard"])
+    nix_run = next(step["run"] for step in nix_tests["steps"] if "run" in step)
+    assert f'--lane nix --shard "$SHARD/{shard_count}"' in nix_run
+    assert "tests feature-tracking/test_tracker.py" in nix_run
+    for summary, lane in (("full", "flake-eval"), ("nix-tests-summary", "nix-tests")):
+        assert jobs[summary]["needs"] == ["changes", lane]
+        assert jobs[summary]["if"] == "always()"
+        assert jobs[summary]["timeout-minutes"] > 0
+        check = jobs[summary]["steps"][0]
+        assert check["env"]["RESULT"] == f"${{{{ needs.{lane}.result }}}}"
+        assert '"$SELECTED" != "success"' in check["run"]
+        assert '"$RESULT" != "success"' in check["run"]
     assert jobs["full"]["name"] == "Full flake evaluation"
-    assert jobs["full"]["needs"] == "flake-eval"
-    assert jobs["full"]["if"] == "always()"
-    assert jobs["full"]["timeout-minutes"] > 0
+    assert jobs["nix-tests-summary"]["name"] == "Nix contract tests"
     python_job = jobs["python"]
     assert "if" not in python_job
     run = next(step["run"] for step in python_job["steps"] if "run" in step)
     assert "uv run --locked pytest" in run
-    assert "tests feature-tracking/test_tracker.py" in run
-    baseline = next(
-        step for step in python_job["steps"] if "check-test-baseline.py" in step.get("run", "")
-    )
-    assert baseline["if"] == "always()"
-    assert "tests/ci-known-failures.txt" in baseline["run"]
-    artifact = python_job["steps"][-1]
-    assert artifact["if"] == "always()"
-    assert artifact["with"]["path"] == "luxnix-python-junit.xml"
+    assert "tests feature-tracking/test_tracker.py --lane fast" in run
+    for job in (python_job, nix_tests):
+        baseline = next(
+            step for step in job["steps"] if "check-test-baseline.py" in step.get("run", "")
+        )
+        assert baseline["if"] == "always()"
+        assert "tests/ci-known-failures.txt" in baseline["run"]
+        assert "--partial" in baseline["run"]
+        artifact = job["steps"][-1]
+        assert artifact["if"] == "always()"
+    assert python_job["steps"][-1]["with"]["path"] == "luxnix-python-junit.xml"
+    assert nix_tests["steps"][-1]["with"]["path"] == "luxnix-nix-tests-junit.xml"
     mcp_job = jobs["mcp"]
     assert "if" not in mcp_job
     mcp_run = next(step for step in mcp_job["steps"] if "run" in step)
