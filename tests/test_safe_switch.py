@@ -456,9 +456,11 @@ def test_annotate_ci_runs_only_by_dispatch_on_a_clean_current_main(tmp_path):
     assert git("rev-parse", "HEAD", repo=checkout) == revision
     assert execute(digest) == f"apply {digest}"
     execute("not-a-digest", success=False)
+    # A dirty controller checkout stops the run, with main still current.
+    (checkout / "stray").touch()
+    execute(digest, success=False)
+    (checkout / "stray").unlink()
+    assert execute(digest) == f"apply {digest}"
     # A newer main than the dispatched commit stops the run.
     commit("third")
     execute(digest, success=False)
-    # A dirty controller checkout stops the run.
-    (checkout / "stray").touch()
-    execute(sha=git("rev-parse", "HEAD"), success=False)
