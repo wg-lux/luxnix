@@ -68,6 +68,72 @@ listed.
    shutdown signal" (exit code 143) ran out of memory or was cancelled; rerun
    it once, and report it if it repeats.
 
+## Self-hosted runner on s-01
+
+s-01 carries a GitHub Actions runner for jobs that are too large for hosted
+runners, such as full system builds and NixOS VM tests. It is configured but
+**no workflow uses it yet**.
+
+**Isolation.** The repository is public and s-01 also holds VPN keys,
+centrally managed secrets and LX-Annotate data. The runner therefore runs in a
+NixOS container (`services.luxnix.ciRunner`,
+`modules/nixos/services/ci-runner`):
+
+- Private network with NAT to the internet only. Traffic from the container to
+  private ranges (VPN, LAN, loopback, link-local) and to the host itself is
+  dropped.
+- No host directories are mounted except the read-only registration token.
+  Host secrets under `/etc/secrets` and `/var/lib` are not visible.
+- `nix build` in a job uses the host's Nix daemon (container store is
+  read-only). Downloads with a fixed hash run in the host network, so the
+  host's build users (`nixbld`) may reach only DNS and public addresses.
+- The container is limited to 10 GiB of memory and half the default CPU weight,
+  so LX-Annotate keeps priority.
+- s-01 does not route between LAN and VPN even though NAT enables forwarding.
+
+**Register the runner once** (repository administrator, then s-01 operator):
+
+1. On GitHub: *Settings → Actions → Runners → New self-hosted runner*. Copy only
+   the token from the `--token` line. It expires after one hour.
+2. On s-01, write it without echoing it to the terminal history:
+
+   ```bash
+   sudo install -d -m 0700 -o root -g root /var/lib/luxnix-ci-runner
+   sudo sh -c 'umask 077; cat > /var/lib/luxnix-ci-runner/registration-token'
+   # paste the token, press Enter, then Ctrl-D
+   sudo systemctl start container@ci-runner
+   ```
+
+3. Check: `sudo machinectl list` shows `ci-runner`, and the runner `s-01`
+   appears as *Idle* on GitHub with the labels `self-hosted`, `Linux`, `X64`,
+   `luxnix` and `s-01`.
+
+Leave the token file in place. The runner keeps its own credential after
+registration and the expired token is useless. Without the file the container
+does not start (its unit requires the path). To register again, for example
+after removing the runner on GitHub, replace the file with a new token and
+restart `container@ci-runner`.
+
+**Before a workflow uses it:**
+
+- *Settings → Actions → General*: keep "Require approval for all outside
+  collaborators". Never run fork pull requests on this runner.
+- Select it only in jobs that run on `push` to `prototype` or `main`, or on
+  pull requests from branches of this repository:
+
+  ```yaml
+  jobs:
+    vm-tests:
+      if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+      runs-on: [self-hosted, luxnix, s-01]
+  ```
+
+- gs-01 as a second runner is tracked in `docs/tasks/todo.md`.
+
+The registration token is the one secret that is not centrally managed yet:
+the controller vault only generates passwords and cannot hold tokens issued by
+GitHub. It is short-lived, so it is placed by hand; see the task list.
+
 ## Not covered yet
 
 Required status checks and branch protection, a Nix binary cache for CI, and

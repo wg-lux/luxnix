@@ -4,14 +4,27 @@ template_name: "main"
 
 host_roles:
   custom_packages.protonmail: "true"
+  # Local LX-Annotate for the Wuerzburg center (decided 2026-12-17). s-01 has no
+  # NVIDIA GPU, so it keeps the CPU (libx264) HLS profile. Hub transfer needs the
+  # site defaults that currently live in gpu_client; see docs/tasks/todo.md.
+  endoreg_client.defaultCenterKey: '"university_hospital_wuerzburg"'
   ssh_access.dev_01.enable: "true"
 
 host_services:
+  luxnix.lxAnnotateLocal.runtime.mode: '"wheel"'
+  luxnix.lxAnnotateLocal.runtime.monitoring.enable: "true"
+  # Self-hosted GitHub Actions runner in an isolated container (docs/ci.md).
+  # It starts only after the operator places the one-time registration token.
+  luxnix.ciRunner.enable: "true"
+  luxnix.ciRunner.externalInterface: '"eno1"'
+  luxnix.ciRunner.labels: '[ "luxnix" "s-01" ]'
   # TEMPORARY: SSH from the local wired network until s-01 is enrolled in AGLNet.
   # Remove after the VPN tunnel works (docs/tasks/todo.md, "Revert s-01 LAN SSH").
   ssh.network.lanSources:
     - "192.168.178.0/24"
 host_luxnix:
+  # AMD integrated graphics only; the endoreg-client role would enable NVIDIA PRIME.
+  nvidia_prime.enable: "lib.mkForce false"
   packages.machine:
     - "pkgs.obsidian"
   generic_settings.hostPlatform: '"x86_64-linux"'

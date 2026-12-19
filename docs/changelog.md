@@ -10,6 +10,14 @@
   disagree. On c-01, `client-user`'s `LUXNIX_FLAKE` now points to the admin's
   checkout. See
   [where the checkout lives](best-practices.md#where-the-luxnix-checkout-lives).
+- **s-01 runs LX-Annotate** for the `university_hospital_wuerzburg` center
+  (wheel mode, CPU video encoding; NVIDIA PRIME stays off) once it is switched.
+  Hub transfer follows later; see the
+  [s-01 plan](guides/s-01-ssh-deployment-log.md#next-steps-updated-2026-12-17).
+- **Self-hosted CI runner** (`services.luxnix.ciRunner`): a GitHub Actions
+  runner in an isolated NixOS container, enabled on s-01. It starts only after
+  a one-time registration token is placed; no workflow uses it yet. See
+  [continuous integration](ci.md#self-hosted-runner-on-s-01).
 
 ## 2026-12-17 (hotfix) — LX-Annotate 1.9.4, Claude Code 2.1.332, Proton and Obsidian
 
