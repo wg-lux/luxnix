@@ -16,7 +16,7 @@
   ];
 
   roles = {
-    aglnet.client.enable = lib.mkForce false;
+    aglnet.client.enable = true;
     base-server.enable = true;
     common.enable = true;
 

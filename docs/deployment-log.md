@@ -40,6 +40,27 @@ key fingerprints and certificate fingerprints are fine.
 
 ## Entries
 
+### 2026-12-19 s-01: joined the AGLNet VPN
+
+- **Who and where:** operator. Request and install on s-01, signing on gc-06
+  with the agl-root PKI, activation at the s-01 console.
+- **Source:** `feature/s-01-aglnet-client` at `c848d1c1`
+  ([PR #199](https://github.com/wg-lux/luxnix/pull/199)), `prototype` plus the
+  removed `aglnet.client` override.
+- **Command:** wizard 5 → request, 6 → sign, 5 → install;
+  `sudo nixos-rebuild switch --flake .#s-01` at the console; wizard 5 → connect, 7.
+- **Result:** success. Client certificate `CN=s-01`, serial
+  `8FA3A06F363D17D86605BE03E80FE884`, client-only, valid to 2036-12-16; CSR
+  SHA256 compared at s-01 and the CA. s-01 is at `172.16.255.11`.
+- **Checks after:** from gc-06, ping and SSH over the VPN. Host key
+  `SHA256:bkn5U2SjfJW0vEaxnYnDlodf/3tOJvcaeldbW1WfLKM`, same as on the LAN.
+  `openvpn-aglnet` active, `systemctl --failed` empty, s-01 reaches h-01 through
+  the tunnel.
+- **Follow-up:** merge #199 and switch s-01 back to `prototype`;
+  `check-connectivity s-01` from gs-02; register the host key; controller
+  vault and first secret sync; then remove the temporary LAN SSH (#177).
+  Details: [s-01 log](guides/s-01-ssh-deployment-log.md#action-log-2026-12-19-aglnet-enrollment).
+
 ### 2026-12-17 gc-06: lx-annotate downgrade refused
 
 - **Who and where:** operator, at the gc-06 console (`nh os switch`).

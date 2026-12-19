@@ -8,12 +8,12 @@
 
 ## Status
 
-| Item | State (2026-12-17) |
+| Item | State (2026-12-19) |
 | --- | --- |
 | Installation | Done from `64cea8c3`; boots with zram swap, 0 failed units |
-| SSH | From the local network only (`192.168.178.0/24`), temporary |
-| Permanent host key | Seen over SSH; console confirmation open |
-| AGLNet VPN client | Not enrolled; paused ([issue #177](https://github.com/wg-lux/luxnix/issues/177)) |
+| SSH | Over the VPN (`172.16.255.11`) and, temporarily, the local network (`192.168.178.0/24`) |
+| Permanent host key | Same key on the LAN and VPN address (`SHA256:bkn5U2…LKM`); console confirmation open |
+| AGLNet VPN client | Enrolled 2026-12-19: `172.16.255.11`, certificate serial `8FA3A06F363D17D86605BE03E80FE884` ([issue #177](https://github.com/wg-lux/luxnix/issues/177), [PR #199](https://github.com/wg-lux/luxnix/pull/199)) |
 | Managed secrets | Not synced; needs the controller vault on gs-02 |
 | Fleet summary | [Deployment log](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-log.md) |
 
@@ -111,11 +111,28 @@ Before any change: confirm both host keys at their consoles, decide which revisi
 checkout uses (it is on another branch, possibly someone's work), and create the controller
 vault on gs-02 (task 2.3, operator confirmation).
 
+## Action log 2026-12-19: AGLNet enrollment
+
+Times are CET. Steps follow [AGLNet VPN certificates, step by step](aglnet-vpn-certificates.md)
+and task 4 below. Before this, #193 gave h-01 its own server certificate, revoked old s-01's
+server certificate and changed `ccd/s-01` to `172.16.255.11`.
+
+| Time | Where | Action | Result |
+| --- | --- | --- | --- |
+| 16:02 | s-01 | Checkout `~/luxnix` switched to `prototype` (`9b4cc7be`); local log notes stashed. Wizard **5 → request** | `/etc/openvpn/key.key` and `s-01.req` created. CSR SHA256 `37047a354af4d523ab29beb6354d8823be0187f4c05546a8c4066485a62d1cdf` |
+| 16:10 | gc-06 | Request copied over LAN SSH into the agl-root PKI (`~/aglnet-ca/pki`) | The DER SHA256 of the PKI copy equals the value read on s-01 |
+| 16:11 | gc-06 | Wizard **6 → sign** (CA SHA256 `72d4259b…2c7a`) | `CN=s-01`, issuer `CN=agl-root`, serial `8FA3A06F363D17D86605BE03E80FE884`, TLS Web Client Authentication only, valid to 2036-12-16 |
+| — | h-01 | **Reserve not run.** h-01 has no checkout, and the wizard refuses its admin-owned `/etc/openvpn`. `ccd/s-01` was set in #193 to the exact bytes `reserve` writes | `ifconfig-push 172.16.255.11 255.255.255.0` |
+| 16:12 | h-01 → s-01 | `tls.pem` copied with `scp -3` through gc-06; the temporary copy on h-01 was deleted | s-01 `~/tls.pem` 0600 |
+| not recorded | s-01 | `crt.crt` and `ca.pem` from the PKI, staged root-only in `/etc/openvpn/incoming`; wizard **5 → install** | Installed |
+| not recorded | s-01 console | `git switch feature/s-01-aglnet-client` (`c848d1c1`), `sudo nixos-rebuild switch --flake .#s-01`, wizard **5 → connect** and **7** | `tun0` 172.16.255.11 |
+| after | gc-06 | Ping and SSH to `172.16.255.11`; `ssh-keyscan` first | 0% loss, about 18 ms. Host key `SHA256:bkn5U2…LKM`, same as on the LAN. `openvpn-aglnet` active, 0 failed units, s-01 reaches `172.16.255.1` |
+
 ## Open tasks
 
-> **Paused (2026-12-17).** VPN enrollment, the controller vault on gs-02 and the
-> first secret sync wait for a team decision. Track progress in
-> [issue #177](https://github.com/wg-lux/luxnix/issues/177); the steps below stay the plan.
+> **Update 2026-12-19.** Task 4 (VPN enrollment) is done, except step 7. The
+> controller vault on gs-02 and the first secret sync are still open. Track
+> progress in [issue #177](https://github.com/wg-lux/luxnix/issues/177).
 
 Context for all tasks: s-01 used to be the AGLNet OpenVPN server (`172.16.255.1`) and the
 gateway of the `L1` site network (`192.168.179.1`). That role moved to h-01 in a quick
@@ -231,6 +248,9 @@ Rules that apply throughout (from `CLAUDE.md` and the linked docs):
 ### 4. Enroll s-01 in AGLNet ([network architecture](https://github.com/wg-lux/luxnix/blob/main/docs/network-architecture.md#enroll-a-vpn-client))
 
 Command-by-command version: [AGLNet VPN certificates, step by step](aglnet-vpn-certificates.md).
+
+**Done 2026-12-19** except step 7; see the action log. Differences from the plan: the checkout is
+`~/luxnix`, step 3 was replaced by verifying `ccd/s-01`, and the switch used #199's branch.
 
 Order: request on s-01, sign at the CA, reserve on h-01, install on s-01, enable the client, then
 connect. The wizard checks that exactly one `openvpn_host` (h-01) matches `serviceHosts.openvpn`
