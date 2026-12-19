@@ -12,7 +12,7 @@
 | --- | --- |
 | Installation | Done from `64cea8c3`; boots with zram swap, 0 failed units |
 | SSH | Over the VPN (`172.16.255.11`) and, temporarily, the local network (`192.168.178.0/24`) |
-| Permanent host key | Same key on the LAN and VPN address (`SHA256:bkn5U2…LKM`); console confirmation open |
+| Permanent host key | `SHA256:bkn5U2…LKM`, confirmed at the console 2026-12-19 and registered in `conf/ssh-host-keys/known_hosts` |
 | AGLNet VPN client | Enrolled 2026-12-19: `172.16.255.11`, certificate serial `8FA3A06F363D17D86605BE03E80FE884` ([issue #177](https://github.com/wg-lux/luxnix/issues/177), [PR #199](https://github.com/wg-lux/luxnix/pull/199)) |
 | Managed secrets | Not synced; needs the controller vault on gs-02 |
 | Fleet summary | [Deployment log](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-log.md) |
@@ -127,6 +127,7 @@ server certificate and changed `ccd/s-01` to `172.16.255.11`.
 | not recorded | s-01 | `crt.crt` and `ca.pem` from the PKI, staged root-only in `/etc/openvpn/incoming`; wizard **5 → install** | Installed |
 | not recorded | s-01 console | `git switch feature/s-01-aglnet-client` (`c848d1c1`), `sudo nixos-rebuild switch --flake .#s-01`, wizard **5 → connect** and **7** | `tun0` 172.16.255.11 |
 | after | gc-06 | Ping and SSH to `172.16.255.11`; `ssh-keyscan` first | 0% loss, about 18 ms. Host key `SHA256:bkn5U2…LKM`, same as on the LAN. `openvpn-aglnet` active, 0 failed units, s-01 reaches `172.16.255.1` |
+| later | s-01 console, gc-06 | `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` at the console; key added to `conf/ssh-host-keys/known_hosts` (step 2) | Console shows `SHA256:bkn5U2SjfJW0vEaxnYnDlodf/3tOJvcaeldbW1WfLKM`, same as over SSH. The host-key guard activates with the next s-01 build |
 
 ## Open tasks
 
