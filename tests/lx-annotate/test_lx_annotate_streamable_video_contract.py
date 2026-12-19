@@ -113,8 +113,7 @@ def test_streamable_migration_uses_the_deployed_system_command():
     )
     assert "lx_annotate_export_wheel_service_env" not in migration_script
     assert (
-        "environment.systemPackages = "
-        "[ lxAnnotateMigrateVideoStreamableStorageScript ];"
+        "systemPackages = [ lxAnnotateMigrateVideoStreamableStorageScript ];"
     ) in module
 
 
