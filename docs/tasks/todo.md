@@ -97,6 +97,33 @@ Order matters: make the checks trustworthy first, then require them.
   Keep the `services.ssh.network.lanSources` option for the next bootstrap,
   or remove it if no host uses it.
 
+## Checkout locations (sweep 2026-12-19)
+
+Hosts default to `/home/admin/luxnix`
+([best practices](../best-practices.md#where-the-luxnix-checkout-lives)). The
+reachable hosts that differ:
+
+- [ ] **gc-05** and **gs-02**: the checkout is in `~/dev/luxnix` (branch
+  `lx-annotate_ollama`), and `~/luxnix` is missing, so `nh` without a path
+  fails. Decision 2026-12-19: **move the checkout to `~/luxnix`**, keeping the
+  inventory default. Both copies hold local work (gc-05: 7 unpushed commits
+  and 6 stashes; gs-02: 2 stashes and a second worktree), so move them rather
+  than re-clone, after agreeing on it with whoever works there:
+
+  ```bash
+  mv ~/dev/luxnix ~/luxnix && cd ~/luxnix
+  git worktree repair                       # re-links worktrees after the move
+  sed -i "s|^WORKING_DIR=.*|WORKING_DIR=$HOME/luxnix|" .env
+  rm -rf .devenv .direnv                    # cached absolute paths; rebuilt on next use
+  ```
+
+  For gs-02 this settles the controller-checkout question in #177.
+- [ ] **h-01**: runs a generation built from `~/lx-production` (branch
+  `server-migration`) and has no `~/luxnix`. Clone `~/luxnix` before the
+  rebuild from `prototype` (#193, task 8).
+- [ ] Hosts not reachable over the VPN during the sweep: c-01, gc-01–04,
+  gc-07–10, gs-01, s-02–s-04.
+
 ## Branches
 
 - [ ] Decide about `fix/vpn-only-keycloak-postgres` (3b0c3764, maxhild): its

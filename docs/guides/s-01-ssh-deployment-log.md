@@ -236,7 +236,7 @@ Order: request on s-01, sign at the CA, reserve on h-01, install on s-01, enable
 connect. The wizard checks that exactly one `openvpn_host` (h-01) matches `serviceHosts.openvpn`
 at `172.16.255.1`, and that `172.16.255.11` is reserved only once.
 
-1. **s-01**: clone the checkout to `~/dev/luxnix` (the configured `configurationPath`), at the
+1. **s-01**: clone the checkout to `~/luxnix` (the configured `configurationPath`), at the
    same revision as gs-02, with `.env`. Run `devenv shell luxnix wizard network`, option **5 →
    request**. It creates `/etc/openvpn/key.key`, which stays on s-01, and `/etc/openvpn/s-01.req`.
    Note the CSR SHA256.

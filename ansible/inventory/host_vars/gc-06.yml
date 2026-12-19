@@ -41,6 +41,9 @@ host_services:
   luxnix.ollama.models: '[ "gemma4:e2b" ]'
 
 host_luxnix:
+  # This host keeps its checkout in a development path; must match
+  # host_home_luxnix luxnix.generic-settings.configurationPath (home/gc-06.yml).
+  generic_settings.configurationPath: '"/home/admin/dev/luxnix"'
   packages.machine:
     - "pkgs.obsidian"
   # Live inspection confirmed the inherited legacy LUKS images are absent.
