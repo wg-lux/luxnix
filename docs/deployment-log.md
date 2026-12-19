@@ -40,6 +40,27 @@ key fingerprints and certificate fingerprints are fine.
 
 ## Entries
 
+### 2026-12-19 gs-02: update to `prototype` stopped at the build
+
+- **Who and where:** operator, on gs-02 (method not recorded).
+- **Source:** `prototype` at `779ed331`, checkout `~/dev/luxnix`. gs-02 runs
+  generation `system-81` (2026-11-20), built from revision `2cb5b7bd`, which is
+  in neither GitHub nor gs-02's repository. Its source stays in gs-02's store
+  as `/nix/store/scjqbskj…-source`.
+- **Command:** not recorded.
+- **Result:** failed before activation. `nginx-config-check-host-gs-02`
+  rejected the configuration: `unknown directive "64}\.zip$"`. The package
+  channel's location regex was unquoted. Nothing changed on gs-02.
+- **Checks after:** gs-02 still on `system-81`. `systemctl --failed`:
+  `lx-annotate-hub-backup` and `lx-annotate-identity-salt-migration`, both
+  failing before the update attempt.
+- **Follow-up:** fix in [PR #206](https://github.com/wg-lux/luxnix/pull/206),
+  then retry the update. A comparison of the running and `prototype`
+  configurations found PostgreSQL 16.15 → 16.16 (minor), kernel 6.12.115 →
+  6.12.120 (needs a reboot), a new pre-switch check `lxAnnotateUnitOverrides`,
+  stricter credential checks, and the new `lx-package-channel` site on port
+  9444 (VPN interface only). Vault, Keycloak and SSH settings are unchanged.
+  The diff of the `openvpn-aglnet` unit was not reviewed.
 ### 2026-12-19 s-01: switched to `prototype`; LX-Annotate waits for its secrets
 
 - **Who and where:** operator, at the s-01 console; checks from gc-06 over the VPN.

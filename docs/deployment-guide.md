@@ -467,15 +467,16 @@ required reviewers and main-only deployments. Set its `LUXNIX_CHECKOUT`
 variable to the absolute durable checkout at the dispatch commit. Provision
 Devenv, pinned SSH trust, noninteractive sudo and private runner logs on the
 controller. Use a dedicated clean main branch tracking the trusted LuxNix
-origin with read-only fetch access. Merge the reviewed wheel URL and hash
-alone. Mixed changes require a separate manual plan. Both planning and
-application use the protected environment. Keep required reviews enabled.
-**LX-Annotate fleet release** fast-forwards that checkout and plans under
-production protection. Review the printed targets and plan digest before
-approving apply, including the responsibility for separate data reconciliation.
-A newer main or changed plan stops apply. A failed host rolls back individually.
-For manual recovery or offline hosts, dispatch on main with the digest blank,
-then dispatch at the same commit with the reviewed digest.
+origin with read-only fetch access. Both planning and application use the
+protected environment. Keep required reviews enabled.
+**LX-Annotate fleet release** starts only by manual dispatch on `main`. A push
+never starts it, because `main` is fast-forwarded daily by the promotion
+routine and may carry many reviewed changes at once. Dispatch with the digest
+blank to fast-forward the checkout and plan under production protection.
+Review the printed targets and plan digest, including the responsibility for
+separate data reconciliation, then dispatch at the same commit with the
+reviewed digest to apply. A newer main or changed plan stops apply. A failed
+host rolls back individually.
 
 ## Updating an existing LX-Annotate host
 

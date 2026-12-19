@@ -1,9 +1,10 @@
 name: LX-Annotate fleet release
 
+# Manual dispatch only. main moves daily by fast-forward (Daily promotion), so a
+# push to main is no longer a deliberate release decision. Run this workflow on
+# main with plan_sha256 empty to plan, review the printed digest, then run it
+# again at the same commit with that digest to apply.
 on:
-  push:
-    branches: [main]
-    paths: [modules/nixos/services/lx-annotate-local/options/runtime.nix]
   workflow_dispatch:
     inputs:
       plan_sha256:
@@ -20,18 +21,14 @@ concurrency:
 
 jobs:
   release:
-    outputs:
-      digest: ${{ steps.plan.outputs.digest }}
     if: github.ref == 'refs/heads/main'
     environment: lx-annotate-production
     runs-on: [self-hosted, linux, luxnix-controller]
     timeout-minutes: 240
     steps:
       - name: Check reviewed controller checkout and run guarded release
-        id: plan
         shell: bash
         env:
-          BEFORE: ${{ github.event.before }}
           CHECKOUT: ${{ vars.LUXNIX_CHECKOUT }}
           DIGEST: ${{ inputs.plan_sha256 }}
         run: |
@@ -40,54 +37,16 @@ jobs:
           cd -- "$CHECKOUT"
           status=$(git status --porcelain)
           [[ -z "$status" && "$(git rev-parse --show-toplevel)" == "$PWD" ]]
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && -z "$DIGEST" ]]
-            [[ "$(git symbolic-ref --short HEAD)" == main ]]
-            git fetch --no-tags origin refs/heads/main
-            [[ "$(git rev-parse FETCH_HEAD)" == "$GITHUB_SHA" ]]
-            git merge-base --is-ancestor "$BEFORE" "$GITHUB_SHA"
-            pin=modules/nixos/services/lx-annotate-local/options/runtime.nix
-            changes=$(git diff --numstat "$BEFORE" "$GITHUB_SHA")
-            [[ "$changes" == $'2\t2\t'"$pin" ]]
-            diff=$(git diff -U0 "$BEFORE" "$GITHUB_SHA" -- "$pin")
-            grep -Eq '^\+ +url = "https://files\.pythonhosted\.org/packages/[a-f0-9/]+/lx_annotate-[0-9]+\.[0-9]+\.[0-9]+-py3-none-any\.whl";$' <<< "$diff"
-            grep -Eq '^\+ +hash = "sha256-[A-Za-z0-9+/]{43}=";$' <<< "$diff"
-            git merge --ff-only "$GITHUB_SHA"
-          fi
+          # Fast-forward the clean controller checkout to the dispatched main
+          # commit; a newer main or a diverged checkout stops the run.
+          [[ "$(git symbolic-ref --short HEAD)" == main ]]
+          git fetch --no-tags origin refs/heads/main
+          [[ "$(git rev-parse FETCH_HEAD)" == "$GITHUB_SHA" ]]
+          git merge --ff-only "$GITHUB_SHA"
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           args=(plan)
           if [[ -n "$DIGEST" ]]; then
             [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
             args=(apply "$DIGEST")
           fi
-          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
-            exec devenv shell luxnix-release annotate "${args[@]}"
-          fi
-          digest=$(devenv shell luxnix-release annotate plan | tee /dev/stderr |
-            sed -nE 's/^Plan SHA256 ([0-9a-f]{64})$/\1/p')
-          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-
-  apply:
-    if: github.event_name == 'push' && needs.release.outputs.digest != ''
-    needs: release
-    name: Apply reviewed plan ${{ needs.release.outputs.digest }} and reconcile data separately
-    environment: lx-annotate-production
-    runs-on: [self-hosted, linux, luxnix-controller]
-    timeout-minutes: 240
-    steps:
-      - name: Recompute and apply the exact reviewed plan
-        shell: bash
-        env:
-          CHECKOUT: ${{ vars.LUXNIX_CHECKOUT }}
-          DIGEST: ${{ needs.release.outputs.digest }}
-        run: |
-          set -euo pipefail
-          [[ "$CHECKOUT" == /* && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
-          cd -- "$CHECKOUT"
-          status=$(git status --porcelain)
-          [[ -z "$status" && "$(git rev-parse --show-toplevel)" == "$PWD" ]]
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          git fetch --no-tags origin refs/heads/main
-          [[ "$(git rev-parse FETCH_HEAD)" == "$GITHUB_SHA" ]]
-          exec devenv shell luxnix-release annotate apply "$DIGEST"
+          exec devenv shell luxnix-release annotate "${args[@]}"
