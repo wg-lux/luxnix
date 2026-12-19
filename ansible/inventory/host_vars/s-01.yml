@@ -3,7 +3,6 @@
 template_name: "main"
 
 host_roles:
-  aglnet.client.enable: "lib.mkForce false"
   custom_packages.protonmail: "true"
   ssh_access.dev_01.enable: "true"
 
