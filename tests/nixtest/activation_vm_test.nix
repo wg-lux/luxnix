@@ -34,39 +34,47 @@ pkgs.testers.runNixOSTest {
       writableStoreUseTmpfs = false;
     };
     # Grow the auto-sized UEFI image to the disposable disk size above.
-    boot.growPartition = true;
-    boot.loader.systemd-boot.enable = true;
-    boot.loader.efi.canTouchEfiVariables = true;
-    environment.systemPackages = [ pkgs.python3 ];
-    environment.etc."activation.py".source = activate;
-    environment.etc."capacity.py".source = capacity;
-    environment.etc."luxnix/wheel-recovery".source = pkgs.writeShellScript "guest-wheel-recovery" ''
-      exec ${pkgs.util-linux}/bin/runuser -u nobody -- ${pkgs.bash}/bin/bash \
-        ${../../modules/nixos/services/lx-annotate-local/scripts/wheel-recovery.sh} \
-        /srv/lx /srv/lx/.venv "$@"
-    '';
-    systemd.services.lx-annotate-wheel-runtime.script = "test -x /srv/lx/.venv/bin/python";
-    systemd.services.lx-annotate.script = pkgs.lib.mkAfter ''
-      if test -x /srv/lx/.venv/bin/python; then
-        /srv/lx/.venv/bin/python
-      fi
-    '';
-    # Inject errors only in the disposable guest, after the candidate switch.
-    systemd.services.lx-annotate-acceptance = {
-      serviceConfig.Type = "oneshot";
-      script = ''
-        if ! grep -qsx replacement /etc/upgrade-marker; then
-          echo candidate > /srv/lx/.wheel-install.sha256
-          if test ! -e /etc/upgrade-marker; then
-            cp ${pkgs.coreutils}/bin/false /srv/lx/.venv/bin/python
-          fi
+    boot = {
+      growPartition = true;
+      loader.systemd-boot.enable = true;
+      loader.efi.canTouchEfiVariables = true;
+    };
+    environment = {
+      systemPackages = [ pkgs.python3 ];
+      etc = {
+        "activation.py".source = activate;
+        "capacity.py".source = capacity;
+        "luxnix/wheel-recovery".source = pkgs.writeShellScript "guest-wheel-recovery" ''
+          exec ${pkgs.util-linux}/bin/runuser -u nobody -- ${pkgs.bash}/bin/bash \
+            ${../../modules/nixos/services/lx-annotate-local/scripts/wheel-recovery.sh} \
+            /srv/lx /srv/lx/.venv "$@"
+        '';
+      };
+    };
+    systemd.services = {
+      lx-annotate-wheel-runtime.script = "test -x /srv/lx/.venv/bin/python";
+      lx-annotate.script = pkgs.lib.mkAfter ''
+        if test -x /srv/lx/.venv/bin/python; then
+          /srv/lx/.venv/bin/python
         fi
-        systemctl restart lx-annotate.service
-        systemctl is-active --quiet lx-annotate.service
-        grep -qx replacement /etc/upgrade-marker
-        grep -Eq '^[a-f0-9]{64}$' /srv/lx/.wheel-install.sha256
       '';
-      path = [ pkgs.systemd ];
+      # Inject errors only in the disposable guest, after the candidate switch.
+      lx-annotate-acceptance = {
+        serviceConfig.Type = "oneshot";
+        script = ''
+          if ! grep -qsx replacement /etc/upgrade-marker; then
+            echo candidate > /srv/lx/.wheel-install.sha256
+            if test ! -e /etc/upgrade-marker; then
+              cp ${pkgs.coreutils}/bin/false /srv/lx/.venv/bin/python
+            fi
+          fi
+          systemctl restart lx-annotate.service
+          systemctl is-active --quiet lx-annotate.service
+          grep -qx replacement /etc/upgrade-marker
+          grep -Eq '^[a-f0-9]{64}$' /srv/lx/.wheel-install.sha256
+        '';
+        path = [ pkgs.systemd ];
+      };
     };
     nix.enable = true;
     nix.settings.experimental-features = [ "nix-command" ];
