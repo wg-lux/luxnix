@@ -14,9 +14,10 @@
 | SSH | Over the VPN (`172.16.255.11`) and, temporarily, the local network (`192.168.178.0/24`) |
 | Permanent host key | `SHA256:bkn5U2…LKM`, confirmed at the console 2026-12-19 and registered in `conf/ssh-host-keys/known_hosts` |
 | AGLNet VPN client | Enrolled 2026-12-19: `172.16.255.11`, certificate serial `8FA3A06F363D17D86605BE03E80FE884` ([issue #177](https://github.com/wg-lux/luxnix/issues/177), [PR #199](https://github.com/wg-lux/luxnix/pull/199)) |
-| LX-Annotate | Configured (Wuerzburg center); not activated yet (step 1) |
-| CI runner | Configured in an isolated container; not registered (step 9) |
-| Managed secrets | Not synced; needs the controller vault on gs-02 |
+| LX-Annotate | Configuration active since 2026-12-19 (`7f4f6efa`); service inactive: no application master key, no `luxnix-app-storage` volume, no `keycloak.env` or `hub-pki` files |
+| CI runner | Container configured and enabled; skipped until a registration token exists (step 9) |
+| Managed secrets | Not synced; needs the controller vault on gs-02. `managed-secrets-setup` fails at the LX-Annotate master key |
+| Client account | `client-user` created 2026-12-19; the password was chosen by the operator and its hash staged at the console |
 | Fleet summary | [Deployment log](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-log.md) |
 
 ## Scope
@@ -131,6 +132,23 @@ server certificate and changed `ccd/s-01` to `172.16.255.11`.
 | after | gc-06 | Ping and SSH to `172.16.255.11`; `ssh-keyscan` first | 0% loss, about 18 ms. Host key `SHA256:bkn5U2…LKM`, same as on the LAN. `openvpn-aglnet` active, 0 failed units, s-01 reaches `172.16.255.1` |
 | later | s-01 console, gc-06 | `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` at the console; key added to `conf/ssh-host-keys/known_hosts` (step 2) | Console shows `SHA256:bkn5U2SjfJW0vEaxnYnDlodf/3tOJvcaeldbW1WfLKM`, same as over SSH. The host-key guard activates with the next s-01 build |
 
+## Action log 2026-12-19: switch to prototype
+
+Times are CET.
+
+| Time | Where | Action | Result |
+| --- | --- | --- | --- |
+| before 19:54 | s-01 console | `git switch prototype && git pull --ff-only` (`7f4f6efa`, clean); `nh os switch .` | Refused before activation by the pre-switch check `clientCredential`: no hash for the new account `client-user` (created by the `endoreg-client` role from #181) |
+| before 19:54 | s-01 console | Operator chose the `client-user` password; `mkpasswd -m yescrypt` into `/var/lib/luxnix-account/client-password.hash`, copied to `/etc/secrets/vault/SCRT_client_user_password_hash`, both root 0400 | Hash staged; the password was not recorded here |
+| 19:54 | s-01 console | `nh os switch .` | Activated `lj2m5vk6…`; ended with status 4 (failed units) |
+| 19:55 | s-01 console | `sudo nixos-rebuild switch --flake .#s-01` | Same system, generation `system-4` (boot default); status 4 again |
+| after | gc-06 → s-01 (VPN) | Read-only checks: running system and revision, failed units, service states | Revision `7f4f6efa`. Failed: `managed-secrets-setup`, which refuses to generate `lx_annotate_master_key` on this boot-LUKS host. `lx-annotate` inactive (dependency). `container@ci-runner` skipped: no `/var/lib/luxnix-ci-runner/registration-token`. `/var/lib/luxnix-app-storage` does not exist. `/etc/secrets/vault` has no `keycloak.env` and no `hub-pki/`. `openvpn-aglnet` and `sshd` active, `tun0` 172.16.255.11 |
+| after | operator, gc-06 | Decided how s-01 gets the missing pieces | Master key: created once by hand at the console after the storage is set up ([step 1a](#step-1a-first-lx-annotate-application-master-key-console-prepared-2026-12-19-not-run)); sops is not used. Opened [issue #203](https://github.com/wg-lux/luxnix/issues/203) (create `luxnix-secrets` and `luxnix-app-storage` on s-01) and [issue #204](https://github.com/wg-lux/luxnix/issues/204) (documented path for first-time credentials on installed hosts) |
+
+gc-06's running generation does not have s-01's new `known_hosts` entry yet. The checks over
+the VPN pinned the key already verified for the LAN address (`HostKeyAlias=192.168.178.41`,
+`SHA256:bkn5U2…LKM`).
+
 ## Next steps (updated 2026-12-17)
 
 Target state for s-01:
@@ -151,7 +169,7 @@ from step 5 is open. s-01 runs the build from PR #199, without LX-Annotate and
 the runner, so step 1 is next. The checkout is `~/luxnix`, the configured
 `configurationPath`.
 
-### Step 1. Activate the new s-01 configuration (console)
+### Step 1. Activate the new s-01 configuration (console) — done 2026-12-19; LX-Annotate still blocked, see the action log
 
 The configuration with LX-Annotate and the runner container is on `prototype`
 once its pull request is merged. LAN SSH stays enabled.
@@ -171,6 +189,62 @@ deleted (#199); the commands above move it to `prototype`. A stash named
 `s-01 log notes` (2026-12-19) holds local edits to this log; review it before
 dropping it. If LX-Annotate units fail, read them with
 `journalctl --namespace=lx-annotate -u <unit> -b` and stop here.
+
+### Step 1a. First LX-Annotate application master key (console) — prepared 2026-12-19, not run
+
+Decision 2026-12-19 (operator): s-01 gets its first application master key by hand.
+s-01 has never run LX-Annotate, so there is no existing key to restore. On boot-LUKS
+hosts the configuration refuses to generate one on purpose, so that a disk migration
+never replaces a key that encrypts existing data. The sops route
+([sops application secrets](https://github.com/wg-lux/luxnix/blob/main/docs/sops-application-secrets.md)) is not used yet. A
+documented first-key path is tracked in
+[issue #204](https://github.com/wg-lux/luxnix/issues/204).
+
+**Run this only after [issue #203](https://github.com/wg-lux/luxnix/issues/203):** the
+key belongs in `/etc/secrets/vault` inside the encrypted `luxnix-secrets` volume. A key
+written to the plain directory now would end up below the bind mount and hidden.
+
+1. Check the preconditions. Stop if any check fails:
+
+   ```bash
+   mountpoint /etc/secrets/vault                 # must print "is a mountpoint"
+   sudo test ! -e /etc/secrets/vault/lx_annotate_master_key && echo "no key yet"
+   sudo find /var/lib/lx-annotate -mindepth 1 -maxdepth 1 | head   # expect no application data
+   systemctl is-active lx-annotate.service       # must not be active
+   ```
+
+   If a key already exists, or `/var/lib/lx-annotate` holds data, do not create a key:
+   restore the existing one instead.
+
+2. Create the key with the same generator other hosts use automatically. It never
+   appears on screen or in shell history:
+
+   ```bash
+   sudo sh -c 'umask 077; openssl rand -base64 32 | tr -d "\n" > /etc/secrets/vault/.lx_annotate_master_key.new'
+   sudo chown endoreg-service-user:endoreg-service /etc/secrets/vault/.lx_annotate_master_key.new
+   sudo chmod 0600 /etc/secrets/vault/.lx_annotate_master_key.new
+   sudo mv -n /etc/secrets/vault/.lx_annotate_master_key.new /etc/secrets/vault/lx_annotate_master_key
+   sudo test ! -e /etc/secrets/vault/.lx_annotate_master_key.new && echo "key in place"
+   ```
+
+   `mv -n` never overwrites an existing key. If the last command prints nothing, a key
+   appeared in the meantime: stop and remove only the `.new` file.
+
+3. Check it without printing it:
+
+   ```bash
+   sudo stat -c '%U:%G %a %s' /etc/secrets/vault/lx_annotate_master_key   # endoreg-service-user:endoreg-service 600 44
+   sudo systemctl restart managed-secrets-setup.service
+   systemctl is-active managed-secrets-setup.service                       # active
+   ```
+
+4. Back up the key **before any real data is imported**. Losing it later makes the
+   encrypted application data unreadable. The documented `credential-backup` needs a
+   current boot plan; the path for s-01 is open in issue #204. Until it is backed up,
+   do not import patient data.
+
+5. Record the time, the result and the backup location (never the key) in this log and
+   in the [deployment log](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-log.md).
 
 ### Step 2. Confirm s-01's host key and register it (console, then gc-06) — 2.1 and 2.2 done 2026-12-19 (PR #200)
 
