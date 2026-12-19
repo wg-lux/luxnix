@@ -172,7 +172,7 @@ deleted (#199); the commands above move it to `prototype`. A stash named
 dropping it. If LX-Annotate units fail, read them with
 `journalctl --namespace=lx-annotate -u <unit> -b` and stop here.
 
-### Step 2. Confirm s-01's host key and register it (console, then gc-06)
+### Step 2. Confirm s-01's host key and register it (console, then gc-06) — 2.1 and 2.2 done 2026-12-19 (PR #200)
 
 1. At the console: `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`.
    It must show `SHA256:bkn5U2SjfJW0vEaxnYnDlodf/3tOJvcaeldbW1WfLKM`, the key
