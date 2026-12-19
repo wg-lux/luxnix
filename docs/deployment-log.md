@@ -61,6 +61,7 @@ key fingerprints and certificate fingerprints are fine.
   stricter credential checks, and the new `lx-package-channel` site on port
   9444 (VPN interface only). Vault, Keycloak and SSH settings are unchanged.
   The diff of the `openvpn-aglnet` unit was not reviewed.
+
 ### 2026-12-19 s-01: switched to `prototype`; LX-Annotate waits for its secrets
 
 - **Who and where:** operator, at the s-01 console; checks from gc-06 over the VPN.
