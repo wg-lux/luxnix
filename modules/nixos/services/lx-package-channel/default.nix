@@ -213,7 +213,8 @@ in
             add_header Cache-Control "no-cache" always;
             add_header X-Content-Type-Options nosniff always;
           '';
-          "~ ^/packages/[a-f0-9]{64}\\.zip$".extraConfig = readOnlyLocation + ''
+          # nginx reads "{" as the start of a block: a regex with braces must be quoted.
+          "~ \"^/packages/[a-f0-9]{64}\\.zip$\"".extraConfig = readOnlyLocation + ''
             default_type application/zip;
             add_header Cache-Control "public, max-age=31536000, immutable" always;
             add_header X-Content-Type-Options nosniff always;
