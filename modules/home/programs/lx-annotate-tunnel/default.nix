@@ -109,8 +109,8 @@ in
 
     repositoryPath = mkOption {
       type = types.strMatching "/.+";
-      default = "${config.home.homeDirectory}/${config.luxnix.generic-settings.configurationPath}";
-      defaultText = literalExpression ''"''${config.home.homeDirectory}/''${config.luxnix.generic-settings.configurationPath}"'';
+      default = config.luxnix.generic-settings.flakePath;
+      defaultText = literalExpression "config.luxnix.generic-settings.flakePath";
       description = "LuxNix checkout whose inventory, SSH host pins and Devenv the launcher uses.";
     };
 

@@ -1,5 +1,16 @@
 # Operator change notes
 
+## Unreleased
+
+- **One checkout path per host.** On gc-06 and gc-02, `nh` and the system
+  `NH_FLAKE` pointed to `/home/admin/luxnix`, which does not exist there; only
+  the Home Manager variables pointed to the real checkout in `~/dev/luxnix`.
+  Both hosts now declare `/home/admin/dev/luxnix` on the NixOS side too, and a
+  host fails to evaluate when its NixOS and Home Manager checkout paths
+  disagree. On c-01, `client-user`'s `LUXNIX_FLAKE` now points to the admin's
+  checkout. See
+  [where the checkout lives](best-practices.md#where-the-luxnix-checkout-lives).
+
 ## 2026-12-17 (hotfix) — LX-Annotate 1.9.4, Claude Code 2.1.332, Proton and Obsidian
 
 - **LX-Annotate 1.9.4 is the default wheel** for every host in wheel mode, and

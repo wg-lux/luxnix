@@ -36,6 +36,30 @@ with real commands. Each workflow links to the full guide for details.
 10. **Update documentation in the same pull request** as the behavior it
     describes.
 
+## Where the LuxNix checkout lives
+
+Every host keeps the admin's checkout at **`/home/admin/luxnix`**. The NixOS
+option `luxnix.generic-settings.configurationPath` sets it, and `nh`
+(`NH_FLAKE`), `LUXNIX_FLAKE` and the shell aliases (`nho`, `nhb`, `nhu`) all
+read it. Home Manager has a relative option of the same name for standalone
+home configurations, and it must point to the same directory.
+
+A host that keeps its checkout elsewhere declares this in the inventory,
+with both keys set to the same directory:
+
+```yaml
+# ansible/inventory/host_vars/<host>.yml
+host_luxnix:
+  generic_settings.configurationPath: '"/home/admin/dev/luxnix"'
+
+# ansible/inventory/host_vars/home/<host>.yml
+host_home_luxnix:
+  luxnix.generic-settings.configurationPath: "dev/luxnix"
+```
+
+If the two disagree, the host fails to evaluate. Only gc-06 and gc-02 do this
+today: their checkouts are development copies under `~/dev/luxnix`.
+
 ## Workflow: change a machine's configuration
 
 Example: install Obsidian on s-01 and gc-06 (this is how
@@ -90,7 +114,7 @@ Use this only at the machine's own keyboard (Konsole or the VS Code terminal),
 never over SSH.
 
 ```bash
-cd ~/dev/luxnix
+cd "$LUXNIX_FLAKE"                            # ~/luxnix; ~/dev/luxnix on gc-06
 git switch prototype && git pull --ff-only   # or main
 git status --short                            # must be empty
 nh os switch .
