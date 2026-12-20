@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -400,48 +399,39 @@ def test_fleet_password_is_only_on_stdin_and_sudo_failure_is_fatal(monkeypatch):
         f.privileged(["node-a"], b"private\n", ["helper"])
 
 
-def test_annotate_ci_only_applies_a_clean_reviewed_pin(tmp_path):
+def test_annotate_ci_runs_only_by_dispatch_on_a_clean_current_main(tmp_path):
     """Run the actual CI shell against local Git. Never invoke the fleet controller."""
     import yaml
 
     workflow = yaml.safe_load(Path(".github/workflows/lx-annotate-release.yml").read_text())
-    push = workflow[True]["push"]
-    assert push["branches"] == ["main"]
-    (pin,) = push["paths"]
+    # Daily promotion moves main, so a push must never start a fleet release.
+    assert set(workflow[True]) == {"workflow_dispatch"}
     jobs = workflow["jobs"]
-    assert jobs["apply"]["needs"] == "release"
-    assert jobs["apply"]["steps"][0]["env"]["DIGEST"] == "${{ needs.release.outputs.digest }}"
-    assert all(job["environment"] == "lx-annotate-production" for job in jobs.values())
+    assert set(jobs) == {"release"}
+    assert jobs["release"]["environment"] == "lx-annotate-production"
+    assert jobs["release"]["if"] == "github.ref == 'refs/heads/main'"
 
     origin, checkout = tmp_path / "origin", tmp_path / "controller"
 
-    def git(*args):
-        return subprocess.check_output(["git", "-C", origin, *args], text=True).strip()
+    def git(*args, repo=origin):
+        return subprocess.check_output(["git", "-C", repo, *args], text=True).strip()
 
     origin.mkdir()
     git("init", "-b", "main")
-    source = origin / pin
-    source.parent.mkdir(parents=True)
-    source.write_text(Path(pin).read_text())
 
-    def commit():
+    def commit(name):
+        (origin / name).write_text(name)
         git("add", ".")
-        git("-c", "user.name=CI", "-c", "user.email=ci@localhost", "commit", "-m", "pin")
+        git("-c", "user.name=CI", "-c", "user.email=ci@localhost", "commit", "-m", name)
         return git("rev-parse", "HEAD")
 
-    before = commit()
+    commit("first")
     git("clone", str(origin), str(checkout))
-
-    updated = re.sub(r"lx_annotate-[0-9.]+-py3", "lx_annotate-99.0.0-py3", source.read_text())
-    source.write_text(re.sub(r"sha256-[A-Za-z0-9+/]{43}=", "sha256-" + "A" * 43 + "=", updated))
-    revision = commit()
-    output = tmp_path / "outputs"
+    revision = commit("second")
     digest = "d" * 64
 
-    def execute(job, plan=digest, success=True):
-        script = jobs[job]["steps"][0]["run"]
-        # Replace even exec calls before handing the step to Bash.
-        script = script.replace("devenv shell luxnix-release annotate plan", 'echo "Plan SHA256 $PLAN"')
+    def execute(plan_digest="", sha=None, success=True):
+        script = jobs["release"]["steps"][0]["run"]
         script = script.replace("exec devenv shell luxnix-release annotate", "echo")
         assert "devenv" not in script
         result = subprocess.run(
@@ -450,27 +440,26 @@ def test_annotate_ci_only_applies_a_clean_reviewed_pin(tmp_path):
                 PATH=os.environ["PATH"],
                 HOME=str(tmp_path),
                 CHECKOUT=str(checkout),
-                BEFORE=before,
-                GITHUB_SHA=revision,
-                GITHUB_EVENT_NAME="push",
-                GITHUB_OUTPUT=str(output),
+                GITHUB_SHA=sha or revision,
+                GITHUB_EVENT_NAME="workflow_dispatch",
                 GIT_ALLOW_PROTOCOL="file",
-                PLAN=plan,
-                DIGEST=digest if job == "apply" else "",
+                DIGEST=plan_digest,
             ),
             capture_output=True,
             text=True,
         )
         assert (result.returncode == 0) == success, result.stderr
-        return result.stdout.strip()
+        return result.stdout.strip().splitlines()[-1] if success else ""
 
-    execute("release", plan="bad", success=False)
-    assert not output.exists()
-    execute("release")
-    assert output.read_text() == f"digest={digest}\n"
-    assert execute("apply") == f"apply {digest}"
-    (origin / "other").touch()
-    newer = commit()
-    execute("apply", success=False)
-    revision = newer
-    execute("release", success=False)
+    assert execute() == "plan"
+    assert git("rev-parse", "HEAD", repo=checkout) == revision
+    assert execute(digest) == f"apply {digest}"
+    execute("not-a-digest", success=False)
+    # A dirty controller checkout stops the run, with main still current.
+    (checkout / "stray").touch()
+    execute(digest, success=False)
+    (checkout / "stray").unlink()
+    assert execute(digest) == f"apply {digest}"
+    # A newer main than the dispatched commit stops the run.
+    commit("third")
+    execute(digest, success=False)

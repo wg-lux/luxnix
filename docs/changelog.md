@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **gs-02 builds again.** The package channel's nginx location for package
+  archives used an unquoted regex with `{64}`, which nginx reads as a block
+  start. The build check (`nginx -t`) rejected gs-02's configuration before
+  activation. The regex is now quoted.
 - **One checkout path per host.** On gc-06 and gc-02, `nh` and the system
   `NH_FLAKE` pointed to `/home/admin/luxnix`, which does not exist there; only
   the Home Manager variables pointed to the real checkout in `~/dev/luxnix`.
