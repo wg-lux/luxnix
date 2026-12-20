@@ -1,15 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -eq 0 || $1 == --help || $1 == -h ]]; then
+usage() {
   cat <<'EOF'
 Usage: lx-annotate-streamable-migration <inventory-host> [migrate_media_storage args...]
 Preview: lx-annotate-streamable-migration gc-10 --limit 5 --include-processed --json
 The default is a dry run. Add --apply only after reviewing the same scope.
 EOF
-  [[ $# -gt 0 ]] || exit 2
-  exit 0
+}
+
+if [[ $# -eq 0 ]]; then
+  echo "ERROR: a target host is required." >&2
+  usage >&2
+  exit 2
 fi
+
+case "$1" in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  -*)
+    echo "ERROR: the first argument must be a target host, not a migration option." >&2
+    usage >&2
+    exit 2
+    ;;
+esac
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 # SSH transmits one command string. Quote every argument for the remote shell.
