@@ -55,6 +55,9 @@ entrypoints:
 - name: best-practices
   file: best-practices.md
   purpose: Ten operating rules and step-by-step everyday workflows (change, local and remote activation, failed switch diagnosis, release, package placement) with real commands.
+- name: deployment-process-review
+  file: deployment-process-review.md
+  purpose: Proposal reviewing the s-01 installation logs - findings, installer-stick and LAN SSH installation options, AGLNet enrolment during installation, s-02 prerequisites, phased plan and open decisions.
 - name: deployment-log
   file: deployment-log.md
   purpose: Fleet-wide chronological deployment log (activations, installations, releases, incidents), newest first, with an entry template and links to detailed per-host logs.

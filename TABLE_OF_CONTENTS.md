@@ -10,6 +10,7 @@
   - [Operator Change Notes](docs/changelog.md)
 - **Everyday Operations**
   - [Deployment Guide](docs/deployment-guide.md)
+  - [Deployment Process Review (s-01, s-02)](docs/deployment-process-review.md)
   - [Activation Failure Recovery](docs/activation-failure-recovery.md)
   - [Package Management](docs/package-management.md)
   - [Autoconf and Local Inventory](docs/autoconf.md)
