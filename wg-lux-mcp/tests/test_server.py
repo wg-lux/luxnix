@@ -457,6 +457,29 @@ def test_rejects_unsafe_or_invalid_inputs(repository: Path, tmp_path: Path) -> N
     anyio.run(run)
 
 
+def test_unexpected_tool_failures_hide_their_message(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wg_lux_mcp import server
+    from wg_lux_mcp.tools import repos
+
+    if server.LEGACY_MCP:
+        pytest.skip("MCP 1.x reports every exception message")
+
+    def crash(repo: str) -> dict[str, object]:
+        raise RuntimeError("internal_detail_marker")
+
+    monkeypatch.setattr(repos, "get_repo_status", crash)
+
+    async def run() -> None:
+        async with Client(mcp) as client:
+            result = await client.call_tool("get_repo_status", {"repo": "lx-annotate"})
+            assert result.is_error is True
+            assert "internal_detail_marker" not in result.content[0].text
+
+    anyio.run(run)
+
+
 @pytest.mark.parametrize(
     "name",
     [
