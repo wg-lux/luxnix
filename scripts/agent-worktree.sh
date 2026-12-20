@@ -75,39 +75,58 @@ if [ -z "$target" ]; then
   target="$(dirname "$main_checkout")/luxnix-worktrees/${branch//\//-}"
 fi
 
+[ -n "${HOME:-}" ] || die "HOME is not set; it is needed for the worktree's .env"
+
 target_abs=$(realpath -m "$target")
 [ ! -e "$target_abs" ] || die "$target_abs already exists; choose another --path or remove it first"
 
-case "$target_abs/" in
-  /tmp/* | /var/tmp/*)
-    die "refusing $target_abs: worktrees below /tmp must not become deployment sources"
-    ;;
-esac
-mkdir -p "$(dirname "$target_abs")"
+# Check the path as given and with symlinks resolved, also where /tmp itself
+# is a symlink (for example /private/tmp on macOS).
+tmp_roots=(/tmp /var/tmp)
+for root in /tmp /var/tmp; do
+  tmp_roots+=("$(realpath -m "$root")")
+done
+for candidate in "$(realpath -ms "$target")" "$target_abs"; do
+  for root in "${tmp_roots[@]}"; do
+    case "$candidate/" in
+      "$root"/*)
+        die "refusing $candidate: worktrees below /tmp must not become deployment sources"
+        ;;
+    esac
+  done
+done
 
 if git -C "$main_checkout" show-ref --verify --quiet "refs/heads/$branch"; then
-  git -C "$main_checkout" worktree add "$target_abs" "$branch"
+  start_ref="refs/heads/$branch"
 else
   git -C "$main_checkout" rev-parse --verify --quiet "$base^{commit}" >/dev/null ||
     die "base ref not found: $base (run git fetch origin?)"
+  start_ref="$base"
+fi
+# The helper owns .env in the new worktree; never overwrite a committed one.
+if git -C "$main_checkout" cat-file -e "$start_ref:.env" 2>/dev/null; then
+  die "$start_ref tracks a .env file; refusing to overwrite it"
+fi
+
+mkdir -p "$(dirname "$target_abs")"
+if [ "$start_ref" = "refs/heads/$branch" ]; then
+  git -C "$main_checkout" worktree add "$target_abs" "$branch"
+else
   git -C "$main_checkout" worktree add -b "$branch" "$target_abs" "$base"
 fi
 
 # Same two keys the devenv.nix enterShell hook writes; the file is git-ignored.
-(
+if ! (
   umask 077
   printf 'HOME_DIR=%s\nWORKING_DIR=%s\n' "$HOME" "$target_abs" >"$target_abs/.env"
-)
+); then
+  git -C "$main_checkout" worktree remove --force "$target_abs" ||
+    printf 'agent-worktree: also failed to remove %s; remove it by hand\n' "$target_abs" >&2
+  die "failed to write $target_abs/.env; removed the new worktree"
+fi
 
-cat <<EOF
-
-Worktree ready: $target_abs (branch $branch)
-Wrote $target_abs/.env with HOME_DIR and WORKING_DIR.
-
-Next steps:
-  cd $target_abs
-  devenv shell              # agents: SECRETSPEC_REASON="<why>" devenv shell ...
-
-When the session is finished:
-  git -C $main_checkout worktree remove $target_abs
-EOF
+printf '\nWorktree ready: %s (branch %s)\n' "$target_abs" "$branch"
+printf 'Wrote %s/.env with HOME_DIR and WORKING_DIR.\n\n' "$target_abs"
+printf 'Next steps:\n  cd %q\n' "$target_abs"
+printf '  devenv shell              # agents: SECRETSPEC_REASON="<why>" devenv shell ...\n\n'
+printf 'When the session is finished:\n  git -C %q worktree remove %q\n' "$main_checkout" "$target_abs"

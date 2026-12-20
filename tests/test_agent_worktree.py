@@ -88,3 +88,65 @@ def test_rejects_unknown_base(durable_root: Path) -> None:
 
     assert result.returncode == 1
     assert "base ref not found" in result.stderr
+
+
+def test_refuses_symlink_that_resolves_below_tmp(durable_root: Path) -> None:
+    repo = _make_repo(durable_root)
+    tmp_target = Path("/tmp") / f"luxnix-agent-worktree-{uuid.uuid4().hex}"
+    tmp_target.mkdir()
+    link = durable_root / "scratch"
+    link.symlink_to(tmp_target)
+    try:
+        result = _run(
+            repo,
+            durable_root,
+            "feature/x",
+            "--base",
+            "prototype",
+            "--path",
+            (link / "wt").as_posix(),
+        )
+    finally:
+        tmp_target.rmdir()
+
+    assert result.returncode == 1
+    assert "below /tmp" in result.stderr
+
+
+def test_refuses_branch_that_tracks_env_file(durable_root: Path) -> None:
+    repo = _make_repo(durable_root)
+    (repo / ".env").write_text("TRACKED=1\n", encoding="utf-8")
+    _git(repo, "add", "-f", ".env")
+    _git(
+        repo,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "commit",
+        "-q",
+        "-m",
+        "track env",
+    )
+
+    result = _run(repo, durable_root, "feature/x", "--base", "prototype")
+
+    assert result.returncode == 1
+    assert "tracks a .env file" in result.stderr
+    assert not (durable_root / "luxnix-worktrees").exists()
+
+
+def test_refuses_unset_home(durable_root: Path) -> None:
+    repo = _make_repo(durable_root)
+    env = {k: v for k, v in os.environ.items() if k != "HOME"}
+
+    result = subprocess.run(
+        [SCRIPT.as_posix(), "feature/x", "--base", "prototype"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1
+    assert "HOME is not set" in result.stderr
