@@ -103,8 +103,8 @@ Earlier notes on the runner decision:
   fresh-SSH acknowledgement, never a plain switch), with its risk entry in
   `devenv/commands.yml`. Then remove or replace the unused handlers in
   `ansible/roles/managed/handlers/main.yml` and update the guard test.
-- [ ] Copy the changed luxnix paragraph of BRANCHING.md to the other eight
-  wg-lux repositories (the copies must stay identical).
+- [x] BRANCHING.md is now the hub's canonical copy in every repository; the
+  luxnix release convention (date tags) lives in `docs/best-practices.md`.
 - [x] First `prototype` → `main` release: `v2026.12.17` (#172, 2026-12-17); the old
   "Unreleased — 2026-11-02" heading is renamed.
 

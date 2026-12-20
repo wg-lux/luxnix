@@ -21,7 +21,8 @@ with real commands. Each workflow links to the full guide for details.
    remote host. A lost connection can cost on-site staff days.
 5. **Small pull requests into `prototype`.** One topic per branch, branched
    from `prototype`, merged when CI is green and the change is reviewed.
-   Only the release from `prototype` to `main` must be a merge commit
+   `main` follows `prototype` by a daily fast-forward; never open a pull
+   request from `prototype` to `main`
    ([BRANCHING.md](https://github.com/wg-lux/luxnix/blob/main/BRANCHING.md)).
 6. **Never force-push a branch someone has pulled.** Add a commit instead.
 7. **Secrets never enter Git, logs or chat.** No plaintext passwords, keys,
@@ -191,13 +192,19 @@ Common causes:
 More recovery steps: [activation failure recovery](activation-failure-recovery.md)
 and [common errors](https://github.com/wg-lux/luxnix/blob/main/CommonErrors.md).
 
-## Workflow: release `prototype` to `main`
+## Workflow: release a reviewed commit for hosts
 
-1. Add a dated entry to the [change notes](changelog.md) on `prototype`.
-2. Open a pull request from `prototype` to `main` and merge it with a merge
-   commit once CI is green.
-3. Tag the merge commit on `main` with `v<YYYY.MM.DD>` (append `.1`, `.2` for
-   further releases on the same day), then merge `main` back into `prototype`.
+LuxNix publishes no wheel and has no package version. A release is a date tag
+that names the reviewed commit hosts may upgrade to; pushing a branch or a
+promotion never changes a running machine.
+
+1. Add a dated entry to the [change notes](changelog.md) on `prototype`
+   through a normal pull request.
+2. Wait for the daily promotion, or run the `Daily promotion` workflow by
+   hand, until `main` contains that commit.
+3. Tag the commit `main` points to with `v<YYYY.MM.DD>` (append `.1`, `.2` for
+   further releases on the same day). If CI fixes followed the change-notes
+   commit, tag the green commit `main` points to.
 
 The full policy is in
 [BRANCHING.md](https://github.com/wg-lux/luxnix/blob/main/BRANCHING.md).
