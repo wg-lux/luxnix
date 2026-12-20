@@ -11,8 +11,8 @@ small file binary cache in the GitHub Actions cache:
     ci-nix-cache.py export --before before.txt --cache DIR
 
 `export` copies every path that appeared during the job and was built here
-(`ultimate` in `nix path-info`), except derivations and fetched sources, into
-DIR without its references (those are substituted as usual). It prints what it
+(`ultimate` in `nix path-info`), except derivations, fetched sources and
+archives, and paths over MAX_PATH_BYTES, into DIR without its references (those are substituted as usual). It prints what it
 added and writes `added=<count>` for `$GITHUB_OUTPUT`. The workflow adds DIR as
 a substituter with `?trusted=true`; the cache is written only by this
 repository's own workflow runs.
@@ -48,9 +48,18 @@ def valid_paths() -> set[str]:
     return {line for line in result.stdout.splitlines() if line}
 
 
+# Larger paths are toolchains (e.g. a Rust toolchain from rust-overlay) that
+# are needed only to build the paths kept here; keeping them would exceed the
+# repository's 10 GB Actions cache across six shards.
+MAX_PATH_BYTES = 150_000_000
+SKIPPED_SUFFIXES = (".drv", "-source", ".tar.xz", ".tar.gz", ".tar.zst", ".zip")
+
+
 def cacheable(path: str, info: dict[str, object]) -> bool:
     name = path.rsplit("/", 1)[-1]
-    if name.endswith(".drv") or name.endswith("-source"):
+    if name.endswith(SKIPPED_SUFFIXES):
+        return False
+    if int(info.get("narSize") or 0) > MAX_PATH_BYTES:
         return False
     return bool(info.get("ultimate"))
 

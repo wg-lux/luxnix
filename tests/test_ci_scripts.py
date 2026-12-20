@@ -376,6 +376,8 @@ def test_ci_nix_cache_keeps_only_new_locally_built_outputs(tmp_path: Path) -> No
         f"{store}/cccc-substituted": {"ultimate": False},
         f"{store}/dddd-tool.drv": {"ultimate": True},
         f"{store}/eeee-source": {"ultimate": True},
+        f"{store}/ffff-rustc-1.98.1.tar.xz": {"ultimate": True},
+        f"{store}/gggg-rust-docs": {"ultimate": True, "narSize": 740_000_000},
     }
     assert ci_nix_cache.select(set(infos), infos, tmp_path) == [f"{store}/aaaa-vault-1.0"]
 

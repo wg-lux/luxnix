@@ -236,7 +236,10 @@ jobs:
       - name: Export paths built in this job
         id: nix-cache
         if: always()
-        run: python3 scripts/ci-nix-cache.py export --before "$RUNNER_TEMP/store-before.txt" --cache "$NIX_CI_CACHE" >> "$GITHUB_OUTPUT"
+        # The Nix daemon (root) creates the cache layout when it first uses the substituter.
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" "$NIX_CI_CACHE"
+          python3 scripts/ci-nix-cache.py export --before "$RUNNER_TEMP/store-before.txt" --cache "$NIX_CI_CACHE" >> "$GITHUB_OUTPUT"
       - name: Save locally built Nix paths
         if: always() && steps.nix-cache.outputs.added != '' && steps.nix-cache.outputs.added != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
