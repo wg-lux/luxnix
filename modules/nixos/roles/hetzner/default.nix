@@ -39,11 +39,13 @@ in
     # Without this, DNS resolution fails after first boot even though routing works.
     services.resolved = {
       enable = true;
-      dnssec = "false"; # Hetzner upstreams don't validate DNSSEC
-      fallbackDns = [
-        "1.1.1.1"
-        "8.8.8.8"
-      ];
+      settings.Resolve = {
+        DNSSEC = "false"; # Hetzner upstreams don't validate DNSSEC
+        FallbackDNS = [
+          "1.1.1.1"
+          "8.8.8.8"
+        ];
+      };
     };
     networking.networkmanager.dns = lib.mkDefault "systemd-resolved";
 

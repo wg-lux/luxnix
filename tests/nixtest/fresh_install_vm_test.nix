@@ -122,7 +122,6 @@ let
         boot = {
           loader.systemd-boot.enable = true;
           loader.efi.canTouchEfiVariables = false;
-          initrd.systemd.enable = true;
           kernelParams = [ "console=ttyS0" ];
         };
         environment.etc = lib.mkIf secondary {
