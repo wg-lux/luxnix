@@ -124,6 +124,14 @@ host_services:
   luxnix.lxPackageChannel.certificateFile: '"/var/lib/luxnix-vault-pki/server.crt"'
   luxnix.lxPackageChannel.certificateKeyFile: '"/var/lib/luxnix-vault-pki/server.key"'
 
+  # Weekday sync of the org-wide "LX Ecosystem" GitHub Project from a pinned
+  # lx-ecosystem commit (docs/guides/ecosystem-board-sync.md). The token lives
+  # on the operator-unlocked secrets volume; the unit fails while it is absent.
+  luxnix.ecosystemBoardSync.enable: "true"
+  luxnix.ecosystemBoardSync.source.rev: '"4aa847319160c292ced2b699b6249a1181dee018"'
+  luxnix.ecosystemBoardSync.source.hash: '"sha256-AqdmzMclFuLi/eCul4gcSSiGObv+p6z6Au6DOTN2pzQ="'
+  luxnix.ecosystemBoardSync.tokenFile: '"/etc/secrets/vault/github_project_token"'
+
 host_luxnix:
   # Operator-approved anonymized-data exception. Retire only the app container;
   # Vault, identity salts and application credentials remain on encrypted PKI.
