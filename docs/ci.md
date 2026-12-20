@@ -73,7 +73,9 @@ built (`scripts/ci-nix-cache.py`): after the tests it writes them with
 cache.nixos.org, and `actions/cache` stores the result under a key derived
 from `flake.lock` and the shard number. The next run substitutes those
 references and imports the paths before the tests. Large build-only toolchains
-are left out. A new `flake.lock` starts an empty cache. The step "Export paths
+are left out. Locally added references that no substituter serves, such as
+`-source` paths, go into the archive, and paths restored from the cache stay in
+it while they remain valid. A new `flake.lock` starts an empty cache. The step "Export paths
 built in this job" lists what was kept.
 
 ## Flake evaluation

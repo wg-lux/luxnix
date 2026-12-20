@@ -248,6 +248,17 @@ def test_durations_map_junit_classnames_back_to_node_ids(tmp_path: Path, monkeyp
     }
 
 
+def test_durations_refuse_reports_with_collection_errors(tmp_path: Path) -> None:
+    report = tmp_path / "errored.xml"
+    report.write_text(
+        '<testsuites><testsuite><testcase classname="" name="tests.test_broken" time="0.0">'
+        '<error message="collection failure">ImportError</error></testcase>'
+        "</testsuite></testsuites>"
+    )
+    with pytest.raises(ValueError, match="collection error"):
+        ci_durations.read([report], root=tmp_path)
+
+
 def test_durations_cli_resolves_from_any_directory_and_keeps_output_on_failure(
     tmp_path: Path,
 ) -> None:
@@ -392,6 +403,35 @@ def test_ci_nix_cache_keeps_runtime_closures_of_small_roots() -> None:
     # The large unfree package stays because a kept script needs it at run time;
     # the large build-only toolchain is a root of its own and stays out.
     assert ci_nix_cache.select(set(infos), infos) == {tool, vault, lzbt}
+
+
+def test_ci_nix_cache_keeps_restored_paths_an_oversized_build_references() -> None:
+    store = "/nix/store"
+    cached, toolchain, script = (f"{store}/{name}" for name in ("a-cached", "b-toolchain", "c-script"))
+    infos = {
+        cached: {"ultimate": True, "narSize": 20_000_000, "references": []},
+        toolchain: {"ultimate": True, "narSize": 900_000_000, "references": [cached]},
+        script: {"ultimate": True, "narSize": 1_000, "references": []},
+    }
+    assert ci_nix_cache.select(set(infos), infos, keep={cached}) == {cached, script}
+
+
+def test_ci_nix_cache_archives_references_no_substituter_can_provide() -> None:
+    store = "/nix/store"
+    script, source, nested, glibc = (
+        f"{store}/{name}" for name in ("a-script", "b-local-source", "c-nested", "d-glibc")
+    )
+    infos = {script: {"ultimate": True, "references": [script, source, glibc]}}
+    lookups = {
+        source: {"ultimate": True, "references": [nested]},
+        nested: {"ultimate": True, "references": []},
+        glibc: {"ultimate": False, "references": []},
+    }
+
+    def lookup(*paths: str) -> dict[str, dict[str, object]]:
+        return {path: lookups[path] for path in paths}
+
+    assert ci_nix_cache.add_local_references({script}, infos, lookup) == {script, source, nested}
 
 
 @pytest.mark.parametrize(

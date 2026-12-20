@@ -29,6 +29,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 MAX_ROOT_BYTES = 150_000_000
@@ -76,8 +77,18 @@ def built_here(path: str, info: dict[str, object]) -> bool:
     return bool(info.get("ultimate")) and not name.endswith(SKIPPED_SUFFIXES)
 
 
-def select(candidates: set[str], infos: dict[str, dict[str, object]]) -> set[str]:
-    """Runtime closures, within the candidates, of small candidates nothing else references."""
+def select(
+    candidates: set[str],
+    infos: dict[str, dict[str, object]],
+    keep: set[str] | None = None,
+) -> set[str]:
+    """Runtime closures, within the candidates, of small candidates nothing else references.
+
+    Paths in `keep` (restored from the cache and still valid) are roots
+    regardless of size or referrers, so an oversized new build that references
+    them cannot push them out of the cache.
+    """
+    keep = (keep or set()) & candidates
     references = {
         path: {str(ref) for ref in infos.get(path, {}).get("references") or [] if ref != path}
         & candidates
@@ -90,12 +101,38 @@ def select(candidates: set[str], infos: dict[str, dict[str, object]]) -> set[str
         if int(infos.get(path, {}).get("narSize") or 0) <= MAX_ROOT_BYTES
     ]
     kept: set[str] = set()
-    pending = list(roots)
+    pending = [*roots, *keep]
     while pending:
         path = pending.pop()
         if path not in kept:
             kept.add(path)
             pending.extend(references[path])
+    return kept
+
+
+def add_local_references(
+    kept: set[str],
+    infos: dict[str, dict[str, object]],
+    lookup: Callable[..., dict[str, dict[str, object]]],
+) -> set[str]:
+    """Add every path a kept path references that only this machine can provide.
+
+    Restore realises the references that are not in the archive from the
+    substituters. A locally added reference, such as a `-source` path or a
+    path built before the snapshot, cannot be substituted on a fresh runner,
+    so it must travel in the archive or the whole restore fails.
+    """
+    kept = set(kept)
+    pending = set(kept)
+    while pending:
+        refs = {
+            str(ref)
+            for path in pending
+            for ref in infos[path].get("references") or []
+        } - kept
+        infos.update(lookup(*sorted(refs - infos.keys())))
+        pending = {ref for ref in refs if infos.get(ref, {}).get("ultimate")}
+        kept |= pending
     return kept
 
 
@@ -136,7 +173,8 @@ def export(before: set[str], imported: set[str], cache: Path) -> int:
         return 0
     still_cached = imported & now
     infos.update(path_info(*sorted(still_cached - infos.keys())))
-    kept = select(candidates | still_cached, infos)
+    kept = select(candidates | still_cached, infos, keep=still_cached)
+    kept = add_local_references(kept, infos, path_info)
     added = kept - still_cached
     if not added:
         print("only previously cached or excluded paths were built; cache unchanged", file=sys.stderr)

@@ -38,8 +38,15 @@ def read(paths: list[Path], root: Path = REPO_ROOT) -> dict[str, float]:
     for path in paths:
         for case in ElementTree.parse(path).getroot().iter("testcase"):
             # A module skipped at collection is reported with an empty
-            # classname and its module as the name; it ran no test.
+            # classname and its module as the name; it ran no test. A module
+            # that failed to import looks the same but carries an <error>, and
+            # its durations must not silently disappear from the file.
             if not case.get("classname"):
+                if case.find("error") is not None:
+                    raise ValueError(
+                        f"{path}: collection error in {case.get('name', '')!r}; "
+                        "durations would be incomplete"
+                    )
                 continue
             key = node_id(case.get("classname", ""), case.get("name", ""), root)
             # A test reported twice (e.g. a rerun) keeps its longest duration,
