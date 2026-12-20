@@ -404,7 +404,8 @@ def _live_host_contract() -> dict[str, Any]:
           };
           siteTransfer = {
             outbound = gc02.services.luxnix.lxAnnotateLocal.hub.outboundTransfer;
-            vaultClient = gc02.luxnix.vault.client;
+            # fetchSecretScript is a function and cannot be serialized to JSON.
+            vaultClient = builtins.removeAttrs gc02.luxnix.vault.client [ "fetchSecretScript" ];
             nodeProvisioning = gc02.services.luxnix.lxAnnotateLocal.hub.nodeProvisioning;
             workerRequires = gc02.systemd.services."lx-annotate-celery-hub-transfer-worker".requires;
             hubVpnAliases = gc02.networking.hosts."172.16.255.22";
