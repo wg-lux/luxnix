@@ -164,6 +164,19 @@ commands:
     implementation: devenv/management.nix
     documentation: docs/development.md
 
+  - id: agent-worktree
+    summary: Create a Git worktree for one agent or contributor session and write its Devenv .env.
+    risk: local-state
+    operator_confirmation_required: false
+    usage: devenv shell agent-worktree <branch> [--base <ref>] [--path <directory>]
+    direct_usage: scripts/agent-worktree.sh <branch> [--base <ref>] [--path <directory>]
+    implementation: scripts/agent-worktree.sh
+    documentation: docs/agent_context.md
+    effects:
+      - Adds a worktree for an existing branch, or creates the branch from --base (default origin/prototype) without fetching.
+      - Writes a mode-600 .env with HOME_DIR and WORKING_DIR for the new worktree; never copies other values or secrets.
+      - Refuses an existing target directory and any target below /tmp or /var/tmp; leaves the calling checkout's branch unchanged.
+
   - id: bnsc
     summary: Generate canonical Autoconf outputs.
     risk: local-state
