@@ -1,7 +1,14 @@
 name: Coordinator safety
 
 on:
+  # Pull requests run this only when the coordinator, its checks or Nix inputs change.
   pull_request:
+    paths:
+      - packages/lx-cluster/**
+      - tests/atomic-compute/**
+      - flake.nix
+      - flake.lock
+      - .github/workflows/coordinator.yml
   push:
     branches: [main, prototype]
   schedule:

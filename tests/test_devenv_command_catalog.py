@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 
 from lx_administration.yaml import load_unique_yaml_file
+from scripts.vault.site_enrollment_preflight import pinned_ssh_destination
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = REPO_ROOT / "devenv/commands.yml"
@@ -502,9 +503,12 @@ exit 17
 
     assert result.returncode == 17
     arguments = capture_file.read_text(encoding="utf-8").splitlines()
+    # Every argument between -t and the remote command is the pinned
+    # destination of the requested inventory host, ending in admin@<address>.
     assert arguments[0] == "-t"
-    assert "-oStrictHostKeyChecking=yes" in arguments
+    assert arguments[1:-1] == pinned_ssh_destination(REPO_ROOT, "gc-10")
     assert arguments[-2].startswith("admin@")
+    assert "-oStrictHostKeyChecking=yes" in arguments
     assert shlex.split(arguments[-1]) == [
         "sudo",
         "-u",

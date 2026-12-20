@@ -8,8 +8,8 @@ nothing: hosts change only through an operator running
 
 | Workflow | Triggers | Jobs |
 | --- | --- | --- |
-| `.github/workflows/nix-quality.yml` | pull requests, pushes to `main` and `prototype`, Mondays 03:17 UTC, manual | Ratcheted source checks; Generated Nix renderer contracts; Flake evaluation 1/4 to 4/4 and the summary job Full flake evaluation; Python correctness and security contracts; MCP integration and provenance contracts |
-| `.github/workflows/coordinator.yml` | pull requests, pushes to `main` and `prototype`, nightly 02:43 UTC, manual | Go race and lease-model checks; nightly fuzzing, `staticcheck` and `govulncheck` |
+| `.github/workflows/nix-quality.yml` | pull requests, pushes to `main` and `prototype`, Mondays 03:17 UTC, manual | Select CI lanes; Ratcheted source checks; Generated Nix renderer contracts; Flake evaluation 1/4 to 4/4 and the summary job Full flake evaluation; Python correctness and security contracts; Nix contract tests 1/6 to 6/6 and the summary job Nix contract tests; MCP integration and provenance contracts |
+| `.github/workflows/coordinator.yml` | pull requests that change `packages/lx-cluster`, `tests/atomic-compute`, `flake.nix`, `flake.lock` or the workflow; pushes to `main` and `prototype`, nightly 02:43 UTC, manual | Go race and lease-model checks; nightly fuzzing, `staticcheck` and `govulncheck` |
 | `.github/workflows/branch-policy.yml` | pull requests to `main` | Accepts only `prototype`, `release/*`, `hotfix/*` and Dependabot branches ([BRANCHING.md](https://github.com/wg-lux/luxnix/blob/main/BRANCHING.md)) |
 
 Each job has a timeout, and a timeout is a failure. Workflows have read-only
@@ -19,6 +19,64 @@ repository permissions. Actions are pinned to commit hashes;
 GitHub apps also post checks: GitGuardian (secret scanning), Graphify (code
 graph review) and CodeRabbit (review, currently skipped). They are not part of
 the workflows above.
+
+## Lanes and run time
+
+Every job runs on its own hosted runner, so the slowest job sets the run time.
+Until December 2026 one job ran all 3,800 Python tests in series and took about
+40 minutes; about 470 tests that start `nix eval` needed 38 of them. CI now
+splits the suite:
+
+- **Python correctness and security contracts** runs every test that does
+  not start Nix (`pytest --lane fast`, a few minutes).
+- **Nix contract tests 1/6 to 6/6** run the tests that do
+  (`pytest --lane nix --shard K/6`). The summary job **Nix contract tests**
+  passes only if every shard passes.
+- **Select CI lanes** (`scripts/ci-changes.py`) skips flake evaluation and the
+  Nix contract tests on pull requests that change only documentation
+  (Markdown files, `docs/structure.yml`, `mkdocs.yaml`, issue templates; a
+  script or Nix file under `docs/` still runs them). Pushes, scheduled and
+  manual runs always run every lane. The summary jobs pass when their lane
+  was skipped this way.
+
+`tests/ci_lanes.py` decides the lane per test: a test is in the Nix lane when
+its function, a fixture it uses or a helper under `tests/` that either calls
+starts `nix` (a list such as `["nix", "eval", ...]` or a string such as
+`"nix build ..."`). Literals inside `assert` statements or comparisons do not
+count. A test that starts Nix only through application code needs
+`@pytest.mark.nix_eval`; a missed test still runs correctly in the fast lane,
+just slower. Check the split locally:
+
+```console
+uv run pytest --collect-only -q --lane nix          # tests in the Nix lane
+uv run pytest -q --lane fast                        # what the Python job runs
+uv run pytest -q --lane nix --shard 2/6             # what Nix shard 2 runs
+```
+
+Shards keep each test file together, so module fixtures and cached
+evaluations run once per file. They are balanced by `tests/ci-durations.json`.
+When one shard takes much longer than the others, download the
+`luxnix-nix-tests-junit-*` artifacts of a recent run and refresh the file:
+
+```console
+python3 scripts/ci-test-durations.py --output tests/ci-durations.json junit-*.xml
+```
+
+Each shard log also lists every test that took two seconds or more.
+
+Some Nix tests read built scripts (`builtins.readFile "${tool}/bin/..."`), so
+evaluating them builds the script's closure. Paths that cache.nixos.org does
+not serve, such as unfree packages, used to be rebuilt from source on every
+runner, 10 to 15 minutes per test. Each Nix shard therefore keeps the paths it
+built (`scripts/ci-nix-cache.py`): after the tests it writes them with
+`nix-store --export`, together with the references they need from
+cache.nixos.org, and `actions/cache` stores the result under a key derived
+from `flake.lock` and the shard number. The next run substitutes those
+references and imports the paths before the tests. Large build-only toolchains
+are left out. Locally added references that no substituter serves, such as
+`-source` paths, go into the archive, and paths restored from the cache stay in
+it while they remain valid. A new `flake.lock` starts an empty cache. The step "Export paths
+built in this job" lists what was kept.
 
 ## Flake evaluation
 
@@ -43,15 +101,16 @@ on machines with enough memory; see [Nix quality](nix-quality.md).
 
 ## Python tests and the known-failure baseline
 
-The Python job runs `tests` and `feature-tracking/test_tracker.py`. The suite
-has long-standing failures, listed in `tests/ci-known-failures.txt`.
+The Python job and the Nix test shards together run `tests` and
+`feature-tracking/test_tracker.py`. The suite has long-standing failures, listed in `tests/ci-known-failures.txt`.
 `scripts/check-test-baseline.py` reads the JUnit report and:
 
 - fails on any failure or error that is not in the list,
 - fails when pytest did not finish (exit code other than 0 or 1, missing or
   empty report),
 - posts a notice for a listed test that passed or no longer exists, but does
-  not fail, because some listed tests are flaky.
+  not fail, because some listed tests are flaky. Each lane passes `--partial`,
+  so a listed test that runs in another lane is not reported as missing.
 
 Only remove lines from the list: fix a test, then delete its entry. Never add
 a new failure to make CI green. The list reflects the hosted runner; a few
@@ -60,8 +119,8 @@ listed.
 
 ## Reading a failing pull request
 
-1. Open the failing job. For the Python job, the step "Reject failures outside
-   the known-failure baseline" names each new failure.
+1. Open the failing job. For the Python job and the Nix test shards, the step
+   "Reject failures outside the known-failure baseline" names each new failure.
 2. For flake evaluation, the shard log shows `FAIL <target>` and the last
    lines of the Nix error, plus the command to reproduce it.
 3. A job that ends after a few minutes with "The runner has received a
@@ -136,5 +195,6 @@ GitHub. It is short-lived, so it is placed by hand; see the task list.
 
 ## Not covered yet
 
-Required status checks and branch protection, a Nix binary cache for CI, and
-running VM tests are tracked in `docs/tasks/todo.md`.
+Required status checks and branch protection, a shared Nix binary cache for
+all CI jobs (the Nix test shards only keep their own built paths), and running
+VM tests are tracked in `docs/tasks/todo.md`.

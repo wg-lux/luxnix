@@ -14,9 +14,12 @@ entrypoints:
   - name: ci-known-failures
     file: ci-known-failures.txt
     purpose: Known failures of the CI Python job; only entries may be removed.
+  - name: ci-lanes
+    file: ci_lanes.py
+    purpose: Split pytest into the fast lane and the sharded lane of tests that start nix (--lane, --shard).
   - name: ci-scripts
     file: test_ci_scripts.py
-    purpose: Verify the sharded flake evaluator and the known-failure baseline check.
+    purpose: Verify the sharded flake evaluator, CI lane selection and sharding, and the known-failure baseline check.
   - name: desktop-monitor
     file: test_gui_monitor.py
     purpose: Verify the desktop workflow to build personal monitoring and inventory connectivity commands.
