@@ -12,8 +12,9 @@ small file binary cache in the GitHub Actions cache:
 
 `export` copies every path that appeared during the job and was built here
 (`ultimate` in `nix path-info`), except derivations, fetched sources and
-archives, and paths over MAX_PATH_BYTES, into DIR without its references (those are substituted as usual). It prints what it
-added and writes `added=<count>` for `$GITHUB_OUTPUT`. The workflow adds DIR as
+archives, and paths over MAX_PATH_BYTES, into DIR without its references
+(those are substituted as usual). It prints what it added and writes
+`added=<count>` for `$GITHUB_OUTPUT`. The workflow adds DIR as
 a substituter with `?trusted=true`; the cache is written only by this
 repository's own workflow runs.
 """
@@ -77,6 +78,21 @@ def select(new_paths: set[str], infos: dict[str, dict[str, object]], cache: Path
     )
 
 
+def copy(paths: list[str], store: str) -> list[str]:
+    """Copy paths to the cache; on failure retry one by one and skip what cannot be added."""
+    command = ["nix", "copy", "--no-recursive", "--to", store]
+    if subprocess.run([*command, *paths], check=False).returncode == 0:
+        return paths
+    copied = []
+    for path in paths:
+        if subprocess.run([*command, path], check=False, capture_output=True).returncode == 0:
+            copied.append(path)
+        else:
+            # e.g. a path whose reference is not valid in this store
+            print(f"  skipped (cannot be added): {path}", file=sys.stderr)
+    return copied
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -102,10 +118,7 @@ def main() -> int:
         print(f"  {size / 1e6:8.1f} MB  {path}", file=sys.stderr)
     if paths:
         args.cache.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            ["nix", "copy", "--no-recursive", "--to", f"file://{args.cache.resolve()}?compression=zstd", *paths],
-            check=True,
-        )
+        paths = copy(paths, f"file://{args.cache.resolve()}?compression=zstd")
     print(
         f"{len(new_paths)} new store paths, {len(paths)} built here and added "
         f"to the CI cache ({total / 1e6:.1f} MB)",
