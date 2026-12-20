@@ -78,7 +78,7 @@ entrypoints:
   purpose: Opt-in TPM-bound client identity and release fetch command; not wired into unlock.
 - name: operator-unlocked-storage
   file: luxnix/operator-unlocked-storage/default.nix
-  purpose: Shared boot LUKS policy and root setup helper, legacy-container compatibility, guarded native mount override normalization, and advisory service storage checks.
+  purpose: Shared boot LUKS policy and root setup helper, legacy-container compatibility, guarded native mount override normalization, and fail-closed service storage checks.
 - name: operator-storage-helper
   file: luxnix/operator-storage-helper/default.nix
   purpose: Legacy-container recovery helper; omitted from boot-LUKS systems.
