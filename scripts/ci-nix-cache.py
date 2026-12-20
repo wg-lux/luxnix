@@ -110,6 +110,11 @@ def select(
     return kept
 
 
+def local_only(info: dict[str, object]) -> bool:
+    """A path this store built or added itself; substituted paths carry signatures."""
+    return bool(info.get("ultimate")) or not info.get("signatures")
+
+
 def add_local_references(
     kept: set[str],
     infos: dict[str, dict[str, object]],
@@ -118,8 +123,8 @@ def add_local_references(
     """Add every path a kept path references that only this machine can provide.
 
     Restore realises the references that are not in the archive from the
-    substituters. A locally added reference, such as a `-source` path or a
-    path built before the snapshot, cannot be substituted on a fresh runner,
+    substituters. A locally added reference, such as a `-source` path, a
+    `builtins.toFile` text or a path built before the snapshot, cannot be substituted on a fresh runner,
     so it must travel in the archive or the whole restore fails.
     """
     kept = set(kept)
@@ -131,7 +136,7 @@ def add_local_references(
             for ref in infos[path].get("references") or []
         } - kept
         infos.update(lookup(*sorted(refs - infos.keys())))
-        pending = {ref for ref in refs if infos.get(ref, {}).get("ultimate")}
+        pending = {ref for ref in refs if local_only(infos.get(ref, {}))}
         kept |= pending
     return kept
 

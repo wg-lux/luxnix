@@ -418,20 +418,25 @@ def test_ci_nix_cache_keeps_restored_paths_an_oversized_build_references() -> No
 
 def test_ci_nix_cache_archives_references_no_substituter_can_provide() -> None:
     store = "/nix/store"
-    script, source, nested, glibc = (
-        f"{store}/{name}" for name in ("a-script", "b-local-source", "c-nested", "d-glibc")
+    script, source, nested, text, glibc = (
+        f"{store}/{name}"
+        for name in ("a-script", "b-local-source", "c-nested", "d-check.py", "e-glibc")
     )
-    infos = {script: {"ultimate": True, "references": [script, source, glibc]}}
+    infos = {script: {"ultimate": True, "references": [script, source, text, glibc]}}
     lookups = {
         source: {"ultimate": True, "references": [nested]},
         nested: {"ultimate": True, "references": []},
-        glibc: {"ultimate": False, "references": []},
+        # builtins.toFile output: added locally, neither built nor signed.
+        text: {"ultimate": False, "signatures": [], "references": []},
+        glibc: {"ultimate": False, "signatures": ["cache.nixos.org-1:x"], "references": []},
     }
 
     def lookup(*paths: str) -> dict[str, dict[str, object]]:
         return {path: lookups[path] for path in paths}
 
-    assert ci_nix_cache.add_local_references({script}, infos, lookup) == {script, source, nested}
+    assert ci_nix_cache.add_local_references({script}, infos, lookup) == {
+        script, source, nested, text
+    }
 
 
 @pytest.mark.parametrize(
