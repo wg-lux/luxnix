@@ -135,6 +135,9 @@ Left in place (expected):
 
 ### s-03 Garage deploy prerequisites
 
+s-03 is not physically present (status 2026-12-20); keep these steps for its
+reinstallation.
+
 Before deploying `s-03`, provision the Vault file
 `SCRT_roles_system_password_nextcloud_host_garage_credentials` (env-style,
 one value per line):

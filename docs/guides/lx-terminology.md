@@ -18,6 +18,9 @@
 
 **State:** `configured_in_inventory_not_deployed`
 
+s-02 is not physically present (status 2026-12-20). This deployment waits for
+its reinstallation; until then the s-02 inventory is only a reference.
+
 ### Prerequisites
 
 - Point the public DNS record at the s-02 public web ingress.
