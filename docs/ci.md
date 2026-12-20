@@ -64,6 +64,16 @@ python3 scripts/ci-test-durations.py --output tests/ci-durations.json junit-*.xm
 
 Each shard log also lists every test that took two seconds or more.
 
+Some Nix tests read built scripts (`builtins.readFile "${tool}/bin/..."`), so
+evaluating them builds the script's closure. Paths that cache.nixos.org does
+not serve, such as unfree packages, used to be rebuilt from source on every
+runner, 10 to 15 minutes per test. Each Nix shard therefore keeps the paths it
+built in a small file binary cache, stored with `actions/cache` under a key
+derived from `flake.lock` and the shard number (`scripts/ci-nix-cache.py`).
+The next run restores it and Nix substitutes from it (`extra-substituters`,
+`?trusted=true`). A new `flake.lock` starts an empty cache. The shard log's
+step "Export paths built in this job" lists what was built and added.
+
 ## Flake evaluation
 
 A single `nix flake check --no-build` needs about 11 GB and is killed on a
@@ -181,5 +191,6 @@ GitHub. It is short-lived, so it is placed by hand; see the task list.
 
 ## Not covered yet
 
-Required status checks and branch protection, a Nix binary cache for CI, and
-running VM tests are tracked in `docs/tasks/todo.md`.
+Required status checks and branch protection, a shared Nix binary cache for
+all CI jobs (the Nix test shards only keep their own built paths), and running
+VM tests are tracked in `docs/tasks/todo.md`.

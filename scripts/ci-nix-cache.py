@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Keep store paths that CI built locally in a file binary cache between runs.
+
+Some Nix contract tests read built scripts (`builtins.readFile "${tool}/..."`),
+so evaluation builds their closure. Paths that cache.nixos.org does not serve,
+such as unfree packages, are then rebuilt from source on every fresh runner,
+which took 10 to 15 minutes per test. The Nix test shards therefore keep a
+small file binary cache in the GitHub Actions cache:
+
+    ci-nix-cache.py snapshot --output before.txt   # before the tests
+    ci-nix-cache.py export --before before.txt --cache DIR
+
+`export` copies every path that appeared during the job and was built here
+(`ultimate` in `nix path-info`), except derivations and fetched sources, into
+DIR without its references (those are substituted as usual). It prints what it
+added and writes `added=<count>` for `$GITHUB_OUTPUT`. The workflow adds DIR as
+a substituter with `?trusted=true`; the cache is written only by this
+repository's own workflow runs.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+def path_info(*arguments: str) -> dict[str, dict[str, object]]:
+    result = subprocess.run(
+        ["nix", "path-info", "--json", *arguments],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    data = json.loads(result.stdout)
+    # Nix 2.19+ returns an object keyed by path; older versions a list.
+    if isinstance(data, list):
+        return {str(entry["path"]): entry for entry in data}
+    return {str(path): entry or {} for path, entry in data.items()}
+
+
+def valid_paths() -> set[str]:
+    result = subprocess.run(
+        ["nix", "path-info", "--all"], check=True, capture_output=True, text=True
+    )
+    return {line for line in result.stdout.splitlines() if line}
+
+
+def cacheable(path: str, info: dict[str, object]) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    if name.endswith(".drv") or name.endswith("-source"):
+        return False
+    return bool(info.get("ultimate"))
+
+
+def cached(cache: Path, path: str) -> bool:
+    digest = path.rsplit("/", 1)[-1].split("-", 1)[0]
+    return (cache / f"{digest}.narinfo").is_file()
+
+
+def select(new_paths: set[str], infos: dict[str, dict[str, object]], cache: Path) -> list[str]:
+    return sorted(
+        path
+        for path in new_paths
+        if cacheable(path, infos.get(path, {})) and not cached(cache, path)
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    snapshot = commands.add_parser("snapshot", help="record the valid store paths")
+    snapshot.add_argument("--output", type=Path, required=True)
+    export = commands.add_parser("export", help="copy paths built since the snapshot")
+    export.add_argument("--before", type=Path, required=True)
+    export.add_argument("--cache", type=Path, required=True)
+    args = parser.parse_args()
+
+    if args.command == "snapshot":
+        args.output.write_text("\n".join(sorted(valid_paths())) + "\n", encoding="utf-8")
+        return 0
+
+    before = set(args.before.read_text(encoding="utf-8").split())
+    new_paths = valid_paths() - before
+    infos = path_info(*sorted(new_paths)) if new_paths else {}
+    paths = select(new_paths, infos, args.cache)
+    total = 0
+    for path in paths:
+        size = int(infos[path].get("narSize") or 0)
+        total += size
+        print(f"  {size / 1e6:8.1f} MB  {path}", file=sys.stderr)
+    if paths:
+        args.cache.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["nix", "copy", "--no-recursive", "--to", f"file://{args.cache.resolve()}?compression=zstd", *paths],
+            check=True,
+        )
+    print(
+        f"{len(new_paths)} new store paths, {len(paths)} built here and added "
+        f"to the CI cache ({total / 1e6:.1f} MB)",
+        file=sys.stderr,
+    )
+    print(f"added={len(paths)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

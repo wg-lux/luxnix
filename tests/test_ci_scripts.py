@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -361,3 +362,35 @@ def test_lane_detection_follows_helpers_and_ignores_assertions(
     lane_samples, name: str, starts_nix: bool
 ) -> None:
     assert ci_lanes._function_starts_nix(getattr(lane_samples, name)) is starts_nix
+
+
+ci_nix_cache = load("ci-nix-cache")
+
+
+def test_ci_nix_cache_keeps_only_new_locally_built_outputs(tmp_path: Path) -> None:
+    store = "/nix/store"
+    (tmp_path / "bbbb.narinfo").write_text("")
+    infos = {
+        f"{store}/aaaa-vault-1.0": {"ultimate": True},
+        f"{store}/bbbb-already-cached": {"ultimate": True},
+        f"{store}/cccc-substituted": {"ultimate": False},
+        f"{store}/dddd-tool.drv": {"ultimate": True},
+        f"{store}/eeee-source": {"ultimate": True},
+    }
+    assert ci_nix_cache.select(set(infos), infos, tmp_path) == [f"{store}/aaaa-vault-1.0"]
+
+
+def test_nix_test_shards_restore_and_save_the_built_path_cache() -> None:
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github/workflows/nix-quality.yml").read_text(encoding="utf-8")
+    )
+    steps = workflow["jobs"]["nix-tests"]["steps"]
+    names = [step.get("name", step.get("uses", "")) for step in steps]
+    install = next(step for step in steps if "determinate-nix-action" in step.get("uses", ""))
+    assert "extra-substituters = ${{ env.NIX_CI_CACHE_URL }}" in install["with"]["extra-conf"]
+    restore = names.index("Restore locally built Nix paths")
+    assert restore < names.index(install.get("name", install["uses"]))
+    assert names.index("Record the store before the tests") < names.index("Run this shard's Nix contract tests")
+    save = steps[names.index("Save locally built Nix paths")]
+    assert save["with"]["key"] == steps[restore]["with"]["key"]
+    assert "hashFiles('flake.lock')" in save["with"]["key"]
