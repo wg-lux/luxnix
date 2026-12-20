@@ -329,7 +329,6 @@ def _live_host_contract() -> dict[str, Any]:
           };
           gs01 = flake.nixosConfigurations.gs-01.config;
           gs02 = flake.nixosConfigurations.gs-02.config;
-          s04 = flake.nixosConfigurations.s-04.config;
           envList = env: flake.inputs.nixpkgs.lib.mapAttrsToList (name: value: "${name}=${toString value}") env;
           gs01Training = gs01.systemd.services."lx-annotate-celery-training-worker";
           gs02HostName = gs02.services.luxnix.lxAnnotateLocal.django.hostname;
@@ -345,12 +344,13 @@ def _live_host_contract() -> dict[str, Any]:
             readWritePaths = gs01Training.serviceConfig.ReadWritePaths;
             tmpfiles = gs01.systemd.tmpfiles.rules;
           };
-          s04Redis = {
-            redisMain = {
-              inherit (s04.services.redis.servers.main) enable port bind openFirewall;
+          gs01Broker = {
+            redis = {
+              inherit (gs01.services.redis.servers."lx-annotate") enable port bind openFirewall appendOnly save;
+              dir = gs01.services.redis.servers."lx-annotate".settings.dir;
             };
-            redisUrl = s04.services.luxnix.lxAnnotateLocal.runtime.externalServices.redisUrl;
-            celeryBroker = s04.services.luxnix.lxAnnotateLocal.runtime.celeryBroker;
+            redisUrl = gs01.services.luxnix.lxAnnotateLocal.runtime.externalServices.redisUrl;
+            celeryBroker = gs01.services.luxnix.lxAnnotateLocal.runtime.celeryBroker;
           };
           deploymentRoles = {
             laptopRole = gc02.services.luxnix.lxAnnotateLocal.runtime.deploymentRole;
@@ -431,9 +431,9 @@ def _live_host_contract() -> dict[str, Any]:
           }) gcHosts;
 
           centralHub = {
-            role = s04.services.luxnix.lxAnnotateLocal.runtime.deploymentRole;
-            hubEnable = s04.services.luxnix.lxAnnotateLocal.hub.enable;
-            transferEnable = s04.services.luxnix.lxAnnotateLocal.hub.transferApi.enable;
+            role = gs02.services.luxnix.lxAnnotateLocal.runtime.deploymentRole;
+            hubEnable = gs02.services.luxnix.lxAnnotateLocal.hub.enable;
+            transferEnable = gs02.services.luxnix.lxAnnotateLocal.hub.transferApi.enable;
           };
         }
         """
@@ -1138,10 +1138,10 @@ def test_external_rediss_celery_broker_satisfies_secure_transport() -> None:
     assert evaluated["secureTransportConfirmed"] is False
 
 
-def test_gpu_training_worker_is_manual_and_uses_shared_control_plane() -> None:
+def test_gpu_training_worker_is_manual_and_uses_shared_database() -> None:
     evaluated = _live_host_contract()["gs01Training"]
 
-    assert evaluated["redisUrl"] == "redis://172.16.255.14:6380/1"
+    assert evaluated["redisUrl"] is None
     assert evaluated["database"]["host"] == "172.16.255.22"
     assert evaluated["trainingWorker"]["mode"] == "manual"
     assert evaluated["trainingWorker"]["cudaVisibleDevices"] == "0"
@@ -1156,15 +1156,17 @@ def test_gpu_training_worker_is_manual_and_uses_shared_control_plane() -> None:
     )
 
 
-def test_s_04_exports_shared_redis_for_training_broker() -> None:
-    evaluated = _live_host_contract()["s04Redis"]
+def test_gpu_server_uses_host_local_in_memory_broker() -> None:
+    evaluated = _live_host_contract()["gs01Broker"]
 
-    assert evaluated["redisMain"]["enable"] is True
-    assert evaluated["redisMain"]["port"] == 6380
-    assert evaluated["redisMain"]["bind"] == "172.16.255.14"
-    assert evaluated["redisMain"]["openFirewall"] is True
-    assert evaluated["redisUrl"] == "redis://172.16.255.14:6380/1"
-    assert evaluated["celeryBroker"]["requireSecureTransport"] is True
+    assert evaluated["redisUrl"] is None
+    assert evaluated["redis"]["enable"] is True
+    assert evaluated["redis"]["bind"] == "127.0.0.1"
+    assert evaluated["redis"]["openFirewall"] is False
+    assert evaluated["redis"]["appendOnly"] is False
+    assert evaluated["redis"]["save"] == []
+    assert evaluated["redis"]["dir"] == "/run/redis-lx-annotate"
+    assert evaluated["celeryBroker"]["requireSecureTransport"] is False
     assert evaluated["celeryBroker"]["secureTransportConfirmed"] is True
 
 
@@ -2129,7 +2131,7 @@ def test_lx_annotate_site_transfer_rejects_missing_public_recipient_identity() -
     assert "absolute X25519 recipient public-key path" in result.stderr
 
 
-def test_lx_annotate_s04_uses_the_explicit_central_hub_contract() -> None:
+def test_lx_annotate_central_hub_group_sets_the_hub_contract() -> None:
     evaluated = _live_host_contract()["centralHub"]
 
     assert evaluated["role"] == "central_hub"

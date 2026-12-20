@@ -13,12 +13,21 @@ group_services:
   # silently changing the persisted artifact profile.
   luxnix.lxAnnotateLocal.runtime.hlsEncodingProfile: '"clinical_h264_nvenc_cq_v1"'
   luxnix.lxAnnotateLocal.runtime.ffmpegWorker.cudaVisibleDevices: '"0"'
-  luxnix.lxAnnotateLocal.runtime.celeryBroker.secureTransportConfirmed: "true"
   luxnix.lxAnnotateLocal.database.ownership: '"external"'
   luxnix.lxAnnotateLocal.database.host: config.luxnix.generic-settings.network.psqlMain.vpnIp
   luxnix.lxAnnotateLocal.database.port: config.luxnix.generic-settings.network.psqlMain.port
-  luxnix.lxAnnotateLocal.runtime.externalServices.redisUrl: '"redis://${config.luxnix.generic-settings.network.redis.vpnIp}:${toString
-    config.luxnix.generic-settings.network.redis.port}/1"'
+  # Host-local Celery broker on every GPU server. The former shared broker on
+  # s-04 does not exist, and plaintext Redis must not be exposed node-to-node.
+  luxnix.lxAnnotateLocal.runtime.externalServices.redisUrl: "null"
+  # Plaintext transport is accepted only because Redis binds exclusively to
+  # this host's loopback interface; dispatch otherwise fails closed.
+  luxnix.lxAnnotateLocal.runtime.celeryBroker.secureTransportConfirmed: "lib.mkForce true"
+  # Keep queue data in /run: no GPU server has a verified encrypted filesystem
+  # for Redis persistence yet. Database-backed reconciliation covers restarts.
+  # Durable AOF needs the prerequisite in docs/operations/gs-02-local-redis-broker.md.
+  'redis.servers."lx-annotate".appendOnly': "lib.mkForce false"
+  'redis.servers."lx-annotate".save': "lib.mkForce [ ]"
+  'redis.servers."lx-annotate".settings.dir': 'lib.mkForce "/run/redis-lx-annotate"'
   luxnix.lxAnnotateLocal.runtime.llmInferenceWorker.mode: '"always"'
   luxnix.lxAnnotateLocal.runtime.trainingWorker.cudaVisibleDevices: '"0"'
   luxnix.lxAnnotateLocal.runtime.trainingWorker.mode: '"manual"'
