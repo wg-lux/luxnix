@@ -99,13 +99,13 @@ its source instead of relying on installation order or ignoring collisions.
 
 ## A newer version than the stable channel
 
-The fleet follows `nixos-26.05`. When a stable package is too old, take that
+The fleet follows `nixos-26.11`. When a stable package is too old, take that
 one package from the locked `nixpkgs-unstable` input inside the module that
 owns it, and fail the build if the version requirement is not met. Do not
 switch the whole host to unstable.
 
 Example: the Obsidian integration of Claude Code needs version 2.1.281 or
-newer, while `nixos-26.05` ships 2.1.223.
+newer, while `nixos-26.05` shipped 2.1.223.
 `modules/home/cli/programs/claude-code/default.nix` therefore uses:
 
 ```nix

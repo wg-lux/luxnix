@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **NixOS 26.11.** `nixpkgs`, `home-manager` and `nixvim` follow the 26.11
+  release branches. Hosts keep the systemd initrd they already used (26.11
+  removed the scripted one). Nextcloud's admin account is now created by
+  `nextcloud-admin-user.service`, `s-03` moves to Garage 2, and `lx-cluster`
+  is built with Go 1.26.12, which has the stdlib fixes `govulncheck` asked for. See
+  [the 26.11 upgrade status](nixos-version-bump.md#2611-upgrade-status).
 - **gs-02 builds again.** The package channel's nginx location for package
   archives used an unquoted regex with `{64}`, which nginx reads as a block
   start. The build check (`nginx -t`) rejected gs-02's configuration before

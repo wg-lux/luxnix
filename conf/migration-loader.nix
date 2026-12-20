@@ -72,7 +72,6 @@ in
     );
     initrd = {
       systemd = {
-        enable = lib.mkForce true;
         emergencyAccess = false;
         services.initrd-nixos-activation.serviceConfig = {
           StandardOutput = "journal+console";

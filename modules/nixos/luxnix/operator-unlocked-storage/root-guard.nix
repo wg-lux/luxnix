@@ -69,7 +69,8 @@ let
       subvolume = subvolumeOf fs;
     }) rootMounts;
     initrd = {
-      systemd = config.boot.initrd.systemd.enable;
+      # NixOS 26.11 removed the scripted initrd; the initrd is always systemd.
+      systemd = true;
       unlocks_root = config.boot.initrd.luks.devices ? cryptroot;
       plaintext_bridge = encrypted && cfg.plaintextRootBridge;
     };

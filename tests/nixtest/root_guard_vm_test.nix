@@ -91,7 +91,6 @@ pkgs.testers.runNixOSTest {
           luxnix.storage.operatorUnlocked.layout = lib.mkForce "boot-luks";
           # qemu-vm clears LUKS devices with mkVMOverride; this generation never boots.
           boot.initrd.luks.devices = lib.mkOverride 5 { cryptroot.device = "/dev/vda"; };
-          boot.initrd.systemd.enable = true;
         };
       };
     };

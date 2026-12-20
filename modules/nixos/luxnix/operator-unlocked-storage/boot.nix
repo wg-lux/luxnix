@@ -555,7 +555,6 @@ in
             "tries=0"
           ];
           systemd = {
-            enable = true;
             initrdBin = [ pkgs.cryptsetup ];
             storePaths = [
               (lib.getExe rootDevice)
