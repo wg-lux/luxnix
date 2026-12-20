@@ -99,6 +99,8 @@ group_luxnix:
   generic_settings.network.syncthing.enable: 'true'
   generic_settings.network.syncthing.extraFlags: []
 
+  # nextcloud (s-03), redis and psqlTest (s-04) name inactive hosts. No active
+  # host consumes them: GPU servers run a host-local Celery broker.
   generic_settings.network.serviceHosts.openvpn: '"h-01"'
   generic_settings.network.serviceHosts.keycloak: '"h-01"'
   generic_settings.network.serviceHosts.nextcloud: '"s-03"'

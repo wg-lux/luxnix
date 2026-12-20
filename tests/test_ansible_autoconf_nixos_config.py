@@ -134,7 +134,7 @@ def test_shared_git_identity_changes_only_opted_in_homes(tmp_path):
     values["group_home_cli"]["cli.programs.git.userName"] = "changed-in-test"
     identity.write_text(yaml.safe_dump(values))
     after = home_configs()
-    selected = {"gc-06", "gs-01", "gs-02", "s-01", "s-02", "s-03", "s-04"}
+    selected = {"gc-06", "gs-01", "gs-02", "s-01", "s-02"}
     assert before["h-01"] == after["h-01"]
     assert {host for host in before if before[host] != after[host]} == selected
     for host in selected:

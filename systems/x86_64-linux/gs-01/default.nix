@@ -113,8 +113,8 @@
         };
 
         runtime = {
-          celeryBroker.secureTransportConfirmed = true;
-          externalServices.redisUrl = "redis://${config.luxnix.generic-settings.network.redis.vpnIp}:${toString config.luxnix.generic-settings.network.redis.port}/1";
+          celeryBroker.secureTransportConfirmed = lib.mkForce true;
+          externalServices.redisUrl = null;
           ffmpegWorker.cudaVisibleDevices = "0";
           hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";
           llmInferenceWorker.mode = "always";
@@ -136,6 +136,13 @@
     };
 
     ollama.host = "0.0.0.0";
+
+    redis.servers."lx-annotate" = {
+      appendOnly = lib.mkForce false;
+      save = lib.mkForce [ ];
+      settings.dir = lib.mkForce "/run/redis-lx-annotate";
+    };
+
     wg-lux-mcp.enable = true;
   };
 
