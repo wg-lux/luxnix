@@ -28,18 +28,27 @@ import sys
 from pathlib import Path
 
 
+# Paths per `nix path-info` call, so a job that adds many paths stays far
+# below the kernel's argument-length limit.
+PATH_INFO_BATCH = 500
+
+
 def path_info(*arguments: str) -> dict[str, dict[str, object]]:
-    result = subprocess.run(
-        ["nix", "path-info", "--json", *arguments],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    data = json.loads(result.stdout)
-    # Nix 2.19+ returns an object keyed by path; older versions a list.
-    if isinstance(data, list):
-        return {str(entry["path"]): entry for entry in data}
-    return {str(path): entry or {} for path, entry in data.items()}
+    infos: dict[str, dict[str, object]] = {}
+    for start in range(0, len(arguments), PATH_INFO_BATCH):
+        result = subprocess.run(
+            ["nix", "path-info", "--json", *arguments[start : start + PATH_INFO_BATCH]],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        data = json.loads(result.stdout)
+        # Nix 2.19+ returns an object keyed by path; older versions a list.
+        if isinstance(data, list):
+            infos.update({str(entry["path"]): entry for entry in data})
+        else:
+            infos.update({str(path): entry or {} for path, entry in data.items()})
+    return infos
 
 
 def valid_paths() -> set[str]:
@@ -111,14 +120,13 @@ def main() -> int:
     new_paths = valid_paths() - before
     infos = path_info(*sorted(new_paths)) if new_paths else {}
     paths = select(new_paths, infos, args.cache)
-    total = 0
     for path in paths:
         size = int(infos[path].get("narSize") or 0)
-        total += size
         print(f"  {size / 1e6:8.1f} MB  {path}", file=sys.stderr)
     if paths:
         args.cache.mkdir(parents=True, exist_ok=True)
         paths = copy(paths, f"file://{args.cache.resolve()}?compression=zstd")
+    total = sum(int(infos[path].get("narSize") or 0) for path in paths)
     print(
         f"{len(new_paths)} new store paths, {len(paths)} built here and added "
         f"to the CI cache ({total / 1e6:.1f} MB)",

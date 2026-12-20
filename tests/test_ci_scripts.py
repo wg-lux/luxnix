@@ -229,6 +229,19 @@ def test_durations_map_junit_classnames_back_to_node_ids(tmp_path: Path, monkeyp
         '<testcase classname="" name="tests.lx-annotate.test_skipped" time="0.000">'
         '<skipped message="collection skipped"/></testcase>',
     )
+    rerun = tmp_path / "rerun.xml"
+    rerun.write_text(
+        "<testsuites><testsuite>"
+        '<testcase classname="tests.lx-annotate.test_a" name="test_b[x.y]" time="3.0"/>'
+        '<testcase classname="tests.lx-annotate.test_a.TestC" name="test_d" time="2.0"/>'
+        "</testsuite></testsuites>"
+    )
+    assert ci_durations.read([rerun, report], root=tmp_path) == ci_durations.read(
+        [report, rerun], root=tmp_path
+    ) == {
+        "tests/lx-annotate/test_a.py::TestC::test_d": 2.0,
+        "tests/lx-annotate/test_a.py::test_b[x.y]": 12.35,
+    }
     assert ci_durations.read([report], root=tmp_path) == {
         "tests/lx-annotate/test_a.py::TestC::test_d": 0.5,
         "tests/lx-annotate/test_a.py::test_b[x.y]": 12.35,
@@ -380,6 +393,28 @@ def test_ci_nix_cache_keeps_only_new_locally_built_outputs(tmp_path: Path) -> No
         f"{store}/gggg-rust-docs": {"ultimate": True, "narSize": 740_000_000},
     }
     assert ci_nix_cache.select(set(infos), infos, tmp_path) == [f"{store}/aaaa-vault-1.0"]
+
+
+def test_ci_nix_cache_queries_path_info_in_bounded_batches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(command, **_kwargs):
+        paths = command[3:]
+        calls.append(paths)
+        stdout = json.dumps({path: {"narSize": 1} for path in paths})
+        return subprocess.CompletedProcess(command, 0, stdout=stdout)
+
+    monkeypatch.setattr(ci_nix_cache.subprocess, "run", fake_run)
+    paths = [f"/nix/store/{index:04d}-p" for index in range(ci_nix_cache.PATH_INFO_BATCH * 2 + 1)]
+    infos = ci_nix_cache.path_info(*paths)
+    assert [len(call) for call in calls] == [
+        ci_nix_cache.PATH_INFO_BATCH,
+        ci_nix_cache.PATH_INFO_BATCH,
+        1,
+    ]
+    assert set(infos) == set(paths)
 
 
 def test_nix_test_shards_restore_and_save_the_built_path_cache() -> None:
