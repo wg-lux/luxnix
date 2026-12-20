@@ -100,6 +100,7 @@ for canonical invocations and risk labels.
 - [gc-02 reporting LLM](guides/gc-02-reporting-llm.md): model selection and consumer checks.
 - [LX Terminology package host](guides/lx-terminology.md): ZIP distribution, publication and runtime imports.
 - [LX package channel](guides/lx-package-channel.md): mTLS package channel on gs-02 and study rollouts.
+- [Ecosystem board sync](guides/ecosystem-board-sync.md): weekday GitHub Project sync on gs-02 and its token.
 - [lx-annotate Encrypted Data](lx-annotate-encrypted-data.md): OS-owned storage and stable application paths.
 - [lx-annotate Secure HLS](lx-annotate-secure-hls.md): encrypted video playback and incident response.
 - [lx-annotate Cluster Readiness](lx-annotate-cluster-readiness.md): release flow and remaining production gates.
