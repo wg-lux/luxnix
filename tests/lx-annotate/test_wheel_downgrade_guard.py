@@ -711,7 +711,7 @@ def test_store_wheelhouse_selects_immutable_assets_and_runtime(tmp_path):
     subprocess.run(
         ["nix", "build", "--no-link", "--impure", "--option", "builders", "", "--expr",
          fixture.replace("__LUXNIX_FLAKE_URI__", REPO_FLAKE_URI) + "wheelhouse {}"],
-        text=True, capture_output=True, timeout=600, check=True,
+        timeout=600, check=True,  # uncaptured: pytest shows Nix's stderr on failure
     )
 
     # Keep the name and version. Changing even an unused archive must fail before staging.
