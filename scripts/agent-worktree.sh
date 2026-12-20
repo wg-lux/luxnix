@@ -122,6 +122,11 @@ if ! (
 ); then
   git -C "$main_checkout" worktree remove --force "$target_abs" ||
     printf 'agent-worktree: also failed to remove %s; remove it by hand\n' "$target_abs" >&2
+  if [ "$start_ref" != "refs/heads/$branch" ]; then
+    # This run created the branch; drop it so a retry honours --base.
+    git -C "$main_checkout" branch -D "$branch" >/dev/null ||
+      printf 'agent-worktree: also failed to delete branch %s; delete it by hand\n' "$branch" >&2
+  fi
   die "failed to write $target_abs/.env; removed the new worktree"
 fi
 
