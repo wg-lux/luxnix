@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -169,7 +170,9 @@ ci_durations = load("ci-test-durations")
         ("pull_request", ["mkdocs.yaml", ".github/ISSUE_TEMPLATE/bug.yml"], False),
         ("pull_request", ["docs/ci.md", "modules/nixos/x.nix"], True),
         ("pull_request", ["tests/test_x.py"], True),
-        ("pull_request", ["docs/assets/script.py"], False),
+        ("pull_request", ["docs/assets/script.py"], True),
+        ("pull_request", ["docs/examples/flake.nix"], True),
+        ("pull_request", ["docs/operations/runbook.md", "docs/structure.yml"], False),
         ("pull_request", [], True),
         ("pull_request", None, True),
         ("push", ["docs/ci.md"], True),
@@ -217,16 +220,41 @@ def test_lane_selection_reads_the_pull_request_diff(tmp_path: Path) -> None:
 def test_durations_map_junit_classnames_back_to_node_ids(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "tests/lx-annotate").mkdir(parents=True)
     (tmp_path / "tests/lx-annotate/test_a.py").write_text("")
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.chdir(tmp_path.parent)
     report = junit(
         tmp_path,
         '<testcase classname="tests.lx-annotate.test_a" name="test_b[x.y]" time="12.345"/>'
-        '<testcase classname="tests.lx-annotate.test_a.TestC" name="test_d" time="0.5"/>',
+        '<testcase classname="tests.lx-annotate.test_a.TestC" name="test_d" time="0.5"/>'
+        '<testcase classname="" name="tests.lx-annotate.test_skipped" time="0.000">'
+        '<skipped message="collection skipped"/></testcase>',
     )
-    assert ci_durations.read([report]) == {
+    assert ci_durations.read([report], root=tmp_path) == {
         "tests/lx-annotate/test_a.py::TestC::test_d": 0.5,
         "tests/lx-annotate/test_a.py::test_b[x.y]": 12.35,
     }
+
+
+def test_durations_cli_resolves_from_any_directory_and_keeps_output_on_failure(
+    tmp_path: Path,
+) -> None:
+    script = REPO_ROOT / "scripts/ci-test-durations.py"
+    good = junit(tmp_path, '<testcase classname="tests.test_ci_scripts" name="test_x" time="1"/>')
+    output = tmp_path / "durations.json"
+
+    def run(report: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(script), "--output", str(output), str(report)],
+            cwd=tmp_path, capture_output=True, text=True, check=False,
+        )
+
+    assert run(good).returncode == 0
+    assert json.loads(output.read_text()) == {"tests/test_ci_scripts.py::test_x": 1.0}
+
+    bad = tmp_path / "bad.xml"
+    bad.write_text('<testsuites><testcase classname="tests.missing" name="t" time="1"/></testsuites>')
+    assert run(bad).returncode != 0
+    assert json.loads(output.read_text()) == {"tests/test_ci_scripts.py::test_x": 1.0}
+    assert not output.with_name(output.name + ".tmp").exists()
 
 
 def test_tracked_durations_name_collected_node_ids() -> None:

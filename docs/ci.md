@@ -34,8 +34,9 @@ splits the suite:
   passes only if every shard passes.
 - **Select CI lanes** (`scripts/ci-changes.py`) skips flake evaluation and the
   Nix contract tests on pull requests that change only documentation
-  (`docs/`, Markdown files, `mkdocs.yaml`, issue templates). Pushes, scheduled
-  and manual runs always run every lane. The summary jobs pass when their lane
+  (Markdown files, `docs/structure.yml`, `mkdocs.yaml`, issue templates; a
+  script or Nix file under `docs/` still runs them). Pushes, scheduled and
+  manual runs always run every lane. The summary jobs pass when their lane
   was skipped this way.
 
 `tests/ci_lanes.py` decides the lane per test: a test is in the Nix lane when
@@ -58,7 +59,7 @@ When one shard takes much longer than the others, download the
 `luxnix-nix-tests-junit-*` artifacts of a recent run and refresh the file:
 
 ```console
-python3 scripts/ci-test-durations.py junit-*.xml > tests/ci-durations.json
+python3 scripts/ci-test-durations.py --output tests/ci-durations.json junit-*.xml
 ```
 
 Each shard log also lists every test that took two seconds or more.

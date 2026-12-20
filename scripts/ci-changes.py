@@ -18,9 +18,12 @@ import subprocess
 import sys
 
 # Paths that no Nix evaluation or Nix contract test reads. The fast Python lane,
-# which always runs, still checks documentation contracts.
+# which always runs, still checks documentation contracts. Only documentation
+# file types count: a script or Nix file under docs/ still runs the Nix lanes.
+# fnmatch's `*` crosses `/`, so `docs/*.md` matches Markdown at any depth.
 DOCUMENTATION_ONLY = (
-    "docs/*",
+    "docs/*.md",
+    "docs/structure.yml",
     "*.md",
     "mkdocs.yaml",
     "LICENSE",
