@@ -55,7 +55,7 @@ def test_storage_layout_is_owned_by_luxnix(host, layout):
     assert state["path"] in state["mounts"]
     assert not state["ownsUnlock"]
     assert state["failures"] == []
-    assert "luxnix-storage-check-lx-annotate.service" in state["wants"]
+    assert "luxnix-storage-check-lx-annotate.service" in state["requires"]
     if layout == "boot-luks":
         assert "-.mount" in state["bindsTo"]
         assert set(state["bindsTo"]) <= set(state["requires"])

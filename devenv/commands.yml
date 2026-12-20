@@ -387,7 +387,7 @@ commands:
       - Recover with apply verifies and accepts only the existing layout after named administrator confirmation; it never formats.
       - Advance with apply delegates eligible access preparation, then runs the automated prepared review (disk identity, closure, root guard, password receipt, consolidation, swap) and records it; installation stays separately confirmed. No automatic key rotation, reboot or backup cleanup.
       - In the temporary migration system, run --apply continues the saved plan. A stopped installation can be reviewed and retried with run --apply --retry-install.
-      - The final check verifies the planned system, cryptroot, mounts and encrypted volumes. Failed advisory storage checks appear as warnings; required checks and failed services still block final approval.
+      - The final check verifies the planned system, cryptroot, mounts and encrypted volumes. Failed storage checks of guarded services, other failed services and required checks block final approval.
 
   - id: boot-storage-migration
     summary: Plan, record reviewed evidence and install the selected LUKS2 encrypted-root target.

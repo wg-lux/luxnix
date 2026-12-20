@@ -51,10 +51,12 @@ is checked against its own stored initrd settings. A matching declaration
 cannot prove the passphrase works, that EFI will select this entry or that
 the system boots. Keep the migration boot default until installation finishes.
 
-The service storage checks are advisory. A failed check is visible in the
-journal and in `systemctl --failed`, and the service still starts when its
-configured mounts are available. The final migration check reports those
-warnings and verifies the installed system, encrypted root and actual mounts.
+Guarded services fail closed: each one requires its encrypted-storage check, so
+a failed check (for example a plaintext or unexpected filesystem in place of the
+encrypted mount) keeps the service stopped. The failure is visible in the
+journal and in `systemctl --failed`. The final migration check treats a failed
+check as blocking and verifies the installed system, encrypted root and actual
+mounts.
 
 
 Plymouth uses the graphical `bgrt` theme (firmware logo, spinner and password

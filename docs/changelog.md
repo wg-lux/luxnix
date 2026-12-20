@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Encrypted-storage checks block guarded services again.** Since the
+  2026-12-04 gate relaxation a guarded service started even when its storage
+  check failed, for example on a plaintext mount in place of the encrypted one.
+  Guarded services now `require` their check again, so they stay stopped and the
+  migration's final check blocks on the failure
+  ([issue #174](https://github.com/wg-lux/luxnix/issues/174)).
 - **One worktree per agent session.** `devenv shell agent-worktree <branch>`
   (or `scripts/agent-worktree.sh`) creates a Git worktree and writes the `.env`
   that `devenv shell` needs there. Agents must not switch branches in a shared

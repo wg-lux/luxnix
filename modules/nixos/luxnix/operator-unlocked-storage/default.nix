@@ -230,7 +230,7 @@ in
               device = lib.mkOption {
                 type = lib.types.strMatching "/dev/mapper/[A-Za-z0-9._+-]+";
                 default = "/dev/mapper/${name}";
-                description = "Existing dm-crypt mapping checked during service startup.";
+                description = "Existing dm-crypt mapping, verified before guarded consumers start.";
               };
               mountPoint = lib.mkOption {
                 type = absolutePath;
@@ -477,8 +477,8 @@ in
       # in a sulogin shell before networking and SSH. Guarded consumers still
       # require their encrypted mounts and fail closed individually.
       systemd.enableEmergencyMode = lib.mkDefault false;
-      # Preserve configured encrypted swap. The startup check reports plaintext
-      # partitions/files and zram writeback in the journal.
+      # Preserve configured encrypted swap. The runtime verifier rejects plaintext
+      # partitions/files and zram writeback before any guarded consumer starts.
       systemd = {
         services =
           lib.mapAttrs (
@@ -488,9 +488,10 @@ in
               wantedBy = lib.mkForce [ ];
             }
             // {
-              # Recommend, do not block: a failed check stays visible in
-              # systemctl --failed and the journal, but the service still starts.
-              wants = [ "${checkName name}.service" ];
+              # Fail closed: a guarded consumer never starts on unverified or
+              # wrong storage, such as a plaintext mount in place of the
+              # encrypted one (issue #174).
+              requires = [ "${checkName name}.service" ];
               after = [ "${checkName name}.service" ];
             }
           ) services
