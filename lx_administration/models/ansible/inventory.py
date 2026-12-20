@@ -83,7 +83,7 @@ def _reject_role_nix_sections(variables: ConfigMapping, source: str) -> None:
     if sections:
         raise ValueError(
             f"{source} declares Nix configuration ({', '.join(sections)}); "
-            "move it to the group_vars file of the matching hosts.ini group"
+            "use group_* or host_* sections in the matching group_vars or host_vars file"
         )
 
 
@@ -352,7 +352,10 @@ class AnsibleInventory(BaseModel):
             group = self.get_group_by_name(group_name)
             group_vars = deep_update(group_vars, group.vars)
 
-        return deep_update(group_vars, host.vars)
+        merged_vars = deep_update(group_vars, host.vars)
+        # The role layer is gone: a role_* Nix section here would be dropped.
+        _reject_role_nix_sections(merged_vars, f"host {hostname} (group or host vars)")
+        return merged_vars
 
     def validate_inventory(self) -> None:
         for group in self.groups:

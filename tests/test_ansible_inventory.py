@@ -179,6 +179,22 @@ def test_retired_ansible_roles_membership_is_rejected(source) -> None:
         inventory.export_merged_host_vars("node-01")
 
 
+@pytest.mark.parametrize("source", ["host", "group"])
+def test_role_nix_sections_in_host_or_group_vars_are_rejected(source) -> None:
+    from lx_administration.models.ansible.inventory import (
+        AnsibleInventoryGroup,
+        AnsibleInventoryHost,
+    )
+
+    host = AnsibleInventoryHost(hostname="node-01", ansible_group_names=["base"])
+    group = AnsibleInventoryGroup(name="base")
+    {"host": host, "group": group}[source].vars["role_luxnix"] = {"a.enable": "true"}
+    inventory = AnsibleInventory(all=[host], groups=[group])
+
+    with pytest.raises(ValueError, match=r"declares Nix configuration \(role_luxnix\)"):
+        inventory.export_merged_host_vars("node-01")
+
+
 @pytest.mark.parametrize("section", ["luxnix", "roles", "services", "nixos", "imports"])
 def test_role_vars_with_nix_sections_are_rejected(tmp_path, section) -> None:
     role_dir = tmp_path / "roles" / "service" / "vars"

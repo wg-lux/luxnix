@@ -118,7 +118,7 @@ class TestVaultModel(unittest.TestCase):
             name="role1",
             owner_type="roles",
             secret_type="password",
-            secret_names=["role1_secret"],  # Add this line
+            secret_names=["role1_secret"],
         )
         role_secret = Secret(
             name="role1_secret",
@@ -133,7 +133,7 @@ class TestVaultModel(unittest.TestCase):
             name="user@test-host",
             owner_type="local",
             secret_type="password",
-            secret_names=["user@test-host_secret"],  # Add this line
+            secret_names=["user@test-host_secret"],
         )
         local_secret = Secret(
             name="user@test-host_secret",
