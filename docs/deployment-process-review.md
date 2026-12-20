@@ -1,6 +1,6 @@
 # Deployment process review: lessons from s-01, plan for s-02
 
-> Status: **proposal, 2026-12-20; D1, D2 and D6 decided the same day.** Nothing here is implemented yet. It reviews
+> Status: **proposal, 2026-12-20; D1, D2, D5–D8 decided the same day.** Nothing here is implemented yet. It reviews
 > the [s-01 reinstallation log](guides/s-01-ssh-deployment-log.md) and the
 > [first s-01 attempt](guides/s-01-installation-steps.md), and proposes two
 > streamlined installation paths plus a simpler AGLNet enrollment. s-02
@@ -284,10 +284,27 @@ request and no console switch.
 | Request | Copied by hand to the CA | Returned over the pinned installer session (Option 2) or the journal medium (Option 1) |
 | Signing | Wizard on the CA machine | Same wizard code, called by the install tool on the CA machine; CSR digest shown once, CA passphrase typed by the CA owner |
 | `crt.crt` | Copied by hand to server and client | Copied into `/mnt/etc/openvpn` by the install tool; optionally committed under `conf/aglnet/issued/` (public) |
-| `ca.pem` | Copied and fingerprint-checked per host | Committed once under `conf/aglnet/ca.pem`; evaluation asserts the `agl-root` fingerprint; deployed by Nix |
+| `ca.pem` | Copied and fingerprint-checked per host | Delivered in the controller's install bundle (below). The repository keeps only the pinned `agl-root` SHA256 fingerprint; the installer and the client module refuse any other CA (decision D8) |
 | `ccd/<host>` reservation | Wizard `reserve` on h-01, needs a checkout there | Generated on h-01 from the inventory VPN address (`ansible_host` in `hosts.ini`, the same source `reserve` reads); duplicate addresses fail evaluation |
-| `tls.pem` (shared secret) | `scp -3` from h-01 through the controller | Delivered by the install tool from controller custody; see decision D2 |
+| `tls.pem` (shared secret) | `scp -3` from h-01 through the controller | Imported once into the controller vault (D2), delivered in the install bundle |
 | Client unit | Fails without credentials, so kept off in inventory | `ConditionPathExists` on all four files: skipped until enrolled, enabled for every client from the start |
+
+### Install bundle from the controller
+
+The controller is the secret provider for a new machine. For one host it
+assembles an **install bundle** from its vault: `ca.pem`, `tls.pem`, the admin
+password hash and the host's service inputs (for s-02: Nextcloud, SMTP, object
+storage). The installer takes the bundle in one of two ways (decision D7):
+
+| Mode | How | Authentication | For |
+| --- | --- | --- | --- |
+| **File** | The controller writes the bundle onto the encrypted custody medium; `luxnix-install --credentials` already reads it from there | Custody medium passphrase | Option 1, any site, offline |
+| **Pointer** | `luxnix install --target … --secrets-from <controller>`: the machine driving the install fetches the bundle from the controller over pinned SSH and streams it into the target's `/mnt`, never to its own disk | The admin's SSH key to the controller, plus the pinned installer key of the target | Option 2 |
+
+A third mode, a single-use token that the target redeems itself, is deferred:
+an unenrolled machine cannot reach the controller without a new public
+endpoint. When the controller is also the machine driving the install (gc-06
+today), Pointer reads the vault directly.
 
 Without the CA at installation time, the host boots with LAN SSH from the
 controller only (F6). Enrolment then runs from the CA machine in one command
@@ -319,8 +336,9 @@ Independent of the tooling, these follow from the findings and from #183:
 - **Inputs** (F9): Nextcloud admin password, object storage credentials, SMTP
   credentials, the Keycloak OIDC client secret and, if wanted, Collabora. Stage
   them before installation.
-- **Controller:** gc-06 holds the vault today (s-01 log, 2026-12-19). Decide
-  whether s-02 is installed from gc-06 or after the vault moves to gs-02.
+- **Controller:** gc-06, with its existing vault (decision D5; see
+  [controller vault on gc-06](#controller-vault-on-gc-06)). gs-02 becomes the
+  lead controller and secret provider later.
 
 ## Implementation plan
 
@@ -332,11 +350,12 @@ phases help s-02 even if later ones slip.
 | P0.1 | `PYTHONDONTWRITEBYTECODE=1` in the installer bundle and migration environment wrappers | F4 | small |
 | P0.2 | Evaluation check: `resumeDevice` must name a swap device the disk layout creates; `encrypted-layout.nix` hosts included | F1 | small |
 | P0.3 | `roles.aglnet.client`: `ConditionPathExists` on the four credential files | F8 | small, fleet-wide module |
-| P0.4 | `conf/aglnet/ca.pem` with fingerprint assertion; h-01 `ccd` generated from inventory | F8 | medium, touches the VPN server |
-| P1 | `luxnix install --target`: pinned installer key, hardware compare, RAM check, store verify, one-off signing, copy, preview, `ssh -t` apply | F2–F4, F10 | medium |
+| P0.4 | Pinned `agl-root` fingerprint in the repository, checked by the client module and the VPN wizard; h-01 `ccd` generated from inventory | F8 | medium, touches the VPN server |
+| P1 | `luxnix install --target`: pinned installer key, hardware compare, RAM check, store verify, one-off signing, copy, preview, `ssh -t` apply; install bundle in File and Pointer modes | F2–F4, F8–F10 | medium |
 | P2 | Network-install image; bootstrap LAN SSH from the controller `/32` with a removal step; `safe-switch --address` | F5, F6 | medium |
 | P3 | Installer creates host key and AGLNet key in `/mnt`; enrolment during installation; installation record on the journal medium; Option 1 exports the same to the journal medium | F7, F8, F11 | large, security review |
 | P4 | Two-phase SSH install: format, then copy the closure into `/mnt` | F3 | medium |
+| P5 | Single-use token mode for the install bundle, with gs-02 as provider | F8 | medium, new exposure |
 
 Tests to extend: `tests/test_fresh_install.py`, `tests/test_install_wizard.py`,
 the `boot-storage-fresh-*` VM tests (one at a time), and VPN wizard tests for
@@ -351,5 +370,50 @@ with a VPN key it did not have before installation.
 | D2 | Where does `tls.pem` come from during installation? (a) imported once into the controller vault as a stored, never generated, value; (b) sops-nix, once a host uses it; (c) stay with `scp -3` from h-01 | **Decided 2026-12-20: (a)**, the controller vault; (b) may follow later |
 | D3 | Commit issued client certificates under `conf/aglnet/issued/`? They are public; it enables expiry checks in CI | Yes |
 | D4 | Is the CA drive brought to installations, or does enrolment always happen after the first boot? | Bring it when possible; keep the LAN bootstrap as fallback |
-| D5 | Which controller installs s-02: gc-06 (has the vault) or gs-02 (after moving the vault)? | gc-06 now; moving the vault is separate work |
+| D5 | Which controller installs s-02: gc-06 (has the vault) or gs-02 (after moving the vault)? | **Decided 2026-12-20: gc-06** with its existing vault, after a compatibility check (below); gs-02 later |
 | D6 | Order: implement P0–P1 before installing s-02, or install s-02 with today's tools after the inventory cleanup? | **Decided 2026-12-20: P0 and P1 before s-02 is installed**; P2–P3 can follow |
+| D7 | How does the installer get secrets from the controller? | **Decided 2026-12-20: File and Pointer** now; token mode later (P5) |
+| D8 | Keep `ca.pem` in the repository? | **Decided 2026-12-20: no.** Deliver it with the install bundle; pin only its fingerprint |
+
+## Controller vault on gc-06
+
+Decision D5 uses the controller vault on gc-06 for s-02. The vault dates from
+2025-10-12, so it was checked against the current vault code on 2026-12-20,
+read-only, without printing any value. The rule agreed beforehand: if it is
+not compatible, archive it, record where, and create a new vault, keeping
+everything recoverable for a later merge or rebuild.
+
+**Location:** gc-06, `/home/admin/.lxv` (metadata `vault.yml`, ciphertext under
+`secrets/`, host PSKs under `psk/`, host exports under `deploy/`), key
+`/home/admin/.lxv.key`.
+
+| Check | Result |
+| --- | --- |
+| Metadata loads with the current `Vault` model; template validation | Pass. 152 secrets, 76 templates, 18 host PSKs; no unknown top-level keys |
+| Secret records | Pass. All 152 files exist inside the vault; types `password` and `system_password` are current; no record holds a plaintext `value` |
+| Decryption with the current code and the 2025 key | Pass. All 152 records decrypt (`$ANSIBLE_VAULT;1.2;AES256;luxnix-master`) |
+| Admin password and hash pairs | Pass. Consistent |
+| Hosts compared with the current inventory | Same 18 hosts |
+| Templates compared with the current inventory | Drift. A sync would add 8 group templates (for example `endoreg_client`, `operator_unlocked_secrets`); 13 templates are no longer referenced (for example `openvpn_client`, `traefik_host`) |
+| Host exports under `deploy/` | Stale. 514 files from 2025-10-12 with the old unlabeled `1.1` header; current exports use per-host labelled identities. The next export replaces them |
+| Permissions | Too open. `vault.yml` is 0644 and the vault, `psk/` and `deploy/` directories are 0755. Secret files themselves are 0600 |
+| Record field `validity` | Present in stored records, unknown to the current model; the next save drops it |
+
+**Decision:** compatible. The vault is kept and used for s-02; no archive and
+no new vault are needed. The drift is additive and handled by the normal
+`vault-bootstrap` sync, which needs operator confirmation.
+
+Before the first use for s-02:
+
+1. Take an encrypted backup of `~/.lxv` and keep `~/.lxv.key` separately, so
+   the 2025 state can be recovered, merged or rebuilt later. Record the backup
+   location here.
+2. Restrict permissions: vault directory and its subdirectories 0700,
+   `vault.yml` 0600.
+3. Run the template sync and a fresh export (`vault-bootstrap`, operator
+   confirmation) and check that the 13 unreferenced templates belong to retired
+   roles before anyone removes them.
+4. The s-01 admin password in the vault predates the reinstallation; s-01's
+   real password was typed at installation. Import it as in step 6.3 of the
+   [s-01 log](guides/s-01-ssh-deployment-log.md) before using the vault for s-01.
+5. Import `tls.pem` and `ca.pem` as stored, never generated, values (D2, D8).
