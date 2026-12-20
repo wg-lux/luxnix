@@ -30,6 +30,8 @@ def test_default_dry_run_uses_the_canonical_inventory_group() -> None:
     assert "s-01: ssh -t admin@172.16.255.1" in result.stdout
     assert "gc-09: ssh -t admin@172.16.255.109" in result.stdout
     assert result.stdout.count("  ") == 5
+    assert "s-03:" not in result.stdout
+    assert "s-04:" not in result.stdout
     assert "no Tmux session created" in result.stdout
 
 

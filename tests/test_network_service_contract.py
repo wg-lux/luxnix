@@ -190,6 +190,9 @@ def test_shared_application_endpoints_follow_network_policy() -> None:
             database = { inherit (app.database) host port ownership; };
             aiDatabasePort = c.services.luxnix.lxAiLocal.database.port;
             broker = app.runtime.externalServices.redisUrl;
+            localBroker = {
+              inherit (c.services.redis.servers."lx-annotate") enable port bind;
+            };
             postgres = {
               port = c.services.postgresql.settings.port;
               setupPort = c.systemd.services.postgres-endoreg-setup.environment.PGPORT;
@@ -233,6 +236,10 @@ def test_shared_application_endpoints_follow_network_policy() -> None:
     }
     assert cases["gs-01"]["before"]["broker"] is None
     assert cases["gs-01"]["after"]["broker"] is None
+    # A null external URL selects the host-local Redis broker; pin its endpoint.
+    local_broker = {"enable": True, "port": 6379, "bind": "127.0.0.1"}
+    assert cases["gs-01"]["before"]["localBroker"] == local_broker
+    assert cases["gs-01"]["after"]["localBroker"] == local_broker
     assert cases["gs-01"]["after"]["sshUnchanged"]
     # The shared owner keeps local ownership/address, but follows its listener.
     assert cases["gs-02"]["after"]["database"] == {
