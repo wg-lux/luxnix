@@ -705,6 +705,15 @@ def test_store_wheelhouse_selects_immutable_assets_and_runtime(tmp_path):
     assert "--publish-store" in rendered["runtime"]
     assert "/bin/pip" not in rendered["runtime"]
 
+    # The offline build below needs the builder's own inputs (stdenvNoCC) in the
+    # store. Fetch them first with an unpinned build of the same command, so the
+    # check does not depend on what earlier tests or the CI cache left behind.
+    subprocess.run(
+        ["nix", "build", "--no-link", "--impure", "--expr",
+         fixture.replace("__LUXNIX_FLAKE_URI__", REPO_FLAKE_URI) + "wheelhouse {}"],
+        text=True, capture_output=True, timeout=600, check=True,
+    )
+
     # Keep the name and version. Changing even an unused archive must fail before staging.
     with ZipFile(wheel, "a") as archive:
         archive.writestr("lx_test_helper/changed.py", "changed = True")
