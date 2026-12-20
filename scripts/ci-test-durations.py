@@ -42,7 +42,10 @@ def read(paths: list[Path], root: Path = REPO_ROOT) -> dict[str, float]:
             if not case.get("classname"):
                 continue
             key = node_id(case.get("classname", ""), case.get("name", ""), root)
-            durations[key] = round(float(case.get("time", "0")), 2)
+            # A test reported twice (e.g. a rerun) keeps its longest duration,
+            # independent of the order of the reports.
+            seconds = round(float(case.get("time", "0")), 2)
+            durations[key] = max(seconds, durations.get(key, 0.0))
     return dict(sorted(durations.items()))
 
 

@@ -507,6 +507,7 @@ exit 17
     # destination of the requested inventory host, ending in admin@<address>.
     assert arguments[0] == "-t"
     assert arguments[1:-1] == pinned_ssh_destination(REPO_ROOT, "gc-10")
+    assert arguments[-2].startswith("admin@")
     assert "-oStrictHostKeyChecking=yes" in arguments
     assert shlex.split(arguments[-1]) == [
         "sudo",

@@ -44,14 +44,27 @@ def nix(*arguments: str, stdin: bytes | None = None) -> str:
     return result.stdout.decode()
 
 
-def path_info(paths: list[str]) -> dict[str, dict[str, object]]:
-    if not paths:
-        return {}
-    data = json.loads(nix("nix", "path-info", "--json", *paths))
-    # Nix 2.19+ returns an object keyed by path; older versions a list.
-    if isinstance(data, list):
-        return {str(entry["path"]): entry for entry in data}
-    return {str(path): entry or {} for path, entry in data.items()}
+# Paths per `nix path-info` call, so a job that adds many paths stays far
+# below the kernel's argument-length limit.
+PATH_INFO_BATCH = 500
+
+
+def path_info(*arguments: str) -> dict[str, dict[str, object]]:
+    infos: dict[str, dict[str, object]] = {}
+    for start in range(0, len(arguments), PATH_INFO_BATCH):
+        result = subprocess.run(
+            ["nix", "path-info", "--json", *arguments[start : start + PATH_INFO_BATCH]],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        data = json.loads(result.stdout)
+        # Nix 2.19+ returns an object keyed by path; older versions a list.
+        if isinstance(data, list):
+            infos.update({str(entry["path"]): entry for entry in data})
+        else:
+            infos.update({str(path): entry or {} for path, entry in data.items()})
+    return infos
 
 
 def valid_paths() -> set[str]:
@@ -115,14 +128,14 @@ def restore(cache: Path, imported: Path) -> int:
 def export(before: set[str], imported: set[str], cache: Path) -> int:
     now = valid_paths()
     new_paths = sorted(now - before)
-    infos = path_info(new_paths)
+    infos = path_info(*new_paths)
     candidates = {path for path in new_paths if built_here(path, infos[path])}
     if not candidates:
         print(f"{len(new_paths)} new store paths, none built here; cache unchanged", file=sys.stderr)
         print("changed=false")
         return 0
     still_cached = imported & now
-    infos.update(path_info(sorted(still_cached - infos.keys())))
+    infos.update(path_info(*sorted(still_cached - infos.keys())))
     kept = select(candidates | still_cached, infos)
     added = kept - still_cached
     if not added:
