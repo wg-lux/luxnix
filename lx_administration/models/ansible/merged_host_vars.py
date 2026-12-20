@@ -10,7 +10,7 @@ SYSTEM_SECTIONS = ("luxnix", "roles", "services", "nixos")
 HOME_SECTIONS = (
     "cli", "desktops", "editors", "networking", "services", "luxnix", "roles",
 )
-SYSTEM_LAYERS = ("group", "role", "host")
+SYSTEM_LAYERS = ("group", "host")
 SYSTEM_FIELDS = frozenset(
     f"{layer}_{section}"
     for layer in SYSTEM_LAYERS
@@ -34,7 +34,7 @@ def _load_yaml_fields(source: str | Path, allowed: frozenset[str]) -> dict[str, 
 
 
 def _merge_layers(*layers: dict[str, Any] | None) -> dict[str, Any]:
-    """Merge configuration in declared group, role, then host order."""
+    """Merge configuration in declared group, then host order."""
     merged: dict[str, Any] = {}
     for layer in layers:
         merged = deep_update(merged, layer or {})
@@ -129,11 +129,6 @@ class MergedHostVars(BaseModel):
     group_services: dict[str, Any] | None = Field(default_factory=dict)
     group_nixos: dict[str, Any] | None = Field(default_factory=dict)
     group_imports: list[str] | None = Field(default_factory=list)
-    role_luxnix: dict[str, Any] | None = Field(default_factory=dict)
-    role_roles: dict[str, Any] | None = Field(default_factory=dict)
-    role_services: dict[str, Any] | None = Field(default_factory=dict)
-    role_nixos: dict[str, Any] | None = Field(default_factory=dict)
-    role_imports: list[str] | None = Field(default_factory=list)
     host_luxnix: dict[str, Any] | None = Field(default_factory=dict)
     host_roles: dict[str, Any] | None = Field(default_factory=dict)
     host_services: dict[str, Any] | None = Field(default_factory=dict)
@@ -220,7 +215,6 @@ class MergedHostVars(BaseModel):
 
         for import_expr in (
             (self.group_imports or [])
-            + (self.role_imports or [])
             + (self.host_imports or [])
         ):
             if import_expr in seen:

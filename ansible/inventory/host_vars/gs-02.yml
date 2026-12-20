@@ -124,10 +124,6 @@ host_services:
   luxnix.lxPackageChannel.certificateFile: '"/var/lib/luxnix-vault-pki/server.crt"'
   luxnix.lxPackageChannel.certificateKeyFile: '"/var/lib/luxnix-vault-pki/server.key"'
 
-ansible_roles:
-  - "dev_access"
-  - "nginx_host"
-
 host_luxnix:
   # Operator-approved anonymized-data exception. Retire only the app container;
   # Vault, identity salts and application credentials remain on encrypted PKI.

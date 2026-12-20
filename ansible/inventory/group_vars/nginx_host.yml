@@ -1,0 +1,4 @@
+group_roles:
+  nginxHost.enable: "true"
+group_services: {}
+group_luxnix: {}

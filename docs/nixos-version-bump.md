@@ -149,7 +149,7 @@ GARAGE_ADMIN_TOKEN=<openssl rand -hex 32>
 ```
 
 `NEXTCLOUD_S3_SECRET_KEY` is the secret half of the access key whose public ID
-is `nextcloudHost.s3AccessKeyId` in `ansible/roles/nextcloud_host/vars/main.yml`
+is `nextcloudHost.s3AccessKeyId` in `ansible/inventory/group_vars/nextcloud_host.yml`
 (`GK` + 24 hex). `garage-bootstrap.service` applies the single-node layout,
 imports that key, and creates the `nextcloud` bucket on first boot. The Garage
 CLI is available on the host as `garage`; layout/key/bucket steps are all

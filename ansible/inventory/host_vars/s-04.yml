@@ -10,8 +10,6 @@
 # e63a193:systems/x86_64-linux/s-04/ and e63a193:homes/x86_64-linux/admin@s-04/.
 # home-hosts.yml entry was {extra_groups: [group_home_git_maddonix]}.
 template_name: "main"
-ansible_roles:
-  - "dev_access"
 host_roles:
   aglnet.client.enable: "true"
   endoreg_client.enable: "true" # Manual override of false in base_server.yml

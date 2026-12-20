@@ -105,6 +105,14 @@ Autoconf keeps its two host concerns separate:
   are configured, Autoconf validates their host files and platform templates
   during generation.
 
+Host membership comes only from `hosts.ini` groups. Autoconf merges the
+variables of a host's groups in `hosts.ini` section order (a later group wins),
+then its host variables. Ansible roles under `ansible/roles/` deliver secrets
+and files: a role secret reaches the hosts of the group named after the role,
+the same group that `ansible/site.yml` runs the role on. Autoconf rejects the
+retired per-host `ansible_roles` list and Nix sections in role variables; put
+those values in the matching `group_vars` file.
+
 Global group variables are split by responsibility under
 `ansible/inventory/group_vars/all/`. Numbered filenames make their load order
 explicit; see `ansible/inventory/group_vars/README.md` for the ownership map.

@@ -63,15 +63,6 @@ lib.foldl' lib.recursiveUpdate
         glm52.enable = false;
         keycloak.enable = false;
         nextcloud.enable = false;
-
-        settings = {
-          proxyHeadersHashBucketSize = 64;
-          proxyHeadersHashMaxSize = 512;
-          recommendedGzipSettings = true;
-          recommendedOptimisation = true;
-          recommendedProxySettings = true;
-          recommendedTlsSettings = true;
-        };
       };
 
       ssh-access = {

@@ -74,23 +74,20 @@ def test_inventory_membership_deduplication_preserves_precedence_order() -> None
 
     for group_name in ("all", "base", "override", "base"):
         inventory.add_group_to_host("node-01", group_name)
-    for role_name in ("common", "service", "common"):
-        inventory.add_role_to_host("node-01", role_name)
 
     host = inventory.get_host_by_name("node-01")
     assert host is not None
     assert host.ansible_group_names == ["all", "base", "override"]
-    assert host.ansible_role_names == ["common", "service"]
 
 
-def test_inventory_merge_uses_declared_group_and_role_order() -> None:
+def test_inventory_merge_uses_declared_group_order_then_host() -> None:
     inventory_module = importlib.import_module(
         "lx_administration.models.ansible.inventory"
     )
     host = inventory_module.AnsibleInventoryHost(
         hostname="node-01",
         ansible_group_names=["base", "override", "base"],
-        ansible_role_names=["common", "service", "common"],
+        vars={"host_luxnix": {"host": True}},
     )
     inventory = AnsibleInventory(
         all=[host],
@@ -102,27 +99,17 @@ def test_inventory_merge_uses_declared_group_and_role_order() -> None:
                 name="override", vars={"group_luxnix": {"source": "override"}}
             ),
         ],
-        roles=[
-            inventory_module.AnsibleInventoryRole(
-                name="common", vars={"role_luxnix": {"source": "common"}}
-            ),
-            inventory_module.AnsibleInventoryRole(
-                name="service", vars={"role_luxnix": {"source": "service"}}
-            ),
-        ],
     )
 
     merged = inventory.export_merged_host_vars("node-01")
     group_luxnix = merged["group_luxnix"]
-    role_luxnix = merged["role_luxnix"]
 
     assert isinstance(group_luxnix, dict)
-    assert isinstance(role_luxnix, dict)
     assert group_luxnix["source"] == "override"
-    assert role_luxnix["source"] == "service"
+    assert merged["host_luxnix"] == {"host": True}
 
 
-def test_inventory_merge_resolves_transitive_group_and_role_dependencies() -> None:
+def test_inventory_merge_resolves_transitive_group_dependencies() -> None:
     inventory_module = importlib.import_module(
         "lx_administration.models.ansible.inventory"
     )
@@ -141,22 +128,8 @@ def test_inventory_merge_resolves_transitive_group_and_role_dependencies() -> No
             ),
             inventory_module.AnsibleInventoryGroup(
                 name="shared",
-                vars={"ansible_roles": ["service"], "shared_loaded": True},
+                vars={"shared_loaded": True, "precedence": "group"},
             ),
-            inventory_module.AnsibleInventoryGroup(
-                name="from-role",
-                vars={"role_group_loaded": True},
-            ),
-        ],
-        roles=[
-            inventory_module.AnsibleInventoryRole(
-                name="service",
-                vars={
-                    "ansible_groups": ["from-role"],
-                    "role_loaded": True,
-                    "precedence": "role",
-                },
-            )
         ],
     )
 
@@ -164,59 +137,92 @@ def test_inventory_merge_resolves_transitive_group_and_role_dependencies() -> No
 
     assert merged["base_loaded"] is True
     assert merged["shared_loaded"] is True
-    assert merged["role_loaded"] is True
-    assert merged["role_group_loaded"] is True
     assert merged["precedence"] == "host"
 
 
-@pytest.mark.parametrize(
-    ("group_vars", "role_vars", "message"),
-    [
-        ({"ansible_roles": "service"}, {}, "group base ansible_roles"),
-        ({}, {"ansible_groups": [1]}, "role service ansible_groups"),
-    ],
-)
-def test_inventory_merge_rejects_invalid_membership_lists(
-    group_vars,
-    role_vars,
-    message,
-) -> None:
+def test_role_vars_do_not_reach_host_configuration() -> None:
     inventory_module = importlib.import_module(
         "lx_administration.models.ansible.inventory"
     )
     inventory = AnsibleInventory(
         all=[
             inventory_module.AnsibleInventoryHost(
-                hostname="node-01",
-                ansible_group_names=["base"],
-                ansible_role_names=["service"],
+                hostname="node-01", ansible_group_names=["service"]
             )
         ],
-        groups=[inventory_module.AnsibleInventoryGroup(name="base", vars=group_vars)],
-        roles=[inventory_module.AnsibleInventoryRole(name="service", vars=role_vars)],
+        groups=[inventory_module.AnsibleInventoryGroup(name="service")],
+        roles=[
+            inventory_module.AnsibleInventoryRole(
+                name="service", vars={"role_cert_dest": "/etc/example"}
+            )
+        ],
     )
 
-    with pytest.raises(ValueError, match=message):
+    merged = inventory.export_merged_host_vars("node-01")
+
+    assert "role_cert_dest" not in merged
+
+
+@pytest.mark.parametrize("source", ["host", "group"])
+def test_retired_ansible_roles_membership_is_rejected(source) -> None:
+    from lx_administration.models.ansible.inventory import (
+        AnsibleInventoryGroup,
+        AnsibleInventoryHost,
+    )
+
+    host = AnsibleInventoryHost(hostname="node-01", ansible_group_names=["base"])
+    group = AnsibleInventoryGroup(name="base")
+    {"host": host, "group": group}[source].vars["ansible_roles"] = ["service"]
+    inventory = AnsibleInventory(all=[host], groups=[group])
+
+    with pytest.raises(ValueError, match="ansible_roles, which is no longer supported"):
         inventory.export_merged_host_vars("node-01")
 
 
-@pytest.mark.parametrize('membership,missing', [('ansible_groups', 'bas'), ('ansible_roles', 'servce')])
-@pytest.mark.parametrize('source', ['host', 'group', 'role'])
-def test_unknown_dependency_is_rejected_without_creating_definition(membership, missing, source):
-    from lx_administration.models.ansible.inventory import (
-        AnsibleInventoryGroup, AnsibleInventoryHost, AnsibleInventoryRole,
+@pytest.mark.parametrize("section", ["luxnix", "roles", "services", "nixos", "imports"])
+def test_role_vars_with_nix_sections_are_rejected(tmp_path, section) -> None:
+    role_dir = tmp_path / "roles" / "service" / "vars"
+    role_dir.mkdir(parents=True)
+    (role_dir / "main.yml").write_text(f"service_{section}: {{}}\n")
+
+    with pytest.raises(ValueError, match=f"role service declares Nix configuration \\(role_{section}\\)"):
+        AnsibleInventory().load_roles(tmp_path)
+
+
+def test_invalid_group_membership_list_is_rejected() -> None:
+    inventory_module = importlib.import_module(
+        "lx_administration.models.ansible.inventory"
     )
-    host = AnsibleInventoryHost(hostname='node-01', ansible_group_names=['base'],
-                                ansible_role_names=['service'])
+    inventory = AnsibleInventory(
+        all=[
+            inventory_module.AnsibleInventoryHost(
+                hostname="node-01", ansible_group_names=["base"]
+            )
+        ],
+        groups=[
+            inventory_module.AnsibleInventoryGroup(
+                name="base", vars={"ansible_groups": [1]}
+            )
+        ],
+    )
+
+    with pytest.raises(ValueError, match="group base ansible_groups"):
+        inventory.export_merged_host_vars("node-01")
+
+
+@pytest.mark.parametrize('source', ['host', 'group'])
+def test_unknown_dependency_is_rejected_without_creating_definition(source):
+    from lx_administration.models.ansible.inventory import (
+        AnsibleInventoryGroup, AnsibleInventoryHost,
+    )
+    host = AnsibleInventoryHost(hostname='node-01', ansible_group_names=['base'])
     group = AnsibleInventoryGroup(name='base')
-    role = AnsibleInventoryRole(name='service')
-    objects = {'host': host, 'group': group, 'role': role}
-    objects[source].vars[membership] = [missing]
-    inventory = AnsibleInventory(all=[host], groups=[group], roles=[role])
+    objects = {'host': host, 'group': group}
+    objects[source].vars['ansible_groups'] = ['bas']
+    inventory = AnsibleInventory(all=[host], groups=[group])
     with pytest.raises(ValueError, match='Unknown inventory'):
         inventory.export_merged_host_vars('node-01')
     assert inventory.get_group_names() == ['base']
-    assert inventory.get_role_names() == ['service']
 
 
 def test_loading_explicit_group_and_role_sources_creates_definitions(tmp_path):
@@ -226,12 +232,12 @@ def test_loading_explicit_group_and_role_sources_creates_definitions(tmp_path):
     (group_dir / 'declared.yml').write_text('group_luxnix: {enabled: true}\n')
     role_dir = inventory_dir / 'role_vars' / 'declared-role' / 'vars'
     role_dir.mkdir(parents=True)
-    (role_dir / 'main.yml').write_text('role_luxnix: {enabled: true}\n')
+    (role_dir / 'main.yml').write_text('declared-role_cert_dest: /etc/example\n')
     inventory = AnsibleInventory()
     inventory.load_group_vars(inventory_dir)
     inventory.load_role_vars(inventory_dir)
     assert inventory.get_group_by_name('declared').vars['group_luxnix']['enabled']
-    assert inventory.get_role_by_name('declared-role').vars['role_luxnix']['enabled']
+    assert inventory.get_role_by_name('declared-role').vars["role_cert_dest"] == "/etc/example"
 
 
 def test_inventory_without_all_header_loads_implicit_all_group(tmp_path):

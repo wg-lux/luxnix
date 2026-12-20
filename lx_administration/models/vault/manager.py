@@ -41,14 +41,15 @@ def _template_applies_to_host(
     template: SecretTemplate,
     *,
     hostname: str,
-    role_names: Collection[str],
     group_names: Collection[str],
 ) -> bool:
-    """Return whether a host-scoped template applies to one host."""
+    """Return whether a host-scoped template applies to one host.
+
+    A role secret follows the hosts.ini group named after the role, which is
+    the same group that ansible/site.yml uses to run that role.
+    """
     match template.owner_type:
-        case "roles":
-            return template.name in role_names
-        case "groups":
+        case "roles" | "groups":
             return template.name in group_names
         case "local" | "clients":
             return template.name.endswith(f"@{hostname}")
@@ -600,14 +601,12 @@ class Vault(BaseModel):
         if host is None:
             raise ValueError(f"Unknown host {hostname}")
 
-        role_names = host.ansible_role_names
         group_names = host.ansible_group_names
         hostname = host.hostname or hostname
 
         logger.info(
-            "Checking secrets for host %s (roles=%s, groups=%s)",
+            "Checking secrets for host %s (groups=%s)",
             hostname,
-            role_names,
             group_names,
         )
 
@@ -617,7 +616,6 @@ class Vault(BaseModel):
             if not _template_applies_to_host(
                 template,
                 hostname=hostname,
-                role_names=role_names,
                 group_names=group_names,
             ):
                 continue

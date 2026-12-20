@@ -6,7 +6,8 @@
 # certificate) as a reference for a reinstallation.
 # Former groups: active_clients, tmux_hosts, language_english, base_server,
 # managed, ssl_cert, nextcloud_host, smtp_cred, high_rmem_wmem,
-# hub_enrollment_admin_access, operator_unlocked_secrets.
+# hub_enrollment_admin_access, operator_unlocked_secrets. The Nextcloud
+# settings live in group_vars/nextcloud_host.yml.
 # Last generated system (incl. disks.nix) and home: git show
 # e63a193:systems/x86_64-linux/s-03/ and e63a193:homes/x86_64-linux/admin@s-03/.
 # home-hosts.yml entry was {extra_groups: [group_home_git_maddonix]}.
@@ -15,11 +16,6 @@ template_name: "main"
 host_roles: {}
 
 host_services: {}
-
-ansible_roles:
-  - "ssl_cert"
-  - "nextcloud_host"
-  - "smtp_cred"
 
 host_luxnix:
   generic_settings.hostPlatform: '"x86_64-linux"'

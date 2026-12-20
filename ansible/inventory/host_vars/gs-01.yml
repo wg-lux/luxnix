@@ -3,9 +3,6 @@
 luxnix_dev_repo: "/home/admin/dev/luxnix"
 template_name: "main"
 
-ansible_roles:
-  - "dev_access"
-
 host_roles: {}
 
 host_services:

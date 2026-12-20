@@ -106,8 +106,8 @@ class TestVaultModel(unittest.TestCase):
         # Create mock inventory and host
         mock_host = MagicMock()
         mock_host.hostname = "test-host"
-        mock_host.ansible_role_names = ["role1"]
-        mock_host.ansible_group_names = ["group1"]
+        # A role secret follows the hosts.ini group named after the role.
+        mock_host.ansible_group_names = ["all", "role1"]
 
         mock_inventory = MagicMock(spec=AnsibleInventory)
         mock_inventory.get_host_by_name.return_value = mock_host
@@ -144,8 +144,25 @@ class TestVaultModel(unittest.TestCase):
             value="TOP_SECRET_LOCAL",
         )
 
-        self.vault.secret_templates.extend([role_template, local_template])
-        self.vault.secrets.extend([role_secret, local_secret])
+        other_role_template = SecretTemplate(
+            name="role2",
+            owner_type="roles",
+            secret_type="password",
+            secret_names=["role2_secret"],
+        )
+        other_role_secret = Secret(
+            name="role2_secret",
+            file="/tmp/role2.secret",
+            owner_type="roles",
+            template_name="role2",
+            target_name="role2_target",
+            value="TOP_SECRET_OTHER",
+        )
+
+        self.vault.secret_templates.extend(
+            [role_template, other_role_template, local_template]
+        )
+        self.vault.secrets.extend([role_secret, other_role_secret, local_secret])
 
         # Test getting host secrets
         logger = MagicMock()
@@ -153,6 +170,7 @@ class TestVaultModel(unittest.TestCase):
         self.assertEqual(len(host_secrets), 2)
         self.assertIn(role_secret, host_secrets)
         self.assertIn(local_secret, host_secrets)
+        self.assertNotIn(other_role_secret, host_secrets)
         log_calls = " ".join(str(call) for call in logger.mock_calls)
         self.assertNotIn("TOP_SECRET_ROLE", log_calls)
         self.assertNotIn("TOP_SECRET_LOCAL", log_calls)

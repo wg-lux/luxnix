@@ -7,6 +7,7 @@ from lx_administration.models.vault.manager import _template_applies_to_host
 @pytest.mark.parametrize(
     ("owner_type", "template_name", "expected"),
     [
+        # A role secret follows the hosts.ini group named after the role.
         ("roles", "web", True),
         ("roles", "worker", False),
         ("groups", "production", True),
@@ -24,8 +25,7 @@ def test_template_applies_to_host(owner_type, template_name, expected):
         _template_applies_to_host(
             template,
             hostname="client-01",
-            role_names={"web"},
-            group_names={"production"},
+            group_names={"production", "web"},
         )
         is expected
     )
@@ -41,6 +41,5 @@ def test_non_host_owner_type_cannot_be_matched(owner_type):
         _template_applies_to_host(
             template,
             hostname="client-01",
-            role_names=set(),
             group_names=set(),
         )
