@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **CI in about 10 minutes.** Tests that start `nix eval` run in six Nix
+  shards with a per-shard store cache; the rest run in a fast lane, and
+  documentation-only pull requests skip the Nix lanes
+  ([PR #210](https://github.com/wg-lux/luxnix/pull/210)). The required
+  `coordinator` check now reports on every pull request and skips its Nix steps
+  when the coordinator and flake inputs are untouched
+  ([PR #224](https://github.com/wg-lux/luxnix/pull/224)). See
+  [continuous integration](ci.md).
+- **main moves daily.** The Daily promotion workflow fast-forwards `main` to the
+  newest `prototype` commit whose checks passed; releases are `v<X.Y.Z>` tags
+  only, and the LX-Annotate fleet release runs only when started by hand with a
+  reviewed plan digest ([PR #201](https://github.com/wg-lux/luxnix/pull/201),
+  [BRANCHING.md](https://github.com/wg-lux/luxnix/blob/main/BRANCHING.md)).
+- **Dependency updates go to prototype.** Dependabot security PRs against
+  `main` were replaced by bundled fixes and weekly grouped updates against
+  `prototype` ([PR #216](https://github.com/wg-lux/luxnix/pull/216)).
+- **wg-lux-mcp uses MCP 2.4.** MCP 2.2 and newer hide exception messages from
+  clients; rejected requests (unknown repository, unsafe path, bad argument,
+  unresolved feature) are now raised as `ToolError` so clients still see why
+  ([PR #217](https://github.com/wg-lux/luxnix/pull/217)).
 - **NixOS 26.11.** `nixpkgs`, `home-manager` and `nixvim` follow the 26.11
   release branches. Hosts keep the systemd initrd they already used (26.11
   removed the scripted one). Nextcloud's admin account is now created by
