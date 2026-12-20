@@ -709,7 +709,7 @@ def test_store_wheelhouse_selects_immutable_assets_and_runtime(tmp_path):
     # store. Fetch them first with an unpinned build of the same command, so the
     # check does not depend on what earlier tests or the CI cache left behind.
     subprocess.run(
-        ["nix", "build", "--no-link", "--impure", "--expr",
+        ["nix", "build", "--no-link", "--impure", "--option", "builders", "", "--expr",
          fixture.replace("__LUXNIX_FLAKE_URI__", REPO_FLAKE_URI) + "wheelhouse {}"],
         text=True, capture_output=True, timeout=600, check=True,
     )
