@@ -72,6 +72,9 @@ def tool() -> Callable[[Callable[P, R]], Callable[P, R]]:
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
             try:
                 return func(*args, **kwargs)
+            except UnicodeError:
+                # A ValueError subclass, but a decoding failure is not a rejected request.
+                raise
             except EXPECTED_TOOL_ERRORS as exc:
                 raise ToolError(str(exc)) from exc
 
