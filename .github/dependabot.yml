@@ -1,5 +1,4 @@
-# Dependabot proposes updates for the commit-pinned GitHub Actions and groups
-# Python security updates.
+# Dependabot proposes updates for the commit-pinned GitHub Actions.
 # Version updates target prototype like any other change (BRANCHING.md);
 # GitHub sends security updates to the default branch, which branch-policy.yml allows.
 version: 2
@@ -11,22 +10,6 @@ updates:
       interval: weekly
     groups:
       github-actions:
-        patterns: ["*"]
-    commit-message:
-      prefix: chore
-
-  # Python security updates arrive as one grouped pull request instead of one
-  # per package; each pull request runs the full CI and competes for the
-  # organisation's shared runners. Limit 0 disables version updates for uv,
-  # security updates are unaffected.
-  - package-ecosystem: uv
-    directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
-    groups:
-      python-security:
-        applies-to: security-updates
         patterns: ["*"]
     commit-message:
       prefix: chore
