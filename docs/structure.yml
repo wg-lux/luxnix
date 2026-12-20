@@ -22,6 +22,9 @@ entrypoints:
 - name: lx-package-channel
   file: guides/lx-package-channel.md
   purpose: gs-02 package channel contract, package kinds, mTLS access, operator publication, backup and local model and package registration.
+- name: ecosystem-board-sync
+  file: guides/ecosystem-board-sync.md
+  purpose: gs-02 timer for the LX Ecosystem GitHub Project sync, pinned hub source and GitHub token handling.
 - name: migration-environment
   file: migration-environment.md
   purpose: Signed or console-confirmed one-shot RAM migration workflow, identity verification and remaining recovery prerequisites.

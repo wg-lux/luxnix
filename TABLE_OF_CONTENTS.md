@@ -23,6 +23,7 @@
   - [Service Module Pattern](docs/deploying-services-lx-annotate-style.md)
   - [LX Terminology Package Host](docs/guides/lx-terminology.md)
   - [LX Package Channel](docs/guides/lx-package-channel.md)
+  - [Ecosystem Board Sync](docs/guides/ecosystem-board-sync.md)
   - [LX-Annotate Wheel Startup](docs/guides/lx-annotate-wheel-startup.md)
   - [LX-Annotate Monitoring](docs/guides/lx-annotate-monitoring.md)
   - [HLS Backfill Dispatch](docs/hls-backfill-dispatch.md)
