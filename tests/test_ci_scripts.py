@@ -367,19 +367,32 @@ def test_lane_detection_follows_helpers_and_ignores_assertions(
 ci_nix_cache = load("ci-nix-cache")
 
 
-def test_ci_nix_cache_keeps_only_new_locally_built_outputs(tmp_path: Path) -> None:
+def test_ci_nix_cache_keeps_runtime_closures_of_small_roots() -> None:
     store = "/nix/store"
-    (tmp_path / "bbbb.narinfo").write_text("")
+    tool, vault, rustc, lzbt = (f"{store}/{name}" for name in ("a-tool", "b-vault", "c-rustc", "d-lzbt"))
     infos = {
-        f"{store}/aaaa-vault-1.0": {"ultimate": True},
-        f"{store}/bbbb-already-cached": {"ultimate": True},
-        f"{store}/cccc-substituted": {"ultimate": False},
-        f"{store}/dddd-tool.drv": {"ultimate": True},
-        f"{store}/eeee-source": {"ultimate": True},
-        f"{store}/ffff-rustc-1.98.1.tar.xz": {"ultimate": True},
-        f"{store}/gggg-rust-docs": {"ultimate": True, "narSize": 740_000_000},
+        tool: {"ultimate": True, "narSize": 10_000, "references": [vault, f"{store}/glibc"]},
+        vault: {"ultimate": True, "narSize": 450_000_000, "references": [vault]},
+        rustc: {"ultimate": True, "narSize": 400_000_000, "references": []},
+        lzbt: {"ultimate": True, "narSize": 5_000_000, "references": []},
     }
-    assert ci_nix_cache.select(set(infos), infos, tmp_path) == [f"{store}/aaaa-vault-1.0"]
+    # The large unfree package stays because a kept script needs it at run time;
+    # the large build-only toolchain is a root of its own and stays out.
+    assert ci_nix_cache.select(set(infos), infos) == {tool, vault, lzbt}
+
+
+@pytest.mark.parametrize(
+    ("name", "info", "built"),
+    [
+        ("a-vault-1.0", {"ultimate": True}, True),
+        ("b-substituted", {"ultimate": False}, False),
+        ("c-tool.drv", {"ultimate": True}, False),
+        ("d-source", {"ultimate": True}, False),
+        ("e-rustc-1.98.1.tar.xz", {"ultimate": True}, False),
+    ],
+)
+def test_ci_nix_cache_counts_only_outputs_built_here(name: str, info: dict, built: bool) -> None:
+    assert ci_nix_cache.built_here(f"/nix/store/{name}", info) is built
 
 
 def test_nix_test_shards_restore_and_save_the_built_path_cache() -> None:
@@ -389,10 +402,12 @@ def test_nix_test_shards_restore_and_save_the_built_path_cache() -> None:
     steps = workflow["jobs"]["nix-tests"]["steps"]
     names = [step.get("name", step.get("uses", "")) for step in steps]
     install = next(step for step in steps if "determinate-nix-action" in step.get("uses", ""))
-    assert "extra-substituters = ${{ env.NIX_CI_CACHE_URL }}" in install["with"]["extra-conf"]
     restore = names.index("Restore locally built Nix paths")
-    assert restore < names.index(install.get("name", install["uses"]))
-    assert names.index("Record the store before the tests") < names.index("Run this shard's Nix contract tests")
+    assert restore < names.index(install["uses"]) < names.index("Import cached Nix paths and record the store")
+    assert names.index("Import cached Nix paths and record the store") < names.index(
+        "Run this shard's Nix contract tests"
+    )
     save = steps[names.index("Save locally built Nix paths")]
+    assert save["if"] == "always() && steps.nix-cache.outputs.changed == 'true'"
     assert save["with"]["key"] == steps[restore]["with"]["key"]
     assert "hashFiles('flake.lock')" in save["with"]["key"]

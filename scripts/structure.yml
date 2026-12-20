@@ -61,7 +61,7 @@ entrypoints:
     purpose: Skip the Nix CI lanes on pull requests that change only documentation.
   - name: ci-nix-cache
     file: ci-nix-cache.py
-    purpose: Keep store paths the Nix test shards built in a file binary cache between CI runs.
+    purpose: Keep store paths the Nix test shards built between CI runs (nix-store export/import via actions/cache).
   - name: ci-test-durations
     file: ci-test-durations.py
     purpose: Write tests/ci-durations.json from Nix test shard JUnit reports to rebalance shards.

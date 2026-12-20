@@ -193,11 +193,10 @@ jobs:
           fetch-depth: 0 # Nix refuses to evaluate a shallow Git checkout.
       # Paths built here (not served by cache.nixos.org, e.g. unfree packages
       # that evaluation builds) are kept between runs; see scripts/ci-nix-cache.py.
-      - name: Prepare the CI binary cache directory
+      - name: Prepare the CI Nix cache directory
         run: |
           mkdir -p "$HOME/nix-ci-cache"
           echo "NIX_CI_CACHE=$HOME/nix-ci-cache" >> "$GITHUB_ENV"
-          echo "NIX_CI_CACHE_URL=file://$HOME/nix-ci-cache?trusted=true&priority=10" >> "$GITHUB_ENV"
       - name: Restore locally built Nix paths
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -207,11 +206,10 @@ jobs:
             nix-built-${{ runner.os }}-${{ hashFiles('flake.lock') }}-shard${{ matrix.shard }}-
             nix-built-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
       - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
-        with:
-          extra-conf: |
-            extra-substituters = ${{ env.NIX_CI_CACHE_URL }}
-      - name: Record the store before the tests
-        run: python3 scripts/ci-nix-cache.py snapshot --output "$RUNNER_TEMP/store-before.txt"
+      - name: Import cached Nix paths and record the store
+        run: |
+          python3 scripts/ci-nix-cache.py restore --cache "$NIX_CI_CACHE" --imported "$RUNNER_TEMP/store-imported.txt"
+          python3 scripts/ci-nix-cache.py snapshot --output "$RUNNER_TEMP/store-before.txt"
       - name: Run this shard's Nix contract tests
         id: pytest
         env:
@@ -236,12 +234,13 @@ jobs:
       - name: Export paths built in this job
         id: nix-cache
         if: always()
-        # The Nix daemon (root) creates the cache layout when it first uses the substituter.
-        run: |
-          sudo chown -R "$(id -u):$(id -g)" "$NIX_CI_CACHE"
-          python3 scripts/ci-nix-cache.py export --before "$RUNNER_TEMP/store-before.txt" --cache "$NIX_CI_CACHE" >> "$GITHUB_OUTPUT"
+        run: >-
+          python3 scripts/ci-nix-cache.py export
+          --before "$RUNNER_TEMP/store-before.txt"
+          --imported "$RUNNER_TEMP/store-imported.txt"
+          --cache "$NIX_CI_CACHE" >> "$GITHUB_OUTPUT"
       - name: Save locally built Nix paths
-        if: always() && steps.nix-cache.outputs.added != '' && steps.nix-cache.outputs.added != '0'
+        if: always() && steps.nix-cache.outputs.changed == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.NIX_CI_CACHE }}

@@ -68,11 +68,13 @@ Some Nix tests read built scripts (`builtins.readFile "${tool}/bin/..."`), so
 evaluating them builds the script's closure. Paths that cache.nixos.org does
 not serve, such as unfree packages, used to be rebuilt from source on every
 runner, 10 to 15 minutes per test. Each Nix shard therefore keeps the paths it
-built in a small file binary cache, stored with `actions/cache` under a key
-derived from `flake.lock` and the shard number (`scripts/ci-nix-cache.py`).
-The next run restores it and Nix substitutes from it (`extra-substituters`,
-`?trusted=true`). A new `flake.lock` starts an empty cache. The shard log's
-step "Export paths built in this job" lists what was built and added.
+built (`scripts/ci-nix-cache.py`): after the tests it writes them with
+`nix-store --export`, together with the references they need from
+cache.nixos.org, and `actions/cache` stores the result under a key derived
+from `flake.lock` and the shard number. The next run substitutes those
+references and imports the paths before the tests. Large build-only toolchains
+are left out. A new `flake.lock` starts an empty cache. The step "Export paths
+built in this job" lists what was kept.
 
 ## Flake evaluation
 
