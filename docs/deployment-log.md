@@ -62,6 +62,40 @@ key fingerprints and certificate fingerprints are fine.
   9444 (VPN interface only). Vault, Keycloak and SSH settings are unchanged.
   The diff of the `openvpn-aglnet` unit was not reviewed.
 
+### 2026-12-19 s-01: switched to `prototype`; LX-Annotate waits for its secrets
+
+- **Who and where:** operator, at the s-01 console; checks from gc-06 over the VPN.
+- **Source:** `prototype` at `7f4f6efa` (#181, #189, #198, #199, #200), clean
+  checkout `~/luxnix`.
+- **Command:** first `nh os switch .`, refused by the pre-switch check
+  `clientCredential`: the `endoreg-client` role (#181) creates the new account
+  `client-user`, and its password hash did not exist. The operator chose the
+  password and staged the hash with `mkpasswd -m yescrypt` at
+  `/var/lib/luxnix-account/client-password.hash` and
+  `/etc/secrets/vault/SCRT_client_user_password_hash` (root, 0400). Then
+  `nh os switch .` at 19:54 and `sudo nixos-rebuild switch --flake .#s-01` at
+  19:55.
+- **Result:** activated, with failed units. Both runs activated
+  `lj2m5vk6…-nixos-system-s-01` (generation `system-4`, the boot default) and
+  ended with status 4 because `managed-secrets-setup` failed.
+- **Checks after:** `systemctl --failed`: `managed-secrets-setup` only. It
+  stops at `lx_annotate_master_key_local`. On hosts with the boot-LUKS layout
+  the configuration refuses to generate an application master key on purpose
+  ("restore the existing key before startup"). `lx-annotate` is inactive
+  (dependency failed). `keycloak.env` and `hub-pki/*` are missing. `container@ci-runner` is
+  skipped because there is no registration token yet (step 9).
+  `openvpn-aglnet` and `sshd` active, `tun0` 172.16.255.11, `client-user` exists.
+- **Follow-up:** the first application master key by hand (operator
+  decision; steps prepared in the s-01 log, step 1a; a documented path is
+  [#204](https://github.com/wg-lux/luxnix/issues/204)); secret sync from the
+  controller; register the CI runner. Correction the same day: the missing
+  `luxnix-app-storage` is expected. On boot-LUKS hosts the application data
+  lives on the encrypted root, and the containers are not used (#203 closed).
+  The controller vault exists on gc-06, not gs-02. The `clientCredential` check runs before activation
+  copies the hash from the vault folder, so on a host that has never had a
+  `client-user` account the hash has to be staged by hand. Details:
+  [s-01 log](guides/s-01-ssh-deployment-log.md#action-log-2026-12-19-switch-to-prototype).
+
 ### 2026-12-19 s-01: joined the AGLNet VPN
 
 - **Who and where:** operator. Request and install on s-01, signing on gc-06
