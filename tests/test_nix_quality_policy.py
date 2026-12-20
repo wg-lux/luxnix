@@ -243,7 +243,7 @@ def test_ci_runs_full_evaluation_and_python_contracts_on_pull_requests() -> None
     assert nix_tests["if"] == nix_selected
     assert nix_tests["strategy"]["fail-fast"] is False
     shard_count = len(nix_tests["strategy"]["matrix"]["shard"])
-    nix_run = next(step["run"] for step in nix_tests["steps"] if "run" in step)
+    nix_run = next(step["run"] for step in nix_tests["steps"] if step.get("id") == "pytest")
     assert f'--lane nix --shard "$SHARD/{shard_count}"' in nix_run
     assert "tests feature-tracking/test_tracker.py" in nix_run
     for summary, lane in (("full", "flake-eval"), ("nix-tests-summary", "nix-tests")):

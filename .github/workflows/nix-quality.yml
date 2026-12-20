@@ -191,7 +191,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # Nix refuses to evaluate a shallow Git checkout.
+      # Paths built here (not served by cache.nixos.org, e.g. unfree packages
+      # that evaluation builds) are kept between runs; see scripts/ci-nix-cache.py.
+      - name: Prepare the CI binary cache directory
+        run: |
+          mkdir -p "$HOME/nix-ci-cache"
+          echo "NIX_CI_CACHE=$HOME/nix-ci-cache" >> "$GITHUB_ENV"
+          echo "NIX_CI_CACHE_URL=file://$HOME/nix-ci-cache?trusted=true&priority=10" >> "$GITHUB_ENV"
+      - name: Restore locally built Nix paths
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NIX_CI_CACHE }}
+          key: nix-built-${{ runner.os }}-${{ hashFiles('flake.lock') }}-shard${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: |
+            nix-built-${{ runner.os }}-${{ hashFiles('flake.lock') }}-shard${{ matrix.shard }}-
+            nix-built-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
       - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+        with:
+          extra-conf: |
+            extra-substituters = ${{ env.NIX_CI_CACHE_URL }}
+      - name: Record the store before the tests
+        run: python3 scripts/ci-nix-cache.py snapshot --output "$RUNNER_TEMP/store-before.txt"
       - name: Run this shard's Nix contract tests
         id: pytest
         env:
@@ -213,6 +233,16 @@ jobs:
           --baseline tests/ci-known-failures.txt
           --pytest-exit-code "$PYTEST_EXIT_CODE"
           --partial
+      - name: Export paths built in this job
+        id: nix-cache
+        if: always()
+        run: python3 scripts/ci-nix-cache.py export --before "$RUNNER_TEMP/store-before.txt" --cache "$NIX_CI_CACHE" >> "$GITHUB_OUTPUT"
+      - name: Save locally built Nix paths
+        if: always() && steps.nix-cache.outputs.added != '' && steps.nix-cache.outputs.added != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NIX_CI_CACHE }}
+          key: nix-built-${{ runner.os }}-${{ hashFiles('flake.lock') }}-shard${{ matrix.shard }}-${{ github.run_id }}
       - name: Upload Nix test JUnit report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
