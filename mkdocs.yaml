@@ -65,6 +65,7 @@ nav:
       - Operator Change Notes: changelog.md
   - Everyday Operations:
       - Deployment Guide: deployment-guide.md
+      - Deployment Process Review (s-01, s-02): deployment-process-review.md
       - Activation Failure Recovery: activation-failure-recovery.md
       - Package Management: package-management.md
       - Autoconf and Local Inventory: autoconf.md
