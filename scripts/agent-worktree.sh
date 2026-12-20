@@ -103,6 +103,7 @@ else
     die "base ref not found: $base (run git fetch origin?)"
   start_ref="$base"
 fi
+start_oid=$(git -C "$main_checkout" rev-parse --verify "$start_ref^{commit}")
 # The helper owns .env in the new worktree; never overwrite a committed one.
 if git -C "$main_checkout" cat-file -e "$start_ref:.env" 2>/dev/null; then
   die "$start_ref tracks a .env file; refusing to overwrite it"
@@ -123,8 +124,9 @@ if ! (
   git -C "$main_checkout" worktree remove --force "$target_abs" ||
     printf 'agent-worktree: also failed to remove %s; remove it by hand\n' "$target_abs" >&2
   if [ "$start_ref" != "refs/heads/$branch" ]; then
-    # This run created the branch; drop it so a retry honours --base.
-    git -C "$main_checkout" branch -D "$branch" >/dev/null ||
+    # This run created the branch; drop it so a retry honours --base, but
+    # only while it still points at the start commit (never lose commits).
+    git -C "$main_checkout" update-ref -d "refs/heads/$branch" "$start_oid" ||
       printf 'agent-worktree: also failed to delete branch %s; delete it by hand\n' "$branch" >&2
   fi
   die "failed to write $target_abs/.env; removed the new worktree"
