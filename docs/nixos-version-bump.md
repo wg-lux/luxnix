@@ -62,6 +62,9 @@ Module fixes:
 - The default `go` is 1.27.4, which lacks the stdlib fixes in 1.27.5.
   `lx-cluster`, its race check and the `coordinator-audit` shell use
   `go_1_26` (1.26.12) until 26.11 ships Go 1.27.5.
+- age 1.4 generates post-quantum hybrid keys by default. The recovery
+  custody tool and the SOPS key bootstrap pass `-pq=false`, so new keys keep
+  the X25519 format their validators and SOPS recipients expect.
 - devenv 2.4 is in the stable channel, so the overlay that took `devenv` from
   `nixpkgs-unstable` is gone.
 - Renames: `libreoffice-qt6-fresh` → `libreoffice-qt`;
