@@ -40,6 +40,22 @@ key fingerprints and certificate fingerprints are fine.
 
 ## Entries
 
+### 2026-12-20 gc-06: controller vault checked for the s-02 installation
+
+- **Who and where:** Claude Code for the operator, on gc-06, read-only.
+- **Source:** `docs/deployment-process-review` at `812880c7`; vault code from
+  `prototype` `772e09e5`.
+- **Command:** Python checks with the repository's `Vault` model and
+  `decrypt_secret`, in memory, printing counts and names only.
+- **Result:** compatible. All 152 secrets decrypt and admin pairs are
+  consistent; templates drifted (8 to add, 13 unreferenced); host exports in
+  `deploy/` are stale (2025-10-12); `vault.yml` and the vault directories are
+  readable by other users. Kept for s-02 (decision D5); no archive, no new vault.
+  Details: [controller vault on gc-06](deployment-process-review.md#controller-vault-on-gc-06).
+- **Checks after:** nothing changed on gc-06.
+- **Follow-up:** encrypted backup, permissions, template sync and export, and
+  the `tls.pem`/`ca.pem` import, each with operator confirmation (#183).
+
 ### 2026-12-19 gs-02: update to `prototype` stopped at the build
 
 - **Who and where:** operator, on gs-02 (method not recorded).

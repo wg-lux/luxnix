@@ -280,6 +280,29 @@ def test_ci_runs_full_evaluation_and_python_contracts_on_pull_requests() -> None
     assert mcp_job["steps"][-1]["if"] == "always()"
 
 
+def test_required_coordinator_check_reports_on_every_pull_request() -> None:
+    # The rulesets require the `coordinator` check. A path-filtered pull_request
+    # trigger never reports on other pull requests, which then wait forever (#224).
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github/workflows/coordinator.yml").read_text(encoding="utf-8")
+    )
+    triggers = workflow[True]  # PyYAML reads the bare `on:` key as True.
+    assert "pull_request" in triggers
+    pull_request = triggers["pull_request"] or {}
+    for key in ("paths", "paths-ignore", "branches", "branches-ignore"):
+        assert key not in pull_request, f"pull_request.{key} would hide the required check"
+    job = workflow["jobs"]["coordinator"]
+    assert "if" not in job, "a skipped job does not satisfy a required check"
+    steps = job["steps"]
+    select = next(step for step in steps if step.get("id") == "select")
+    assert "run=true" in select["run"]
+    # Only checkout and the selection step run unconditionally; every Nix step is
+    # gated by the selection (or by the schedule for the audit step).
+    for step in steps[steps.index(select) + 1 :]:
+        condition = step.get("if", "")
+        assert "steps.select.outputs.run" in condition or "schedule" in condition, step
+
+
 def test_flake_checker_is_ratcheted_in_fast_mode() -> None:
     policy = _policy()
     runner_source = (REPO_ROOT / "scripts/nix-quality.py").read_text(encoding="utf-8")

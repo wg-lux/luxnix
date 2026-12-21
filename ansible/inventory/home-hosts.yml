@@ -11,8 +11,6 @@ default_groups:
 hosts:
   s-01: {extra_groups: [group_home_git_maddonix]}
   s-02: {extra_groups: [group_home_git_maddonix]}
-  s-03: {extra_groups: [group_home_git_maddonix]}
-  s-04: {extra_groups: [group_home_git_maddonix]}
   gs-01: {extra_groups: [group_home_git_maddonix]}
   gs-02: {extra_groups: [group_home_git_maddonix]}
   gc-01: {}

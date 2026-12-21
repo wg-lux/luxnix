@@ -457,6 +457,50 @@ def test_rejects_unsafe_or_invalid_inputs(repository: Path, tmp_path: Path) -> N
     anyio.run(run)
 
 
+def test_unexpected_tool_failures_hide_their_message(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wg_lux_mcp import server
+    from wg_lux_mcp.tools import repos
+
+    if server.LEGACY_MCP:
+        pytest.skip("MCP 1.x reports every exception message")
+
+    def crash(repo: str) -> dict[str, object]:
+        raise RuntimeError("internal_detail_marker")
+
+    monkeypatch.setattr(repos, "get_repo_status", crash)
+
+    async def run() -> None:
+        async with Client(mcp) as client:
+            result = await client.call_tool("get_repo_status", {"repo": "lx-annotate"})
+            assert result.is_error is True
+            assert "internal_detail_marker" not in result.content[0].text
+
+    anyio.run(run)
+
+
+def test_decoding_failures_stay_unexpected(repository: Path) -> None:
+    from wg_lux_mcp import server
+
+    if server.LEGACY_MCP:
+        pytest.skip("MCP 1.x reports every exception message")
+
+    (repository / "binary.md").write_bytes(b"valid start \xff\xfe invalid utf-8\n")
+    git(repository, "add", "binary.md")
+    git(repository, "commit", "-m", "Add invalid UTF-8 fixture")
+
+    async def run() -> None:
+        async with Client(mcp) as client:
+            result = await client.call_tool(
+                "read_text_file", {"repo": "lx-annotate", "relative_path": "binary.md"}
+            )
+            assert result.is_error is True
+            assert "codec" not in result.content[0].text
+
+    anyio.run(run)
+
+
 @pytest.mark.parametrize(
     "name",
     [

@@ -10,6 +10,7 @@
   - [Operator Change Notes](docs/changelog.md)
 - **Everyday Operations**
   - [Deployment Guide](docs/deployment-guide.md)
+  - [Deployment Process Review (s-01, s-02)](docs/deployment-process-review.md)
   - [Activation Failure Recovery](docs/activation-failure-recovery.md)
   - [Package Management](docs/package-management.md)
   - [Autoconf and Local Inventory](docs/autoconf.md)
@@ -23,6 +24,7 @@
   - [Service Module Pattern](docs/deploying-services-lx-annotate-style.md)
   - [LX Terminology Package Host](docs/guides/lx-terminology.md)
   - [LX Package Channel](docs/guides/lx-package-channel.md)
+  - [Ecosystem Board Sync](docs/guides/ecosystem-board-sync.md)
   - [LX-Annotate Wheel Startup](docs/guides/lx-annotate-wheel-startup.md)
   - [LX-Annotate Monitoring](docs/guides/lx-annotate-monitoring.md)
   - [HLS Backfill Dispatch](docs/hls-backfill-dispatch.md)

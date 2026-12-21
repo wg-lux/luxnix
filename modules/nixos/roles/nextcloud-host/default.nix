@@ -21,6 +21,8 @@ let
   sslCertGroupName = sensitiveServicesGroupName;
 
   nextcloudPwdFile = "/etc/nextcloud-admin-pass";
+  # Admin account ID; it is Nextcloud's internal user ID and cannot be renamed.
+  adminUser = "agl-admin";
 
   # Nextcloud's S3 primary storage runs against a local single-node Garage
   # instance (MinIO was removed from nixpkgs in 26.05). The access-key ID is
@@ -203,7 +205,7 @@ let
     . ${garageEnvFile}
     set +a
 
-    garage=${pkgs.garage_1}/bin/garage
+    garage=${config.services.garage.package}/bin/garage
     grep=${pkgs.gnugrep}/bin/grep
     key_id=${lib.escapeShellArg cfg.s3AccessKeyId}
     secret="$($grep -E '^NEXTCLOUD_S3_SECRET_KEY=' ${cfg.garageCredentialsFilePath} \
@@ -345,7 +347,11 @@ in
     services = {
       garage = {
         enable = true;
-        package = pkgs.garage_1;
+        # Garage 1 is EOL and marked insecure in NixOS 26.11. Before activating
+        # this on a host that already runs Garage 1, snapshot the metadata
+        # (`garage meta snapshot --all`) as described in the upstream
+        # "Migrating from 1.0 to 2.0" guide; the settings below need no change.
+        package = pkgs.garage_2;
         environmentFile = garageEnvFile;
         settings = {
           metadata_dir = "/var/lib/garage/meta";
@@ -386,17 +392,9 @@ in
           dbtype = "pgsql"; # default = "sqlite";
           dbname = "nextcloud"; # default = "nextcloud";
 
-          # Username for the admin account.
-          # The username is only set during the initial setup of Nextcloud!
-          # Since the username also acts as unique ID internally, it
-          # cannot be changed later!
-          adminuser = "agl-admin"; # default = "root";
-
-          # The full path to a file that contains the admin’s password.
-          # Must be readable by user nextcloud. The password is set only in the
-          # initial setup of Nextcloud by the
-          # systemd service nextcloud-setup.service.
-          adminpassFile = nextcloudPwdFile; # default = "/etc/nextcloud-admin-pass";
+          # NixOS 26.11 removed adminuser/adminpassFile: nextcloud-setup now
+          # installs with --disable-admin-user. nextcloud-admin-user.service
+          # below creates the admin account instead.
 
           ## defaults to socket for sqlite and pgsql if createLocally is true
           # dbhost = "localhost"; # default = "localhost";
@@ -726,6 +724,36 @@ in
         nextcloud-setup = {
           after = [ "garage-bootstrap.service" ];
           requires = [ "garage-bootstrap.service" ];
+        };
+
+        # Replaces the removed services.nextcloud.config.adminuser/adminpassFile.
+        # Creates the admin account once, after the first install; an existing
+        # account (any host installed before 26.11) is left untouched.
+        nextcloud-admin-user = {
+          description = "Create the Nextcloud admin account";
+          wantedBy = [ "multi-user.target" ];
+          after = [
+            "nextcloud-setup.service"
+            "nextcloud-prepare-files.service"
+          ];
+          requires = [
+            "nextcloud-setup.service"
+            "nextcloud-prepare-files.service"
+          ];
+          path = [ config.services.nextcloud.occ ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+          };
+          script = ''
+            set -eu
+            if nextcloud-occ user:info ${adminUser} >/dev/null 2>&1; then
+              exit 0
+            fi
+            OC_PASS="$(cat ${nextcloudPwdFile})"
+            export OC_PASS
+            nextcloud-occ user:add --password-from-env --group admin ${adminUser}
+          '';
         };
       };
     };

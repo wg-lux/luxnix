@@ -12,11 +12,11 @@
   };
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable";
     devenv.url = "github:cachix/devenv/latest";
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -114,7 +114,7 @@
     nixvim = {
       # url = "github:nix-community/nixvim";
       # If you are not running an unstable channel of nixpkgs, select the corresponding branch of nixvim.
-      url = "github:nix-community/nixvim/nixos-26.05";
+      url = "github:nix-community/nixvim/nixos-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -143,6 +143,14 @@
   outputs =
     inputs:
     let
+      # flake-utils' default systems minus x86_64-darwin, which Nixpkgs 26.11
+      # dropped; evaluating per-system outputs for it now aborts.
+      supportedSystems = [
+        "x86_64-linux"
+        "aarch64-linux"
+        "aarch64-darwin"
+      ];
+
       lib = inputs.snowfall-lib.mkLib {
         inherit inputs;
         src = ./.;
@@ -159,6 +167,8 @@
       };
 
       base = lib.mkFlake {
+        inherit supportedSystems;
+
         channels-config = {
           allowUnfree = true;
         };
@@ -185,9 +195,6 @@
           nix-topology.overlays.default
           (final: _prev: {
             lx-annotate = inputs.lx-annotate.packages.${final.stdenv.hostPlatform.system}.default;
-            # devenv 2.1.2 from nixos-26.05 keeps literal quotes around some .env values
-            # in `devenv shell -- <command>`. Drop this once the stable channel has 2.4.
-            inherit (inputs.nixpkgs-unstable.legacyPackages.${final.stdenv.hostPlatform.system}) devenv;
             lx-annotate-feature-specifications = final.runCommand "lx-annotate-feature-specifications" { } ''
               mkdir -p "$out/share/lx-annotate/features"
               cp ${inputs.lx-annotate}/feature-tracking/*.yml \
@@ -198,9 +205,9 @@
 
         deploy = lib.mkDeploy { inherit (inputs) self; };
 
-        checks = builtins.mapAttrs (
-          _system: deploy-lib: deploy-lib.deployChecks inputs.self.deploy
-        ) inputs.deploy-rs.lib;
+        checks = builtins.mapAttrs (_system: deploy-lib: deploy-lib.deployChecks inputs.self.deploy) (
+          inputs.nixpkgs.lib.getAttrs supportedSystems inputs.deploy-rs.lib
+        );
 
         topology = import inputs.nix-topology (
           import ./topology {
@@ -242,7 +249,8 @@
           pkgs.runCommand "go-coordinator-race"
             {
               nativeBuildInputs = [
-                pkgs.go
+                # Same Go as packages/lx-cluster (see the note there).
+                pkgs.go_1_26
                 pkgs.stdenv.cc
               ];
             }
@@ -429,7 +437,8 @@
         in
         pkgs.mkShell {
           packages = [
-            pkgs.go
+            # Same Go as packages/lx-cluster, so govulncheck audits that toolchain.
+            pkgs.go_1_26
             pkgs.go-tools
             pkgs.govulncheck
           ];

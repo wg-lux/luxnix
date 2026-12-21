@@ -99,7 +99,9 @@ let
         if [ ! -e "$key" ]; then
           [ -d "$directory" ] || mkdir -m 0700 "$directory"
           temporary="$(mktemp "$directory/.keys.XXXXXX")"
-          age-keygen 2>/dev/null > "$temporary"
+          # age 1.4 defaults to post-quantum keys; keep the X25519 format SOPS
+          # recipients and the private secrets repository expect.
+          age-keygen -pq=false 2>/dev/null > "$temporary"
           chmod 0400 "$temporary"
           mv -n "$temporary" "$key"
           echo "Created $key." >&2

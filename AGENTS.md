@@ -74,6 +74,11 @@ Before editing:
 During implementation:
 
 - Follow [`BRANCHING.md`](BRANCHING.md) for branches and pull requests.
+- Use one Git worktree per agent session for any branch change, commit or
+  deployment; never switch branches in a checkout other sessions may use.
+  Create it with `devenv shell agent-worktree <branch>` and set
+  `SECRETSPEC_REASON` for non-interactive Devenv commands. See
+  [one worktree per session](docs/agent_context.md#one-worktree-per-session).
 - Use the read-only wg-lux MCP call `get_related_tests(repo, path)` when
   available to select focused tests. Check live feature tracker locks and
   messages, then agree on one owner for overlapping suites.

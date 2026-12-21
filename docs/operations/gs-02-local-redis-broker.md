@@ -31,10 +31,11 @@ completed successfully at 14:00:31 with no migrations to apply.
   this plaintext endpoint, claim secure node-to-node `redis://` transport, or
   enable persistence outside a verified encrypted mount.
 
-The authoritative change belongs in
-`ansible/inventory/host_vars/gs-02.yml`. Do not hand-edit
+The authoritative values live in
+`ansible/inventory/group_vars/gpu_server.yml` since 2026-12-20, so gs-01 uses
+the same host-local, in-memory broker. Do not hand-edit
 `autoconf/merged_vars/gs-02.yml` or
-`systems/x86_64-linux/gs-02/default.nix`. The intended `host_services` values
+`systems/x86_64-linux/gs-02/default.nix`. The `group_services` values
 are:
 
 ```yaml

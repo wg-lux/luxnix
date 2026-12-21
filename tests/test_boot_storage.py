@@ -646,7 +646,7 @@ def test_runtime_environment_leaves_root_policy_to_the_os():
         assert not state["app"]
         assert "secret_storage.py" not in state["runtime"]
         assert "lx-annotate-master-key-check.service" in state["requires"]
-        assert "luxnix-storage-check-lx-annotate.service" not in state["requires"]
+        assert "luxnix-storage-check-lx-annotate.service" in state["requires"]
 
 
 def test_application_container_exception_keeps_empty_guard_rejection_and_gc10_protection():

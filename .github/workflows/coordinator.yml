@@ -1,14 +1,11 @@
 name: Coordinator safety
 
 on:
-  # Pull requests run this only when the coordinator, its checks or Nix inputs change.
+  # Every pull request starts this workflow, because the ruleset requires the
+  # `coordinator` check and a path-filtered workflow never reports on pull
+  # requests outside its paths. The expensive steps still run only when the
+  # coordinator, its checks or Nix inputs change (see "Select" below).
   pull_request:
-    paths:
-      - packages/lx-cluster/**
-      - tests/atomic-compute/**
-      - flake.nix
-      - flake.lock
-      - .github/workflows/coordinator.yml
   push:
     branches: [main, prototype]
   schedule:
@@ -28,8 +25,33 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Select whether coordinator inputs changed
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Pushes, schedules and manual runs always run. A pull request skips the
+          # Nix steps only when it provably touches none of these paths.
+          run=true
+          if [ "$EVENT" = pull_request ]; then
+            if changed=$(git diff --name-only --no-renames "$BASE...$HEAD"); then
+              if ! printf '%s\n' "$changed" | grep -Eq '^(packages/lx-cluster/|tests/atomic-compute/|flake\.nix$|flake\.lock$|\.github/workflows/coordinator\.yml$)'; then
+                run=false
+              fi
+            else
+              echo "git diff failed; running the coordinator checks" >&2
+            fi
+          fi
+          echo "Coordinator checks run: $run" >&2
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+        if: steps.select.outputs.run == 'true'
       - name: Exercise coordinator races and bounded admission model
+        if: steps.select.outputs.run == 'true'
         run: |
           nix build --no-link --print-build-logs \
             .#checks.x86_64-linux.go-coordinator-race \

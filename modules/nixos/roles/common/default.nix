@@ -78,7 +78,10 @@ in
     programs = {
       coolercontrol.enable = true;
       zsh.enable = true;
-      command-not-found.enable = true;
+      # Flake-pinned nixpkgs ships no programs.sqlite, so the NixOS handler never
+      # had a database; NixOS 26.11 now fails evaluation on the missing path.
+      # The Home Manager nix-index module provides command-not-found instead.
+      command-not-found.enable = false;
     };
 
     system = {

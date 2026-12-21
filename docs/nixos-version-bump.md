@@ -13,7 +13,7 @@ Do not deploy a bump straight to the fleet. Evaluate, build, and canary first.
 | Term | Meaning |
 | --- | --- |
 | Refresh | `nix flake update nixpkgs nixpkgs-unstable` - newest commit of the *same* branch. Security patches, minor version moves. |
-| Channel bump | Editing `flake.nix` to a newer release branch (for example `nixos-25.11` → `nixos-26.05`), then re-locking. Major package moves, option renames, removals. |
+| Channel bump | Editing `flake.nix` to a newer release branch (for example `nixos-26.05` → `nixos-26.11`), then re-locking. Major package moves, option renames, removals. |
 | State snapshot | The JSON file written by `devenv tasks run repo:state-summary`: repository revision, flake input ages, and the pass/fail of every test and per-host evaluation. |
 
 ## When to bump
@@ -26,12 +26,57 @@ Do not deploy a bump straight to the fleet. Evaluate, build, and canary first.
   warnings persist until a channel bump - a refresh cannot clear them.
 - A security advisory affects a pinned package.
 
-> **Current state:** `main` tracks `nixos-25.11`, which has reached end of
-> support, so `nix-quality.yml` carries a flake-checker baseline of 2 for the
-> resulting permanent warnings. The `nixos-26.05` channel bump is prepared on
-> `lx/nixos-26.05` (see the status section below); until it merges, keep
-> refreshing within `25.11` for security patches and drop the baseline to 0
-> when 26.05 lands.
+> **Current state:** `prototype` tracks `nixos-26.11` (`home-manager`
+> `release-26.11`, `nixvim` `nixos-26.11`). `nixos-26.05` receives security
+> fixes until the end of 2026. See the 26.11 status section below.
+
+## 26.11 upgrade status
+
+The channel bump moves `nixpkgs`, `home-manager` and `nixvim` to
+`nixos-26.11` / `release-26.11`. All 17 hosts and every
+`checks.x86_64-linux` attribute evaluate.
+
+Module fixes:
+
+- The scripted initrd was removed; `boot.initrd.systemd.enable` is a removed
+  option. Every host already used the systemd initrd, so the explicit
+  `enable = true` lines are gone (boot module, operator-unlocked storage,
+  recovery console, migration loader, VM tests). The root-guard contract
+  reports `initrd.systemd = true` unconditionally.
+- `programs.command-not-found` now fails evaluation when `programs.sqlite` is
+  missing. Flake-pinned nixpkgs never ships that file, so the NixOS handler
+  never worked; it is disabled and Home Manager's `nix-index` module answers
+  unknown commands instead.
+- `services.nextcloud.config.adminuser` and `adminpassFile` were removed
+  (installs use `--disable-admin-user`). `nextcloud-admin-user.service` creates
+  `agl-admin` from the same Vault password once, after `nextcloud-setup`, and
+  leaves an existing account alone.
+- Garage 1 is EOL and marked insecure; `s-03` moves to `garage_2`. The Garage
+  settings already use `replication_factor`, and the bootstrap CLI calls are
+  unchanged in 2.x. A host that already holds Garage 1 data must take a
+  metadata snapshot before switching (upstream "Migrating from 1.0 to 2.0").
+- Nixpkgs 26.11 dropped `x86_64-darwin`. The flake now passes an explicit
+  `supportedSystems` list to Snowfall and the deploy-rs checks, otherwise
+  per-system outputs abort.
+- `image/repart.nix` needs `image.repart.enable = true` (root-integrity VM test).
+- The default `go` is 1.27.4, which lacks the stdlib fixes in 1.27.5.
+  `lx-cluster`, its race check and the `coordinator-audit` shell use
+  `go_1_26` (1.26.12) until 26.11 ships Go 1.27.5.
+- age 1.4 generates post-quantum hybrid keys by default. The recovery
+  custody tool and the SOPS key bootstrap pass `-pq=false`, so new keys keep
+  the X25519 format their validators and SOPS recipients expect.
+- devenv 2.4 is in the stable channel, so the overlay that took `devenv` from
+  `nixpkgs-unstable` is gone.
+- Renames: `libreoffice-qt6-fresh` → `libreoffice-qt`;
+  `services.resolved.dnssec` / `fallbackDns` →
+  `services.resolved.settings.Resolve.DNSSEC` / `FallbackDNS` (Hetzner role).
+
+Left in place (expected):
+
+- `s-03`: "A legacy Nextcloud install ... may be installed". The role pins
+  `nextcloud33`; step through 34 to 35 in later deploys, one major at a time.
+- `stdenv.isLinux` / `stdenv.isDarwin` deprecation warnings come from a
+  flake input, not from this repository.
 
 ## 26.05 upgrade status
 
@@ -89,6 +134,9 @@ Left in place (expected):
   26.05 issue.
 
 ### s-03 Garage deploy prerequisites
+
+s-03 is not physically present (status 2026-12-20); keep these steps for its
+reinstallation.
 
 Before deploying `s-03`, provision the Vault file
 `SCRT_roles_system_password_nextcloud_host_garage_credentials` (env-style,
@@ -149,7 +197,7 @@ nix flake update nixpkgs nixpkgs-unstable
 1. Edit `flake.nix`:
 
    ```nix
-   nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+   nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
    ```
 
    Leave `nixpkgs-unstable` on `nixos-unstable`.
