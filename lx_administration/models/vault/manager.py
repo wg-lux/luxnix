@@ -41,13 +41,18 @@ def _template_applies_to_host(
     template: SecretTemplate,
     *,
     hostname: str,
-    role_names: Collection[str],
     group_names: Collection[str],
+    secret_role_names: Collection[str],
 ) -> bool:
-    """Return whether a host-scoped template applies to one host."""
+    """Return whether a host-scoped template applies to one host.
+
+    A role secret follows the hosts.ini group named after the role, which is
+    the same group that ansible/site.yml uses to run that role. Only roles
+    that read their own password receive it.
+    """
     match template.owner_type:
         case "roles":
-            return template.name in role_names
+            return template.name in group_names and template.name in secret_role_names
         case "groups":
             return template.name in group_names
         case "local" | "clients":
@@ -257,10 +262,10 @@ class Vault(BaseModel):
         return templates, created_templates
 
     def _sync_role_secret_templates(self) -> None:
-        """Ensure a system-password template exists for every role."""
+        """Ensure a system-password template exists for every role that reads one."""
         secret_type = "system_password"
         inventory = self._require_inventory()
-        role_names = inventory.get_role_names()
+        role_names = inventory.get_secret_role_names()
         owner_type = "roles"
         self.get_or_create_secret_templates(
             role_names, owner_type, secret_type=secret_type
@@ -600,14 +605,13 @@ class Vault(BaseModel):
         if host is None:
             raise ValueError(f"Unknown host {hostname}")
 
-        role_names = host.ansible_role_names
         group_names = host.ansible_group_names
+        secret_role_names = inventory.get_secret_role_names()
         hostname = host.hostname or hostname
 
         logger.info(
-            "Checking secrets for host %s (roles=%s, groups=%s)",
+            "Checking secrets for host %s (groups=%s)",
             hostname,
-            role_names,
             group_names,
         )
 
@@ -617,8 +621,8 @@ class Vault(BaseModel):
             if not _template_applies_to_host(
                 template,
                 hostname=hostname,
-                role_names=role_names,
                 group_names=group_names,
+                secret_role_names=secret_role_names,
             ):
                 continue
 

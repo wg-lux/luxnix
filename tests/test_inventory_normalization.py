@@ -14,17 +14,15 @@ def test_normalization_rejects_collisions_in_one_layer(section, reverse):
 
 
 @pytest.mark.parametrize('section', ['roles', 'services', 'luxnix', 'nixos'])
-@pytest.mark.parametrize('layers', [('group', 'role'), ('group', 'host'), ('role', 'host')])
-def test_normalization_rejects_collisions_across_layers(section, layers):
-    config = MergedHostVars(**{layers[0] + '_' + section: {'a_b.enable': 1},
-                              layers[1] + '_' + section: {'a-b.enable': 2}})
+def test_normalization_rejects_collisions_across_layers(section):
+    config = MergedHostVars(**{'group_' + section: {'a_b.enable': 1},
+                              'host_' + section: {'a-b.enable': 2}})
     with pytest.raises(ValueError, match='normalize to the same Nix key'):
         getattr(config, 'prepare_' + section)()
 
 
-def test_identical_spelling_keeps_group_role_host_override_precedence():
-    config = MergedHostVars(group_nixos={'a_b.enable': 1},
-                            role_nixos={'a_b.enable': 2}, host_nixos={'a_b.enable': 3})
+def test_identical_spelling_keeps_group_host_override_precedence():
+    config = MergedHostVars(group_nixos={'a_b.enable': 1}, host_nixos={'a_b.enable': 3})
     assert config.prepare_nixos() == {'a-b.enable': 3}
 
 

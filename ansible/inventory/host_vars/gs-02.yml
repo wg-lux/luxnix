@@ -132,10 +132,6 @@ host_services:
   luxnix.ecosystemBoardSync.source.hash: '"sha256-AqdmzMclFuLi/eCul4gcSSiGObv+p6z6Au6DOTN2pzQ="'
   luxnix.ecosystemBoardSync.tokenFile: '"/etc/secrets/vault/github_project_token"'
 
-ansible_roles:
-  - "dev_access"
-  - "nginx_host"
-
 host_luxnix:
   # Operator-approved anonymized-data exception. Retire only the app container;
   # Vault, identity salts and application credentials remain on encrypted PKI.

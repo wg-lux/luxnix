@@ -30,11 +30,7 @@
 
     keycloakHost = {
       adminInitialPassword = "admin";
-      adminUsername = "admin";
-      dbPasswordfile = "SCRT_roles_system_password_keycloak_host_password";
-      dbUsername = "keycloak";
       enable = true;
-      homeDir = "/etc/keycloak";
     };
 
     nginxHost = {
@@ -47,15 +43,6 @@
 
       keycloak.enable = true;
       nextcloud.enable = true;
-
-      settings = {
-        proxyHeadersHashBucketSize = 64;
-        proxyHeadersHashMaxSize = 512;
-        recommendedGzipSettings = true;
-        recommendedOptimisation = true;
-        recommendedProxySettings = true;
-        recommendedTlsSettings = true;
-      };
     };
 
     postgres.main.enable = true;

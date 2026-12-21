@@ -100,7 +100,7 @@ def build_system_merged_variables(
         inventory.hostname_update_ansible_facts(hostname, host_facts[hostname])
 
     for host in inventory.all:
-        host.init_ansible_role_names()
+        host.validate_memberships()
 
     if system_group not in inventory.get_group_names():
         raise AutoconfPipelineError(f"System inventory group not found: {system_group}")
