@@ -1,26 +1,56 @@
 # Vault-backed hub enrollment
 
-Use this guide to enroll configured site machines into the `gs-02` hub or to
-repair an existing enrollment. The normal path is one controller command,
-[`enroll-reachable-hub-sites`](#enroll-a-configured-site). The
-[manual procedure](#manual-enrollment) remains for cases the command does not
-cover. Clinical video approval is a separate workflow.
+## Send from an enrolled site
+
+For one resource, use [Hub Export](clinical-hub-transfer-guide.md#the-short-version)
+in LX-Annotate. Review the destination, approval and retention policy, mark
+the intended resource and wait for `completed` and its matching receipt.
+The LuxNix desktop and browser wizard also offer **Hub transfers → Open Hub
+Export** through the Linux operator tunnel.
+
+For **all eligible videos at one site**, authorized personal operators can
+select **Hub transfers → Send eligible videos** or run the same command
+from a trusted controller. Replace the login and site, then confirm the
+displayed scope in the terminal.
+
+```bash
+devenv shell lx-annotate-monitor --user <personal-login> --offload gc-09
+```
+
+This includes eligible retries. New jobs permit cleanup of processed copies
+after verified receipt. Originals remain local and existing jobs keep their
+policies. [Personal operator access](guides/lx-annotate-monitoring.md#site-setup)
+is opt-in. A queued count means scheduling succeeded. If the result is
+uncertain, inspect Hub Export before requesting another transfer.
+
+The controller sends a command over pinned SSH. The site worker sends processed
+media directly to `gs-02` over HTTPS with mutual TLS (mTLS), node authentication
+and a fresh envelope key per transfer. Vault on `gs-02` supplies the machine
+credentials and recipient public key. Operators never copy keys or enter a
+Vault token to send media. Clinical review always applies.
+
+Administrators can [inspect an existing site](#check-an-existing-site-before-changing-credentials),
+[enroll one configured site](#enroll-a-configured-site) or use the
+[manual procedure](#manual-enrollment) for recovery.
 
 ## Check an existing site before changing credentials
 
 Run from the controller with the reviewed inventory and verified SSH pins.
 
 ```bash
-devenv shell vault-site-preflight gc-06 --status
+devenv shell vault-site-preflight gc-09 --status
 ```
 
 This checks the site and gs-02 concurrently over pinned SSH as `admin`. It
 needs no sudo password, Vault token or NixOS rebuild. Add `--json` for automation.
-Exit 0 means the listed units are active and each latest applied identity
-migration completed with zero outstanding groups and examiners. Missing
-reports, SSH failures and incomplete migrations return 1. Only aggregate
-migration counts leave the hosts. The command reports systemd state. It
-does not log in to Vault, validate a token lifetime or authorize deployment.
+Exit 0 means the checked services, certificate renewal and CRL timers are
+active, the receiver CRL gate is open and both latest applied identity migrations
+have zero outstanding groups and examiners. The checks include runtime setup,
+envelope keys, node provisioning and the site transfer worker. Only service
+states, the gate state and aggregate migration counts return. Missing reports,
+SSH failures or any failed check return 1. The JSON `passed` field has the
+same meaning. This read-only operation cannot prove a fresh login, a working
+TLS connection or a transfer receipt.
 
 | First failure | Next step |
 | --- | --- |
@@ -59,9 +89,9 @@ when the target accounts have noninteractive sudo. Never pass passwords with
 
 ### Controller SSH authorization
 
-The inventory group `hub_enrollment_admin_access` (`gs-02`, `gc-02`, `gc-06`,
-`gc-09`, `gc-10`) supplies the `gs-02` administrator public key as
-`services.ssh.authorizedKeys`. The key only works from `172.16.255.22`, with
+The inventory group `hub_enrollment_admin_access` supplies the `gs-02`
+administrator public key as `services.ssh.authorizedKeys`. Membership alone
+does not configure a transfer sender. The key only works from `172.16.255.22`, with
 forwarding and PTY allocation disabled; Ansible command execution still works.
 
 The key is installed only once the target **runs** a NixOS generation that
@@ -86,7 +116,18 @@ declarative key and that file entry.
 
 ## Enroll a configured site
 
-This workflow targets GPU clients. The gs-01 storage node uses its own
+Use **Hub transfers → Enroll one site** in the LuxNix wizard or follow
+the terminal steps below. Both use the same controller playbook. Enter
+credentials only in its terminal. **Check transfer services** runs the
+read-only status check.
+
+First deploy the reviewed receiver revision with the mTLS probe on `gs-02`,
+then the matching site revision. Use the
+[safe remote activation workflow](deployment-guide.md#safe-remote-activation).
+Schedule enrollment when service restarts and queued transfers are acceptable.
+A required secret failure can leave dependent services stopped.
+
+This workflow targets configured GPU clients. The gs-01 storage node uses its own
 hub-storage mTLS credentials and recipient key. Do not enroll it as a GPU client.
 
 Before requesting the enrollment token the controller checks Vault health
@@ -104,8 +145,8 @@ and wait for an initialized, unsealed active leader before retrying.
    ```
 
    The preflight is local and read-only. It fails when the checkout is dirty,
-   the deployment source differs, inventory groups are missing, the site's
-   Ed25519 SSH identity is not pinned for its hostname, FQDN and VPN address,
+   the deployment path is unsafe, inventory groups are missing, either host
+   lacks an Ed25519 pin for its hostname, FQDN and VPN address,
    Vault or mTLS settings differ from the approved contract, or `gs-02` lacks a
    matching receiver node. `--controller` validates delivery from a separate
    controller checkout; add `--json` for structured evidence. The preflight does
@@ -128,26 +169,26 @@ and wait for an initialized, unsealed active leader before retrying.
    site passes the prerequisites. The wrapper ignores an inherited
    `VAULT_TOKEN`. `--help` shows the options without connecting.
 
-4. On each enrolled site, refresh the Vault-managed secrets. The command does
-   not restart `managed-secrets-setup.service`, so Vault-backed files such as the
-   center identity salt or the Keycloak secret stay stale until it runs again:
+4. Read the per-site results. Have the custodian revoke the short-lived token
+   immediately after the run, including on failure. Remove any temporary
+   [defer exception](#add-a-new-site-to-the-configuration) through the reviewed
+   rollout. Complete [verification](#verify) and the [readiness record](#readiness-record).
 
-   ```bash
-   sudo systemctl restart managed-secrets-setup.service
-   ```
+The command bootstraps the hub engines once and refreshes the client CA.
+It reconciles each eligible identity, installs its bundle through private
+tmpfs and requires fresh Vault authentication. It issues or renews the
+certificate, starts its timer and makes two media-free HEAD requests to
+`https://gs-02.intern/endoreg-api/media/hub/transfers/mtls-check/`.
+Nginx must return 403 without the client certificate and 204 with it. Both
+requests verify the server CA and reject redirects. The probe shares the
+transfer route's certificate and revocation checks and never enters Django.
 
-5. Read the per-site results and complete the
-   [verification](#verify) and [readiness record](#readiness-record).
-
-For one run, the command bootstraps the hub engines with
-`luxnix-vault-bootstrap-hub-pki` and restarts the client-CA publisher. For each
-reachable site, it reconciles the site's identity against Vault, delivers the
-bundle through private tmpfs, installs the recipient public key and restarts
-`vault-auth-setup.service`. It then requires state `ready`, issues the client
-certificate and starts its timer, validates the envelope key, reprovisions the
-node on both hosts, and starts `lx-annotate.service` and the transfer worker.
-Starting the worker can resume queued work. `enrolled` does not approve clinical
-recordings or prove a transfer.
+The playbook provisions the receiver node first. It then asks systemd to
+refresh managed secrets, runtime files, envelope key validation and sender
+provisioning in one ordered transaction. It starts the application and transfer
+worker and checks each required persistent site unit. **Enrolled** confirms
+these steps. Only a matching receipt proves that the receiver processed a
+particular transfer.
 
 The command does not activate a NixOS configuration or rotate node secrets,
 salts or media keys. Reconciliation reuses valid saved and installed
@@ -168,6 +209,7 @@ force a retry.
 | `failed-prerequisite` | Use the named target's Linux password, with `--ask-sudo-password` for differing passwords. Verify that `/dev/shm` is tmpfs. |
 | `failed-connectivity` | SSH works but remote execution failed. Check the remote Python interpreter. Ansible's ping module is not an ICMP ping. |
 | `failed-preflight` | Correct the reported inventory, receiver center, source-state or trust mismatch before issuing credentials. |
+| mTLS check failed | Verify that the receiver runs the probe revision, the CRL gate is open, `gs-02.intern` resolves over the VPN and the site certificate, key and CA are current. A login redirect is a routing error. Never disable verification. |
 | `failed-enrollment` | Inspect the first failed task. Saved bundles remain for retry; re-enrollment is not breach recovery. |
 | `Saved and installed credentials conflict`, `Role ID mismatch`, `Node secret mismatch` | Stop. Nothing was replaced. Resolve which identity is authoritative before retrying. |
 | A rejected Secret ID (`secret-id/lookup` fails) | Reconciliation does not replace it. Prepare a fresh bundle and use [routine AppRole replacement](#routine-approle-replacement). |
@@ -208,8 +250,11 @@ Every site in `gpu_client` sets `vault.client.allowOffline = true`. There,
 `managed-secrets-setup` reports an outage as a named blocker and reuses the secrets
 already on disk, so applications keep running. A secret that must be created or
 refreshed still needs Vault and fails with its name. The hub client certificate
-service keeps a still-valid cached certificate. Hosts without `allowOffline`
-(for example `gc-02`) wait for authentication before secret setup. Read the cause
+service checks the issuer, dates, TLS client purpose, matching key, site
+common name and single DNS SAN before accepting cached or freshly issued
+material. During renewal, only a valid cache can bridge a temporary outage.
+Rejected credentials, trust failures and forced reissue cannot use that
+fallback. Hosts without `allowOffline` wait for authentication. Read the cause
 with `sudo luxnix-vault-enrollment-status` or
 `sudo journalctl -u vault-auth-setup.service -b`.
 
@@ -278,8 +323,8 @@ Do this once per site, before enrollment. Never put secret values in YAML.
    key, center key and secret paths. Do not hand-edit generated
    `systems/x86_64-linux/*/default.nix`.
 6. Deploy `gs-02` first, so the receiver knows the node before the sender can
-   queue work, then the site, with the documented `rebuild-host-switch` workflow
-   from the same revision.
+   queue work, then the site, from the same revision using
+   [safe remote activation](deployment-guide.md#safe-remote-activation).
 
 Generated site configurations map `vault.endo-reg.net` to the Vault VPN address
 through `networking.hosts`. This keeps Vault resolution on the VPN without
@@ -370,7 +415,7 @@ command on `gs-02` runs in the trusted root shell holding the enrollment token.
 ```bash
 luxnix-vault-bootstrap-hub-pki
 systemctl restart luxnix-vault-publish-hub-client-ca.service
-systemctl is-active vault.service luxnix-vault-publish-hub-client-ca.service
+systemctl is-active vault.service && systemctl is-active luxnix-vault-publish-hub-client-ca.service
 ```
 
 The bootstrap is idempotent. It prepares `lx-hub-pki`, `lx-hub-secrets` and
@@ -450,7 +495,7 @@ sudo systemctl reset-failed vault-auth-setup.service managed-secrets-setup.servi
   luxnix-vault-issue-hub-client-certificate.service
 sudo systemctl restart vault-auth-setup.service
 sudo luxnix-vault-enrollment-status        # must report: ready
-sudo systemctl restart managed-secrets-setup.service
+sudo systemctl restart managed-secrets-setup.service lx-annotate-runtime-env.service
 sudo systemctl start luxnix-vault-issue-hub-client-certificate.service \
   luxnix-vault-issue-hub-client-certificate.timer
 sudo systemctl restart lx-annotate-hub-node-provisioning.service
@@ -466,22 +511,24 @@ and switch the site again.
 
 ### Verify
 
-These checks print metadata and public digests, never private material.
+From the controller, require a successful check of both hosts. Replace
+`gc-09` consistently with the intended site.
 
 ```bash
-# Site
-systemctl is-active vault-auth-setup.service managed-secrets-setup.service \
-  luxnix-vault-issue-hub-client-certificate.service \
-  lx-annotate-hub-envelope-key-preflight.service \
-  lx-annotate-hub-node-provisioning.service \
-  lx-annotate-celery-hub-transfer-worker.service \
-  redis-lx-annotate.service lx-annotate.service
+devenv shell vault-site-preflight gc-09 --status
+```
 
-# Hub
-systemctl is-active vault.service luxnix-vault-publish-hub-client-ca.service \
-  nginx.service postgresql.service redis-lx-annotate.service \
-  lx-annotate-hub-envelope-key-preflight.service \
-  lx-annotate-hub-node-provisioning.service lx-annotate.service
+The issuance service exits after each run. Its **timer** must remain active.
+For manual enrollment or diagnostics, repeat the authenticated check from the
+site. Require HTTP 204. A redirect, 403, 503 or TLS error needs investigation.
+
+```bash
+sudo curl --disable --noproxy '*' --head --silent --show-error --max-time 10 \
+  --cacert /etc/secrets/vault/hub-pki/vault-server-ca.pem \
+  --cert /var/lib/lx-annotate/hub-pki/client.crt \
+  --key /var/lib/lx-annotate/hub-pki/client.key \
+  --output /dev/null --write-out '%{http_code}\n' \
+  https://gs-02.intern/endoreg-api/media/hub/transfers/mtls-check/
 ```
 
 ```bash
@@ -490,7 +537,7 @@ sudo stat -c '%U:%G %a %n' /etc/secrets/vault/hub-pki \
   /etc/secrets/vault/hub-pki/{approle_role_id,approle_secret_id,source-node-secret,hub-recipient-current.pub.pem} \
   /var/lib/lx-annotate/hub-pki/{client.crt,client.key}
 sudo -u endoreg-service-user test -r /etc/secrets/vault/hub-pki/source-node-secret
-sudo openssl verify -CAfile /var/lib/lx-annotate/hub-pki/client-ca.pem \
+sudo openssl verify -purpose sslclient -CAfile /var/lib/lx-annotate/hub-pki/client-ca.pem \
   /var/lib/lx-annotate/hub-pki/client.crt
 sudo openssl x509 -in /var/lib/lx-annotate/hub-pki/client.crt \
   -noout -subject -issuer -dates -checkhost <host>.intern
@@ -808,7 +855,7 @@ Each credential has one purpose. Do not substitute one for another.
 | Material | Purpose | Authoritative location | May leave that location? |
 | --- | --- | --- | --- |
 | Vault Shamir unseal shares | Unlock Vault after a restart | Authorized custodians | Never install on `gs-02` or any site |
-| Vault enrollment token | Reconcile PKI, AppRole and node secrets | Custodian session on `gs-02` | No; revoke immediately after use |
+| Vault enrollment token | Reconcile PKI, AppRole and node secrets | Custodian session on `gs-02` | Only to the trusted controller's hidden prompt over the approved private channel. Revoke immediately after use |
 | Vault server CA | Authenticate `vault.endo-reg.net` | `/var/lib/luxnix-vault-pki/ca.crt` on `gs-02`; pinned copy on each site | Public; deliver authenticated and verify its fingerprint separately |
 | AppRole Role ID and Secret ID | Authenticate one site to Vault | `/etc/secrets/vault/hub-pki/approle_*` on that site | Only in the encrypted, host-specific enrollment delivery |
 | Hub-transfer client certificate and key | mTLS identity of one site | `/var/lib/lx-annotate/hub-pki/client.{crt,key}` on that site | Certificate may be inspected; the key stays on the site |

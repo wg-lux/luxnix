@@ -57,7 +57,10 @@ results still apply to hub identity provisioning, but not to volume unlock.
 
 Before selecting OpenBao through canonical inventory, declare an encrypted
 mount or bind at `/var/lib/openbao`, and supply runtime TLS certificate and key
-paths. The service checks encryption and protected swap before startup, stops
+paths. On `gs-02` the legacy application volume has been retired. Its default
+`luxnix-app-storage` bind cannot back OpenBao. Review a dedicated encrypted
+destination, capacity and restore procedure before considering a change.
+The backend test supplies a volume only in its evaluation fixture. The service checks encryption and protected swap before startup, stops
 when its mount disappears, and uses systemd credentials for TLS. It defaults to
 loopback port 8300 with TLS and client certificates enabled; production address,
 server pinning and firewall policy must be supplied deliberately. It uses a

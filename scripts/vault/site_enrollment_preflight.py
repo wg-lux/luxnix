@@ -136,8 +136,21 @@ def ssh_identity_is_pinned(registry: Path, host: str, address: str) -> bool:
 def _target_eval_expression(host: str) -> str:
     if not HOST_PATTERN.fullmatch(host):
         raise ValueError("invalid inventory host")
-    return f'nodes: let c = nodes."{host}".config; in ' + """{
-      receiver = nodes.gs-02.config.services.luxnix.lxAnnotateLocal.hub.nodeProvisioning.nodes;
+    return f'nodes: let c = nodes."{host}".config; ' + """
+      site = c.services.luxnix.lxAnnotateLocal.hub;
+      server = nodes.gs-02.config;
+      hub = server.services.luxnix.lxAnnotateLocal.hub;
+      pki = server.luxnix.vault.server.hubPki;
+      central = builtins.filter (node: node.role == "central_hub") site.nodeProvisioning.nodes;
+    in {
+      receiver = hub.nodeProvisioning.nodes;
+      ingress = {
+        inherit (hub.transferApi) enable requireMtls requireSecureTransport mtlsMetaKey mtlsMetaValue;
+        provision = hub.nodeProvisioning.enable;
+        vaultCA = pki.enable && hub.transferApi.clientCaFile == pki.caCertificateFile;
+        recipient = builtins.elem
+          "/etc/secrets/vault/hub-pki/hub-recipient-current.pem" hub.transferApi.recipientPrivateKeyFiles;
+      };
       hostname = c.networking.hostName;
       centerKey = c.roles.endoreg-client.defaultCenterKey;
       vault = {
@@ -155,10 +168,10 @@ def _target_eval_expression(host: str) -> str:
         recipientPublicKeyFile = c.luxnix.vault.client.hubPki.recipientPublicKeyFile;
       };
       transfer = {
-        enable = c.services.luxnix.lxAnnotateLocal.hub.outboundTransfer.enable;
-        requireMtls =
-          c.services.luxnix.lxAnnotateLocal.hub.outboundTransfer.requireMtls;
-        caFile = c.services.luxnix.lxAnnotateLocal.hub.outboundTransfer.caFile;
+        inherit (site.outboundTransfer) enable requireMtls caFile clientCertificateFile
+          clientKeyFile sourceNodeSecretFile recipientPublicKeyFile;
+        provision = site.nodeProvisioning.enable;
+        hubs = map (node: { inherit (node) nodeKey baseUrl; }) central;
       };
     }"""
 
@@ -247,6 +260,10 @@ def inspect_repository(
                 if not missing_groups
                 else f"missing groups: {', '.join(missing_groups)}",
             )
+            # Enrollment handles credentials on both ends of this connection.
+            if ssh_registry.is_file():
+                pinned_ssh_destination(repository, HUB, host_addresses)
+                record("ssh.hub_identity", True, "gs-02 address and Ed25519 pin verified")
             site_ip = literal_ip(address)
             address_valid = site_ip is not None and all(
                 other == host or literal_ip(value) != site_ip
@@ -381,7 +398,13 @@ def inspect_repository(
         transfer_expected = {
             "enable": True,
             "requireMtls": True,
-            "caFile": "/etc/secrets/vault/hub-pki/vault-server-ca.pem",
+            "caFile": vault_expected["caFile"],
+            "clientCertificateFile": "/var/lib/lx-annotate/hub-pki/client.crt",
+            "clientKeyFile": "/var/lib/lx-annotate/hub-pki/client.key",
+            "sourceNodeSecretFile": vault_expected["nodeSecretFile"],
+            "recipientPublicKeyFile": vault_expected["recipientPublicKeyFile"],
+            "provision": True,
+            "hubs": [{"nodeKey": HUB, "baseUrl": "https://gs-02.intern"}],
         }
         record(
             "nix.target_identity",
@@ -396,7 +419,21 @@ def inspect_repository(
         record(
             "nix.transfer_contract",
             transfer == transfer_expected,
-            "outbound transfer requires mTLS",
+            "require one gs-02 HTTPS destination and the Vault-backed mTLS, node and envelope files",
+        )
+        record(
+            "nix.hub_ingress",
+            target_config.get("ingress") == {
+                "enable": True,
+                "requireMtls": True,
+                "requireSecureTransport": True,
+                "mtlsMetaKey": "HTTP_X_CLIENT_CERT_VERIFIED",
+                "mtlsMetaValue": "SUCCESS",
+                "vaultCA": True,
+                "recipient": True,
+                "provision": True,
+            },
+            "require gs-02 HTTPS, verified client certificates, Vault client CA and recipient key",
         )
 
         receiver_nodes = target_config.get("receiver")
@@ -470,16 +507,34 @@ def live_checks(repository: Path, site: str, runner: RunCommand = run_command) -
     destinations = {host: pinned_ssh_destination(repository, host, addresses) for host in hosts}
 
     def inspect(host: str) -> list[CheckResult]:
-        units = ("vault", "luxnix-hub-crl-bootstrap") if host == HUB else ("vault-auth-setup",)
-        units += ("managed-secrets-setup", "lx-annotate", "nginx")
-        # Only send allowlisted counters across SSH. Bind them to this run, even
+        # Certificate issuance and CRL refresh are transient. Check their timers
+        # and the same runtime gate nginx uses instead of requiring active oneshots.
+        units = (
+            ("vault", "luxnix-vault-publish-hub-client-ca", "luxnix-hub-crl-bootstrap", "luxnix-hub-crl.timer")
+            if host == HUB else
+            ("vault-auth-setup", "luxnix-vault-issue-hub-client-certificate.timer",
+             "lx-annotate-celery-hub-transfer-worker")
+        )
+        units += ("managed-secrets-setup", "lx-annotate-runtime-env", "lx-annotate-hub-envelope-key-preflight",
+                  "lx-annotate-hub-node-provisioning", "lx-annotate", "nginx")
+        names = [unit if unit.endswith(".timer") else unit + ".service" for unit in units]
+        # Select the backend required by the CA publisher, never whichever
+        # happens to be running. Bind migration counters to this run, even
         # when the latest invocation failed before emitting its JSON summary.
         probe = f"""
 set -eu
 test "$(hostname)" = {host}
-for unit in {" ".join(units)}; do
-  systemctl show "$unit.service" --value -p ActiveState
+for unit in {" ".join(names)}; do
+  if test "$unit" = vault.service; then
+    unit=$(systemctl show luxnix-vault-publish-hub-client-ca.service --value -p Requires |
+      tr ' ' '\\n' | grep -Ex '(vault|openbao)[.]service')
+    case "$unit" in vault.service|openbao.service) ;; *) exit 1 ;; esac
+  fi
+  systemctl show "$unit" --value -p ActiveState
 done
+if test "{host}" = "{HUB}"; then
+  if test -f /run/luxnix-hub-crl/ready; then echo ready; else echo closed; fi
+fi
 id=$(systemctl show {MIGRATION} --value -p InvocationID)
 systemctl show {MIGRATION} --value -p Result
 if test -n "$id"; then
@@ -515,6 +570,11 @@ fi
                 )
             )
         result = lines[len(units) :]
+        if host == HUB:
+            ready = result[:1] == ["ready"]
+            checks.append(CheckResult(f"{host}.crl_gate", "pass" if ready else "fail",
+                                      "open" if ready else "check luxnix-hub-crl.service"))
+            result = result[1:]
         values = result[1].split() if len(result) == 2 else []
         counts = {}
         if len(values) == len(COUNTS) and all(re.fullmatch(r"[0-9]{1,12}", n) for n in values):
@@ -558,14 +618,18 @@ def main(argv: list[str] | None = None) -> int:
             checks = live_checks(args.repository.resolve(), args.host)
         except (OSError, ValueError):
             checks = [CheckResult("inventory", "fail", "verify site groups, unique IPs and both SSH pins")]
+        passed = all(c.status == "pass" for c in checks)
         if args.json:
-            print(json.dumps({"mode": "status", "checks": [asdict(c) for c in checks]}))
+            print(json.dumps({"mode": "status", "host": args.host, "passed": passed,
+                              "checks": [asdict(c) for c in checks]}))
         else:
             for check in checks:
                 print(f"{check.status.upper():4} {check.id}  {check.detail}")
             if any(c.id.endswith(".identity_migration") and c.status == "fail" for c in checks):
                 print("Review the latest run in docs/center-identity-salt-activation.md before applying mappings.")
-        return int(any(c.status != "pass" for c in checks))
+            print("Service and migration checks passed. Verify transfer receipts in Hub Export."
+                  if passed else "Check failed. Resolve the first failure above before retrying.")
+        return int(not passed)
     report = inspect_repository(args.repository, args.host, controller=args.controller)
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))

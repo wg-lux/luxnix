@@ -13,7 +13,6 @@ let
     vaultCli
     cfg
     runtimeDir
-    runtimeEnvironmentFile
     runtimeStatusFile
     clientReissueMarker
     verifySecretStorage
@@ -455,27 +454,53 @@ let
       -g ${lib.escapeShellArg config.luxnix.generic-settings.sensitiveServiceGroupName} \
       "$output_directory"
 
-    certificate_matches_key() {
-      certificate_public="$(${pkgs.openssl}/bin/openssl x509 -in "$certificate" -pubkey -noout \
-        | ${pkgs.openssl}/bin/openssl pkey -pubin -outform DER \
-        | ${pkgs.coreutils}/bin/sha256sum)" || return 1
-      key_public="$(${pkgs.openssl}/bin/openssl pkey -in "$private_key" -pubout -outform DER \
-        | ${pkgs.coreutils}/bin/sha256sum)" || return 1
-      [ "$certificate_public" = "$key_public" ]
+    common_name=${lib.escapeShellArg clientHubPkiCfg.commonName}
+    # Vault issues one DNS SAN and the exact site CN. Verify both, since
+    # hostname matching alone also accepts wildcards and additional names.
+    valid_identity() {
+      local leaf="$1" key="$2" ca="$3" minimum="$4" file subject sans leaf_public key_public
+      for file in "$leaf" "$key" "$ca"; do
+        [ -f "$file" ] && [ -s "$file" ] && [ ! -L "$file" ] || return 1
+      done
+      ${pkgs.openssl}/bin/openssl x509 -in "$leaf" -noout -checkend "$minimum" >/dev/null || return 1
+      ${pkgs.openssl}/bin/openssl x509 -in "$ca" -noout -ext basicConstraints \
+        | ${pkgs.gnugrep}/bin/grep -q 'CA:TRUE' || return 1
+      ${pkgs.openssl}/bin/openssl verify -trusted "$ca" -partial_chain -purpose sslclient \
+        -verify_hostname "$common_name" "$leaf" >/dev/null || return 1
+      subject="$(${pkgs.openssl}/bin/openssl x509 -in "$leaf" -noout -subject -nameopt RFC2253)" || return 1
+      sans="$(${pkgs.openssl}/bin/openssl x509 -in "$leaf" -noout -ext subjectAltName \
+        | ${pkgs.coreutils}/bin/tail -n +2)" || return 1
+      [[ "$subject" = "subject=CN=$common_name" && "$sans" =~ ^[[:space:]]*DNS:"$common_name"$ ]] || return 1
+      leaf_public="$(${pkgs.openssl}/bin/openssl x509 -in "$leaf" -pubkey -noout)" || return 1
+      key_public="$(${pkgs.openssl}/bin/openssl pkey -in "$key" -passin pass: -pubout)" || return 1
+      [ "$leaf_public" = "$key_public" ]
     }
 
-    force_reissue=0
-    if [ -e ${lib.escapeShellArg clientReissueMarker} ]; then
-      force_reissue=1
-    fi
+    cached_identity() {
+      [ ! -e ${lib.escapeShellArg clientReissueMarker} ] \
+        && valid_identity "$certificate" "$private_key" "$client_ca" "$1"
+    }
 
-    if [ "$force_reissue" = 0 ] && [ -s "$certificate" ] && [ -s "$private_key" ] \
-      && ${pkgs.openssl}/bin/openssl x509 -in "$certificate" -noout \
-        -checkend ${toString clientHubPkiCfg.renewBeforeSeconds} \
-      && certificate_matches_key; then
+    if cached_identity ${toString clientHubPkiCfg.renewBeforeSeconds}; then
       exit 0
     fi
 
+    # A temporary outage may use the remaining lifetime, never a rejected
+    # identity. A forced replacement must always reach the issuer.
+    issuance_failed() {
+      case "$1" in
+        vault-unreachable|vault-sealed|auth-unavailable)
+          if ${lib.boolToString cfg.client.allowOffline} && cached_identity 0; then
+            echo "WARNING: Vault unavailable ($1). Retaining valid client certificate." >&2
+            exit 0
+          fi
+          ;;
+      esac
+      echo "ERROR: Vault client certificate issuance failed ($1). Run luxnix-vault-enrollment-status." >&2
+      exit 1
+    }
+
+    VAULT_AUTH_ERROR_CLASSIFIER=${vaultAuthErrorClassifierTool}/bin/luxnix-vault-classify-auth-error
     ${optionalString (cfg.client.auth.method == "approle") ''
       export PATH=${
         lib.makeBinPath [
@@ -491,71 +516,42 @@ let
       ''}
       ROLE_ID_FILE=${lib.escapeShellArg (toString cfg.client.auth.roleIdFile)}
       SECRET_ID_FILE=${lib.escapeShellArg (toString cfg.client.auth.secretIdFile)}
-      VAULT_AUTH_ERROR_CLASSIFIER=${vaultAuthErrorClassifierTool}/bin/luxnix-vault-classify-auth-error
       source ${../../../../../scripts/vault/refresh-client-auth.sh}
       if ! refresh_client_auth; then
-        ${optionalString cfg.client.allowOffline ''
-          if [ "$force_reissue" = 0 ] && [ -s "$certificate" ] && [ -s "$client_ca" ] \
-            && ${pkgs.openssl}/bin/openssl x509 -in "$certificate" -noout -checkend 0 \
-            && certificate_matches_key; then
-            echo "WARNING: fresh authentication unavailable; retaining still-valid cached certificate." >&2
-            exit 0
-          fi
-        ''}
-        exit 1
+        issuance_failed "''${VAULT_AUTH_STATE:-vault-error}"
       fi
     ''}
 
-    if [ ! -s ${lib.escapeShellArg runtimeEnvironmentFile} ] && [ -z "''${VAULT_TOKEN:-}" ]; then
-      state="enrollment-pending"
+    if [ -z "''${VAULT_TOKEN:-}" ]; then
+      state="auth-unavailable"
       if [ -s ${lib.escapeShellArg runtimeStatusFile} ]; then
         state="$(${pkgs.coreutils}/bin/cat ${lib.escapeShellArg runtimeStatusFile})"
       fi
-      ${optionalString cfg.client.allowOffline ''
-        if [ "$force_reissue" = 0 ] && [ -s "$certificate" ] && [ -s "$private_key" ] && [ -s "$client_ca" ]; then
-          echo "WARNING: Vault runtime credentials are unavailable (state: $state); retaining cached hub PKI files." >&2
-          exit 0
-        fi
-      ''}
-      echo "ERROR: Vault runtime credentials are unavailable (state: $state); client certificate issuance remains fail-closed." >&2
-      echo "Run luxnix-vault-enrollment-status for recovery guidance." >&2
-      exit 1
+      issuance_failed "$state"
     fi
 
     response="$(${pkgs.coreutils}/bin/mktemp "$output_directory/.issue-response.XXXXXX")"
+    issue_error="$(${pkgs.coreutils}/bin/mktemp "$output_directory/.issue-error.XXXXXX")"
     cert_tmp="$(${pkgs.coreutils}/bin/mktemp "$output_directory/.client-cert.XXXXXX")"
     key_tmp="$(${pkgs.coreutils}/bin/mktemp "$output_directory/.client-key.XXXXXX")"
     ca_tmp="$(${pkgs.coreutils}/bin/mktemp "$output_directory/.client-ca.XXXXXX")"
     cleanup() {
-      ${pkgs.coreutils}/bin/rm -f "$response" "$cert_tmp" "$key_tmp" "$ca_tmp"
+      ${pkgs.coreutils}/bin/rm -f "$response" "$issue_error" "$cert_tmp" "$key_tmp" "$ca_tmp"
     }
     trap cleanup EXIT
 
     if ! ${vaultCli}/bin/vault write -format=json \
       ${lib.escapeShellArg "${clientHubPkiCfg.mountPath}/issue/${clientHubPkiCfg.roleName}"} \
-      common_name=${lib.escapeShellArg clientHubPkiCfg.commonName} \
-      ttl=${lib.escapeShellArg clientHubPkiCfg.ttl} > "$response"; then
-      ${optionalString cfg.client.allowOffline ''
-        if [ "$force_reissue" = 0 ] && [ -s "$certificate" ] && [ -s "$private_key" ] && [ -s "$client_ca" ]; then
-          echo "WARNING: Vault certificate renewal failed; continuing with cached hub PKI files." >&2
-          exit 0
-        fi
-      ''}
-      echo "ERROR: Vault client certificate issuance failed." >&2
-      exit 1
+      common_name="$common_name" \
+      ttl=${lib.escapeShellArg clientHubPkiCfg.ttl} > "$response" 2> "$issue_error"; then
+      issuance_failed "$("$VAULT_AUTH_ERROR_CLASSIFIER" "$issue_error")"
     fi
     ${pkgs.jq}/bin/jq -er '.data.certificate' "$response" > "$cert_tmp"
     ${pkgs.jq}/bin/jq -er '.data.private_key' "$response" > "$key_tmp"
     ${pkgs.jq}/bin/jq -er '.data.issuing_ca' "$response" > "$ca_tmp"
 
-    ${pkgs.openssl}/bin/openssl x509 -in "$cert_tmp" -noout -checkend 86400
-    cert_public="$(${pkgs.openssl}/bin/openssl x509 -in "$cert_tmp" -pubkey -noout \
-      | ${pkgs.openssl}/bin/openssl pkey -pubin -outform DER \
-      | ${pkgs.coreutils}/bin/sha256sum)"
-    key_public="$(${pkgs.openssl}/bin/openssl pkey -in "$key_tmp" -pubout -outform DER \
-      | ${pkgs.coreutils}/bin/sha256sum)"
-    if [ "$cert_public" != "$key_public" ]; then
-      echo "Vault returned a client certificate and private key that do not match." >&2
+    if ! valid_identity "$cert_tmp" "$key_tmp" "$ca_tmp" 86400; then
+      echo "ERROR: Vault returned an invalid client identity for $common_name." >&2
       exit 1
     fi
 
@@ -566,8 +562,7 @@ let
     ${pkgs.coreutils}/bin/mv -f "$cert_tmp" "$certificate"
     ${pkgs.coreutils}/bin/mv -f "$key_tmp" "$private_key"
     ${pkgs.coreutils}/bin/mv -f "$ca_tmp" "$client_ca"
-    ${pkgs.coreutils}/bin/rm -f "$response" ${lib.escapeShellArg clientReissueMarker}
-    trap - EXIT
+    ${pkgs.coreutils}/bin/rm -f ${lib.escapeShellArg clientReissueMarker}
   '';
 in
 {

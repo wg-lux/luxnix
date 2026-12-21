@@ -797,8 +797,9 @@ devenv shell enroll-reachable-hub-sites --site <host> --ask-sudo-password
 ```
 
 Use the [enrollment procedure](vault-hub-machine-enrollment.md#enroll-a-configured-site)
-for the private prompts. Refresh managed secrets on the site, remove any
-temporary defer exception, regenerate and deploy the reviewed configuration.
+for the private prompts. The playbook refreshes managed secrets and the site
+runtime and tests mTLS. If a temporary defer exception was used, remove it,
+regenerate and deploy the reviewed configuration.
 Check [both sides](vault-hub-machine-enrollment.md#verify) for authentication,
 certificate identity and renewal, node provisioning, envelope keys and workers.
 Test application login and one approved nonclinical transfer with a matching

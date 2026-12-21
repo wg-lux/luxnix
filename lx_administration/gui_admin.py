@@ -18,6 +18,35 @@ class Admin(NamedTuple):
     ssh: bool = True
 
 
+# Keep credential prompts in the enrollment terminal. Neither UI collects secrets.
+TRANSFERS = (
+    Admin(
+        "Open Hub Export",
+        "Review individual resources and receipts in LX-Annotate through the operator tunnel.",
+        "hub-export",
+        ("Site hostname",),
+        ssh=False,
+    ),
+    Admin(
+        "Send eligible videos",
+        "Review one site and confirm in the terminal. New jobs allow processed-copy cleanup after verified receipt.",
+        "offload",
+        ("Personal operator login", "Site hostname"),
+        ssh=False,
+    ),
+    Admin(
+        "Check transfer services",
+        "Inspect the site and gs-02 over pinned SSH. No credentials are changed.",
+        "hub-status",
+        ("Site hostname",),
+    ),
+    Admin(
+        "Enroll one site",
+        "Admin only. Deploy Vault credentials and refresh services on the site and gs-02. Queued work may resume.",
+        "hub-enroll",
+        ("Site hostname",),
+    ),
+)
 HOSTS = (
     Admin(
         "Monitor hosts",
@@ -69,12 +98,20 @@ def build(task: Admin, values: list[str]) -> list[str] | Share:
         raise ValueError("Check the required fields and remove control characters.")
     if task.action == "share":
         return Share(gui_shares.render_share(*values), gui_shares.render_shortcut(*values))
-    if task.action == "tunnel":
+    if task.action in {"tunnel", "hub-export"}:
         if sys.platform != "linux":
             raise ValueError("Run the Firefox tunnel on a Linux desktop with XWayland.")
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", values[0]):
             raise ValueError("Enter one inventory hostname.")
-        return ["devenv", "shell", "lx-annotate-tunnel", values[0]]
-    if task.action in {"dashboard", "connectivity"}:
-        return gui_monitor.command(task.action, values[0] if task.action == "dashboard" else "", values[-1])
+        page = ["--hub-export"] if task.action == "hub-export" else []
+        return ["devenv", "shell", "lx-annotate-tunnel", values[0], *page]
+    if task.action in {"hub-status", "hub-enroll"}:
+        site = values[0]
+        if not re.fullmatch(r"gc-[0-9]+", site):
+            raise ValueError("Enter one configured site, for example gc-09.")
+        if task.action == "hub-status":
+            return ["devenv", "shell", "vault-site-preflight", site, "--status"]
+        return ["devenv", "shell", "enroll-reachable-hub-sites", "--site", site, "--ask-sudo-password"]
+    if task.action in {"dashboard", "connectivity", "offload"}:
+        return gui_monitor.command(task.action, values[0] if len(values) == 2 else "", values[-1])
     return gui_models.command(task.action, dict(zip(task.fields, values, strict=True)))
