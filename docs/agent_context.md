@@ -34,6 +34,33 @@ directory tree, relevant contracts and explicit allowed dependency crossings.
 The local manifest provides a route back to root context without dumping the
 whole repository. Coordinate overlapping edits using the existing tracker.
 
+## One worktree per session
+
+Several agent sessions may work on the same workstation at once. A session that
+switches branches, commits or deploys in a shared checkout can pick up another
+session's branch or uncommitted changes. Therefore:
+
+- Give every agent session its own Git worktree before it changes branches,
+  commits, or builds a deployment. Never switch branches in a checkout that
+  another session may be using.
+- Create the worktree from an existing checkout with
+  `devenv shell agent-worktree <branch>`, or with
+  `scripts/agent-worktree.sh <branch>` when no Devenv shell is available. It
+  adds the worktree under `<checkout-parent>/luxnix-worktrees/` (override with
+  `--path`), creates the branch from `origin/prototype` unless `--base` names
+  another start point, and writes the worktree's `.env` with `HOME_DIR` and
+  `WORKING_DIR`. Without that file `devenv shell` fails with
+  `Missing required secrets: HOME_DIR, WORKING_DIR`.
+- Run `git fetch origin` first when the new branch should start from the
+  current remote state; the helper does not fetch.
+- Non-interactive agent runs still need `SECRETSPEC_REASON="<why>"` on every
+  Devenv command (see above).
+- The helper refuses targets below `/tmp`: a worktree may later become a
+  deployment source, and the [deployment guide](./deployment-guide.md) forbids
+  temporary checkouts as production sources.
+- Remove a finished worktree with `git worktree remove <path>` from the main
+  checkout, after its branch is pushed or merged.
+
 ## Schema and path conventions
 
 All manifests use version 1 and require `tier`, `path`, `parent`, `summary`,

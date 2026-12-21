@@ -16,6 +16,11 @@
   Guarded services now `require` their check again, so they stay stopped and the
   migration's final check blocks on the failure
   ([issue #174](https://github.com/wg-lux/luxnix/issues/174)).
+- **One worktree per agent session.** `devenv shell agent-worktree <branch>`
+  (or `scripts/agent-worktree.sh`) creates a Git worktree and writes the `.env`
+  that `devenv shell` needs there. Agents must not switch branches in a shared
+  checkout ([issue #226](https://github.com/wg-lux/luxnix/issues/226),
+  [agent context](agent_context.md#one-worktree-per-session)).
 - **CI in about 10 minutes.** Tests that start `nix eval` run in six Nix
   shards with a per-shard store cache; the rest run in a fast lane, and
   documentation-only pull requests skip the Nix lanes

@@ -188,6 +188,10 @@ in
   lx-annotate-tunnel.package = pkgs.zsh;
   lx-annotate-tunnel.exec = ''${pkgs.uv}/bin/uv run python scripts/lx-annotate-tunnel.py "$@"'';
 
+  # Agent and contributor sessions: one worktree per session (see docs/agent_context.md).
+  agent-worktree.package = pkgs.bash;
+  agent-worktree.exec = ''${pkgs.bash}/bin/bash scripts/agent-worktree.sh "$@"'';
+
   # SSH session management
   ssh-all.package = pkgs.zsh;
   ssh-all.exec = ''${pkgs.uv}/bin/uv run python scripts/tmux-inventory-session.py workspace "$@"'';
