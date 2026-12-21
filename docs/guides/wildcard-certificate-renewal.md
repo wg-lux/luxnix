@@ -113,8 +113,8 @@ openssl x509 -in "$F" -noout -enddate -ext subjectAltName
 Keep the old pair, then put the new files in place in your checkout:
 
 ```bash
-cp -p secrets/ssl/ssl_cert secrets/ssl/ssl_cert.prev-$(date +%F)
-cp -p secrets/ssl/ssl_key  secrets/ssl/ssl_key.prev-$(date +%F)
+command cp -p secrets/ssl/ssl_cert secrets/ssl/ssl_cert.prev-$(date +%F)
+command cp -p secrets/ssl/ssl_key  secrets/ssl/ssl_key.prev-$(date +%F)
 install -m 0600 "$F" secrets/ssl/ssl_cert
 mv secrets/ssl/ssl_key.new secrets/ssl/ssl_key
 
