@@ -14,9 +14,9 @@
 | SSH | Over the VPN (`172.16.255.11`) and, temporarily, the local network (`192.168.178.0/24`) |
 | Permanent host key | `SHA256:bkn5U2…LKM`, confirmed at the console 2026-12-19 and registered in `conf/ssh-host-keys/known_hosts` |
 | AGLNet VPN client | Enrolled 2026-12-19: `172.16.255.11`, certificate serial `8FA3A06F363D17D86605BE03E80FE884` ([issue #177](https://github.com/wg-lux/luxnix/issues/177), [PR #199](https://github.com/wg-lux/luxnix/pull/199)) |
-| LX-Annotate | Configuration active since 2026-12-19 (`7f4f6efa`); service inactive: no application master key, no `keycloak.env` or `hub-pki` files. Data lives on the encrypted root (boot-LUKS layout) |
+| LX-Annotate | Configuration active since 2026-12-19 (`7f4f6efa`); service inactive: no application master key (host-local, step 1a), no `keycloak.env` and no `hub-pki` files (both come from the HashiCorp Vault on gs-02 through hub enrollment, step 7). Data lives on the encrypted root (boot-LUKS layout) |
 | CI runner | Container configured and enabled; skipped until a registration token exists (step 9) |
-| Managed secrets | Not synced; needs the controller vault on gs-02. `managed-secrets-setup` fails at the LX-Annotate master key |
+| Managed secrets | Not synced. `managed-secrets-setup` fails at the LX-Annotate master key. See [plan revision 2026-12-21](#plan-revision-2026-12-21-two-vaults) for which vault delivers what |
 | Client account | `client-user` created 2026-12-19; the password was chosen by the operator and its hash staged at the console |
 | Fleet summary | [Deployment log](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-log.md) |
 
@@ -150,13 +150,80 @@ gc-06's running generation does not have s-01's new `known_hosts` entry yet. The
 the VPN pinned the key already verified for the LAN address (`HostKeyAlias=192.168.178.41`,
 `SHA256:bkn5U2…LKM`).
 
-## Next steps (updated 2026-12-17)
+## Plan revision 2026-12-21: two vaults
+
+The earlier plan treated "the controller vault" as one thing and put the
+LX-Annotate blockers behind moving it to gs-02 (step 6.2, on hold). LuxNix has
+two independent secret systems, and they deliver different things:
+
+| System | Where | Delivers to s-01 | Needs |
+| --- | --- | --- | --- |
+| Ansible Vault (`~/.lxv`, `~/.lxv.key`) | gc-06 only ([vault setup](https://github.com/wg-lux/luxnix/blob/main/docs/vault-setup.md)) | Admin password hash, Ansible PSK, role passwords through `sync-secrets` | SSH to s-01, operator confirmation |
+| HashiCorp Vault (`vault.service`) | gs-02, `https://vault.endo-reg.net:8200` over AGLNet ([hub enrollment](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md)) | AppRole credentials and `vault-server-ca.pem` in `/etc/secrets/vault/hub-pki/`, the `NetworkNode` secret, the mTLS client certificate, the shared Keycloak client secret (`keycloak.env`, if `keycloakSecretViaVault` is on), the Würzburg center identity salt, any secret published with `luxnix-vault-publish-secret` ([hub secret delivery](https://github.com/wg-lux/luxnix/blob/main/docs/hub-secret-delivery.md)) | Site in inventory and in gs-02's receiver nodes, gs-02 unsealed, a 30-minute enrollment token from the Vault custodian |
+| Neither | s-01 only | LX-Annotate application master key | Created by hand (step 1a), backed up offline ([#204](https://github.com/wg-lux/luxnix/issues/204)); never part of enrollment |
+
+What changes:
+
+1. **LX-Annotate is not blocked by the `~/.lxv` move.** Its missing
+   `keycloak.env` and `hub-pki/*` come from hub enrollment, which gs-02 can run
+   as controller today: s-01 is in `hub_enrollment_admin_access`, so gs-02's
+   restricted admin key (`from="172.16.255.22"`) reaches it, and enrollment
+   needs no `~/.lxv`.
+2. **"gs-02 as controller" has two parts.** For hub enrollment it already is
+   one. For Ansible Vault work (admin password, `sync-secrets`) the controller
+   stays gc-06 until the vault move in
+   [#207](https://github.com/wg-lux/luxnix/issues/207) is decided. s-01 is in no
+   role group that reads an Ansible role password, so this part is not urgent.
+3. **gs-02's update ([#213](https://github.com/wg-lux/luxnix/issues/213)) is now
+   a prerequisite.** gs-02 must run a configuration that contains s-01 as a
+   receiver node before s-01 is enrolled, and its reboot needs the storage
+   passphrase and Vault unseal holders present.
+4. **s-01 must look like a site to the tooling.** `enroll-reachable-hub-sites`,
+   `deliver-hub-enrollment`, `rotate-hub-enrollment` and
+   `scripts/vault/site_enrollment_preflight.py` accept only hosts in
+   `active_clients`, `gpu_client` and `endoreg_client`, and the site defaults
+   (Vault client, mTLS transfer, node provisioning, `allowOffline`) live in
+   `group_vars/gpu_client.yml` next to the NVIDIA and NVENC settings. s-01 has
+   AMD graphics only. Step 6 below resolves this first.
+5. **The center salt is shared.** `university_hospital_wuerzburg` is in gs-02's
+   `vault.server.hubPki.sharedIdentityCenters`, and gc-02, gc-06, gc-09 and
+   gc-10 fetch it with `centerIdentitySalt: "true"`. s-01 must fetch the same
+   salt from Vault and never generate a local one, or its pseudonyms will not
+   link with the other Würzburg sites.
+6. **`tls.pem` and `ca.pem` stay in the Ansible Vault** (decision D2 in the
+   [deployment process review](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-process-review.md)). HashiCorp
+   Vault is only reachable over AGLNet, so it cannot deliver the VPN's own
+   bootstrap files.
+
+Answers (2026-12-21):
+
+- **Keycloak client secret:** already in the HashiCorp Vault (Max, via the
+  operator). s-01 sets `keycloakSecretViaVault: "true"`. Verify on gs-02 before
+  enrollment, without printing it:
+  `vault kv metadata get lx-hub-secrets/oidc/endoregdb-api`.
+- **zram swap:** acceptable. gs-02 (the Vault server) and the enrolled gc-02
+  both run RAM-only zram; the requirement excludes swap on an unencrypted disk.
+  s-01 has no disk swap (`fresh-layout.nix`).
+- **Vault access:** Max gave the operator a credential for gs-02's Vault. Still
+  to confirm with Max: is it an **unseal share** (typed into
+  `vault operator unseal`) or a **Vault token**, and if a token, its policy and
+  lifetime. Enrollment needs both kinds at different moments: a share only
+  when Vault is sealed (after every gs-02 reboot or Vault restart, so for
+  #213), and a non-renewable enrollment token of at most 30 minutes, issued
+  under a named policy that also allows `auth/token/lookup-self` and
+  `auth/token/revoke-self`
+  ([issue an enrollment token](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#issue-a-short-lived-enrollment-token)).
+  A root token must not be used for enrollment. Also confirm the share
+  threshold and who else holds shares.
+
+## Next steps (updated 2026-12-17, revised 2026-12-21)
 
 Target state for s-01:
 
 - AGLNet VPN client at `172.16.255.11`; SSH only over the VPN again.
-- Managed by the controller gs-02: verified host key, admin password and
-  machine secrets from the controller vault, activation with `safe-switch`.
+- Enrolled in the HashiCorp Vault on gs-02 (hub PKI, Keycloak client secret,
+  center salt); hub enrollment and `safe-switch` driven from gs-02.
+- Admin password and Ansible secrets from the Ansible Vault (gc-06 until it moves).
 - LX-Annotate for the `university_hospital_wuerzburg` center (wheel mode, CPU
   video encoding; s-01 has AMD graphics only).
 - Self-hosted CI runner in an isolated container ([CI](https://github.com/wg-lux/luxnix/blob/main/docs/ci.md#self-hosted-runner-on-s-01)).
@@ -327,31 +394,62 @@ On the VPN server, the address must be reserved before s-01 connects
    **5 → connect** and **7 → check** (pings `172.16.255.1`).
 3. From gc-06: `devenv shell check-connectivity s-01`.
 
-### Step 6. Make gs-02 the controller for s-01 (gs-02)
+### Step 6. Prepare gs-02 and the inventory for s-01's hub enrollment (revised 2026-12-21)
 
-1. gs-02's checkout is in `~/dev/luxnix` on someone's branch
-   (`lx-annotate_ollama`). Decided 2026-12-19: move it to `~/luxnix`, the
-   configured path ([todo](https://github.com/wg-lux/luxnix/blob/main/docs/tasks/todo.md)), and use `prototype` or
-   `main` there.
-2. **On hold (2026-12-19):** the controller vault already exists on gc-06. Do **not**
-   run `vault-bootstrap` on gs-02: it would create a second vault. Making gs-02 the
-   controller means moving the existing vault, which has no documented procedure yet.
-3. Import the s-01 admin password that was typed at installation, validate it
-   and export it, following the
-   [controller workflow](https://github.com/wg-lux/luxnix/blob/main/docs/admin-passwords.md#controller-workflow)
-   (`vault-bootstrap ... --admin-passwords <file>`, then
-   `validate-admin-passwords`, which must exit 0).
-4. gs-02 reaches s-01 with its restricted key (`from="172.16.255.22"`) once the
-   VPN works: `devenv shell check-connectivity s-01` on gs-02.
+1. **Update gs-02 first** ([#213](https://github.com/wg-lux/luxnix/issues/213)):
+   checkout moved to `~/luxnix` on `prototype`, `safe-switch gs-02 --action boot`,
+   attended reboot with the storage passphrase and Vault unseal holders, then
+   the [restart checklist](https://github.com/wg-lux/luxnix/blob/main/docs/vault-maintainer-operations.md#after-a-host-or-service-restart).
+2. **Make s-01 a site without a GPU.** Preferred: split the site settings out of
+   `group_vars/gpu_client.yml` into a GPU-independent group (for example
+   `lx_annotate_site`, with `vault.client.hubSite.enable: "true"`), keep only
+   NVIDIA and NVENC in `gpu_client`, and point the playbooks, preflight and
+   wizard at the new group. Fallback: add s-01 to `gpu_client` and override the
+   NVIDIA, PRIME and NVENC settings in `host_vars/s-01.yml`.
+3. **Inventory for s-01** (one pull request, regenerated with Autoconf):
+   - `host_luxnix`: `vault.client.auth.deferUntilProvisioned: "true"` until the
+     bundle is installed, then `"false"`.
+   - `host_services`: `luxnix.lxAnnotateLocal.django.centerIdentitySalt: "true"`;
+     `luxnix.lxAnnotateLocal.django.keycloakSecretViaVault: "true"` (the secret
+     is in Vault, confirmed 2026-12-21).
+   - `host_vars/gs-02.yml`: add the receiver node
+     `{ nodeKey = "s-01"; role = "site_node"; centerKey = "university_hospital_wuerzburg";
+     sharedSecretFile = "/etc/secrets/vault/hub-pki/s-01-source-node-secret"; }`.
+   - Build both hosts; deploy gs-02 first, then s-01, from the same revision.
+4. **Ansible Vault part (gc-06, not blocking).** Import the s-01 admin password
+   typed at installation, then `validate-admin-passwords` must exit 0
+   ([controller workflow](https://github.com/wg-lux/luxnix/blob/main/docs/admin-passwords.md#controller-workflow)). Do not
+   run `vault-bootstrap` on gs-02 until #207 decides how `~/.lxv` moves.
 
-### Step 7. First central secret sync (gs-02)
+### Step 7. Hub enrollment from gs-02 (revised 2026-12-21)
+
+Run on gs-02 from the clean `prototype` checkout, following
+[Enroll a configured site](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#enroll-a-configured-site):
 
 ```bash
-devenv shell sync-secrets --limit s-01     # operator confirmation required
+devenv shell vault-site-preflight s-01 --controller
+devenv shell check-connectivity s-01
+devenv shell check-connectivity gs-02
+# Vault custodian unseals if needed and hands over a 30-minute enrollment token
+devenv shell enroll-reachable-hub-sites --site s-01 --ask-sudo-password
 ```
 
-Afterwards, on s-01: `systemctl --failed` and the LX-Annotate acceptance check
-`sudo systemctl start lx-annotate-acceptance.service`.
+Then on s-01:
+
+```bash
+sudo systemctl restart managed-secrets-setup.service
+sudo luxnix-vault-enrollment-status          # must print ready
+systemctl is-active lx-annotate.service
+sudo systemctl start lx-annotate-acceptance.service
+```
+
+Set `deferUntilProvisioned` back to `"false"` and switch again. Complete the
+[verification](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#verify) and
+[readiness record](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#readiness-record).
+Do not import patient data until the master key from step 1a is backed up.
+
+`sync-secrets --limit s-01` from the Ansible Vault controller (gc-06 today)
+follows when s-01 needs role secrets; it is no longer on the LX-Annotate path.
 
 ### Step 8. SSH only over the VPN (gs-02)
 
@@ -365,15 +463,6 @@ this way. Check that `ssh admin@192.168.178.41` is refused and
 Follow [CI: self-hosted runner](https://github.com/wg-lux/luxnix/blob/main/docs/ci.md#self-hosted-runner-on-s-01).
 It needs a one-hour registration token from the repository settings and
 internet access, not the VPN, so it can also be done right after step 1.
-
-### Later: hub transfer to gs-02
-
-Sending recordings to the central hub needs Vault AppRole enrollment and the
-site defaults that live in `group_vars/gpu_client.yml` together with NVIDIA
-settings. The enrollment playbooks and preflight also expect `gpu_client`.
-s-01 has no NVIDIA GPU, so these defaults first move into a GPU-independent
-group (task in `docs/tasks/todo.md`), then follow
-[Vault hub machine enrollment](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#add-a-new-site-to-the-configuration).
 
 Context for all tasks: s-01 used to be the AGLNet OpenVPN server (`172.16.255.1`) and the
 gateway of the `L1` site network (`192.168.179.1`). That role moved to h-01 in a quick

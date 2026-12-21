@@ -339,6 +339,39 @@ Independent of the tooling, these follow from the findings and from #183:
 - **Controller:** gc-06, with its existing vault (decision D5; see
   [controller vault on gc-06](#controller-vault-on-gc-06)). gs-02 becomes the
   lead controller and secret provider later.
+- **Secret sources:** see [two vaults](#two-vaults-revised-2026-12-21). The
+  install bundle comes from the Ansible Vault; HashiCorp Vault on gs-02 can
+  only serve s-02 after it is on AGLNet.
+
+### Two vaults (revised 2026-12-21)
+
+"The controller vault" in this review means the Ansible Vault (`~/.lxv`) on
+gc-06. gs-02 runs a second, independent system: the HashiCorp Vault hub secrets
+server ([hub enrollment](vault-hub-machine-enrollment.md),
+[maintainer notes](vault-maintainer-operations.md),
+[rebuild](vault-server-rebuild.md)). It already serves the enrolled GPU sites
+and can serve any enrolled host through
+[hub secret delivery](hub-secret-delivery.md). The s-01 log had called it
+unrelated; it is unrelated to `~/.lxv`, but not to s-01 or s-02.
+
+| s-02 input | Source | Why |
+| --- | --- | --- |
+| Admin password hash, `ca.pem`, `tls.pem` | Ansible Vault install bundle (D2, D7, D8) | Needed before s-02 is on AGLNet; HashiCorp Vault is reachable only over AGLNet |
+| Nextcloud admin password, object storage and SMTP credentials | Ansible Vault via `sync-secrets` (current plan), or HashiCorp Vault as `--host s-02.intern` secrets (D9) | `nextcloud_host` reads its own role password today (decision 2026-12-21) |
+| Keycloak OIDC client secret for Nextcloud | Either; HashiCorp Vault fits if s-02 is enrolled (D9) | Keycloak issues it; Vault would only distribute it, as it does for `endoregdb-api` |
+| Collabora | No secret identified yet | |
+
+If s-02 uses HashiCorp Vault, it enrolls with `vault.client.hubSite.enable`
+and `vault.client.allowOffline: "true"`. Without `allowOffline`, Nextcloud
+would wait for gs-02's Vault at every boot, and gs-02 starts sealed after each
+restart until a custodian unseals it. s-02 is already in
+`hub_enrollment_admin_access`. It is not an LX-Annotate site: it gets no
+receiver node, no mTLS transfer and no center salt, so the GPU-site enrollment
+playbook does not apply; it would use the token mode
+(`luxnix-vault-issue-site-token`) or a host-scoped AppRole.
+
+P5 (single-use token for the install bundle, provider gs-02) stays deferred:
+the target is not on AGLNet during installation.
 
 ## Implementation plan
 
@@ -374,6 +407,7 @@ with a VPN key it did not have before installation.
 | D6 | Order: implement P0–P1 before installing s-02, or install s-02 with today's tools after the inventory cleanup? | **Decided 2026-12-20: P0 and P1 before s-02 is installed**; P2–P3 can follow |
 | D7 | How does the installer get secrets from the controller? | **Decided 2026-12-20: File and Pointer** now; token mode later (P5) |
 | D8 | Keep `ca.pem` in the repository? | **Decided 2026-12-20: no.** Deliver it with the install bundle; pin only its fingerprint |
+| D9 | Do s-02's service secrets (Nextcloud, storage, SMTP, OIDC) come from the Ansible Vault via `sync-secrets` or from HashiCorp Vault on gs-02? | Ansible Vault for the first install (no new dependency on gs-02 being unsealed); move to HashiCorp Vault once gs-02 is updated (#213) and its custody is documented. Open, with Max |
 
 ## Controller vault on gc-06
 
