@@ -56,3 +56,14 @@ host_luxnix:
   generic_settings.linux.resumeDevice: '"/dev/disk/by-label/nixos"'
   generic_settings.linux.kernelParams: []
   generic_settings.linux.kernelModulesBlacklist: []
+
+  # h-01 was installed in April 2026 with a plaintext Btrfs root (disks.nix
+  # describes that disk). Until it is encrypted (wg-lux/luxnix#239), boot
+  # whichever root the disk holds, as on gc-06: a LUKS2 header is unlocked
+  # first, otherwise the plaintext root is mounted with a console warning.
+  # The April install had no legacy LUKS containers. Remove the bridge and pin
+  # rootIdentity.luksUUID once the root is converted.
+  storage.operatorUnlocked.layout: '"boot-luks"'
+  storage.operatorUnlocked.plaintextRootBridge: "true"
+  storage.operatorUnlocked.volumes: "{ }"
+  storage.operatorUnlocked.bindMounts: "{ }"
