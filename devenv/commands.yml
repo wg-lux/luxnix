@@ -297,6 +297,25 @@ commands:
       - Binds receipts to the full snapshot plan and recipient set; explicit orphan recovery compares both decryptions with a fresh current source stream.
       - Does not establish application restore acceptance or independent recovery-key custody.
 
+  - id: deploy-wildcard-certificate
+    summary: Check, then replace the public *.endo-reg.net certificate one host at a time with automatic rollback.
+    risk: sensitive-remote-state
+    operator_confirmation_required: true
+    usage: >-
+      devenv shell deploy-wildcard-certificate --limit <host>
+      -e wildcard_expected_sha256=<reviewed-fingerprint> [-e wildcard_certificate_mode=deploy]
+    implementation: scripts/run-secret-playbook.sh
+    playbook: ansible/playbooks/deploy-wildcard-certificate.yml
+    documentation: docs/guides/wildcard-certificate-renewal.md
+    prerequisites:
+      - Renewed full chain and new key in the gitignored secrets/ssl/ssl_cert and secrets/ssl/ssl_key.
+      - Fingerprint reviewed with scripts/check-wildcard-certificate.py; connectivity checked; console access to h-01 ready.
+    effects:
+      - Default check mode validates the files on the controller and reads each host without changing it.
+      - Deploy mode keeps ssl_cert.prev and ssl_key.prev, installs the new pair with the existing owner and mode, and reloads nginx and restarts Keycloak through their sync units.
+      - Restores the previous pair automatically when nginx does not serve the new certificate or Keycloak does not return.
+      - Never touches /etc/openvpn and fails if an OpenVPN unit restarts during the swap.
+
   - id: storage-readiness
     summary: Observe storage or explicitly require a fail-closed privileged baseline for one selected host.
     risk: sensitive-read-only

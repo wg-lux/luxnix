@@ -71,3 +71,7 @@ For the study-site playbook, see [LX-Annotate rollout to study machines](../../d
   validation, normally invoked through `check-connectivity`.
 - [`deploy_secrets.yml`](deploy_secrets.yml): dedicated sensitive deployment,
   normally invoked through `sync-secrets`.
+- [`deploy-wildcard-certificate.yml`](deploy-wildcard-certificate.yml): checks,
+  then replaces the public `*.endo-reg.net` certificate one host at a time with
+  automatic rollback, normally invoked through `deploy-wildcard-certificate`.
+  See [wildcard certificate renewal](../../docs/guides/wildcard-certificate-renewal.md).

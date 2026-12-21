@@ -41,6 +41,9 @@ entrypoints:
   - name: lx-annotate-tunnel
     file: lx-annotate-tunnel.py
     purpose: Open one inventory host's lx-annotate UI through a destination-limited SSH tunnel and a fail-closed browser profile.
+  - name: wildcard-certificate-check
+    file: check-wildcard-certificate.py
+    purpose: Validate a renewed public certificate chain and key on the controller and report only public metadata as JSON.
   - name: agent-worktree
     file: agent-worktree.sh
     purpose: Create one Git worktree per agent session with the Devenv .env it needs; refuses targets below /tmp.
