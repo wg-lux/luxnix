@@ -804,6 +804,7 @@ def test_profile_refuses_checkout_output_before_probing(tmp_path, monkeypatch):
 def test_console_access_without_ssh_preserves_remote_and_migration_checks(monkeypatch, tmp_path):
     admin: dict = dict(normal=True, wheel=True, hash_file="/hash", keys=[])
     config: dict = dict(admin=admin, disks={}, remote_unlock={"enable": False}, secure_boot=False,
+                  resume_device="", swap_devices=[],
                   in_place=dict(root_fs_type="btrfs", arrays=[], other_encrypted=[]),
                   mounts={}, secret_contract=dict(vault_server=False, openbao=False))
     fresh.validate_config(config)
@@ -1002,3 +1003,25 @@ def test_live_guide_rechecks_failed_media_without_applying(live_console, monkeyp
     assert attempts == [state.parent, state.parent]
     assert "overlaps installation disks" in capsys.readouterr().out
     assert not calls and not state.exists()
+
+
+@pytest.mark.parametrize(
+    "resume,swaps,accepted",
+    [
+        ("", [], True),
+        ("/dev/mapper/cryptswap", ["/dev/mapper/cryptswap"], True),
+        ("/dev/disk/by-label/nixos", [], False),
+        ("/dev/disk/by-label/nixos", ["/dev/mapper/cryptswap"], False),
+    ],
+)
+def test_resume_device_must_be_configured_swap(resume, swaps, accepted):
+    admin: dict = dict(normal=True, wheel=True, hash_file="/hash", keys=["key"])
+    config: dict = dict(admin=admin, disks={}, remote_unlock={"enable": False}, secure_boot=False,
+                  resume_device=resume, swap_devices=swaps,
+                  in_place=dict(root_fs_type="btrfs", arrays=[], other_encrypted=[]),
+                  mounts={}, secret_contract=dict(vault_server=False, openbao=False))
+    if accepted:
+        fresh.validate_config(config)
+    else:
+        with pytest.raises(fresh.Error, match="resumeDevice"):
+            fresh.validate_config(config)

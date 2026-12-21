@@ -26,6 +26,8 @@ def config(members=DISKS, level=1):
         },
         "secure_boot": False,
         "remote_unlock": {"enable": False},
+        "resume_device": "",
+        "swap_devices": [],
         "mounts": {},
         "secret_contract": {"vault_server": False, "openbao": False},
         "admin": {"normal": True, "wheel": True, "hash_file": "/hash", "keys": ["key"]},

@@ -130,6 +130,14 @@ def validate_config(config: dict) -> None:
         raise Error(
             "Console unlock only; signed/remote installation needs a separate profile"
         )
+    resume = config["resume_device"]
+    if resume and resume not in config["swap_devices"]:
+        # A resume device that is not swap stalls or breaks the first boot; the
+        # first s-01 installation hung on a stale by-label value (2026-12-16).
+        raise Error(
+            f"resumeDevice {resume} is not a configured swap device. "
+            'Set generic_settings.linux.resumeDevice to "" in host_vars and regenerate'
+        )
     if any(m["fsType"] in {"none", "tmpfs"} for m in config["mounts"].values()):
         raise Error(
             "The fresh profile must use root subvolumes and ESP, without extra mounts"

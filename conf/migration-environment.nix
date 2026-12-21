@@ -61,6 +61,9 @@ let
             # Verifies the plan's own source on the recovery drive, then runs it.
             text = ''
               export PYTHONPATH=${runtime}
+              # The live store is writable; bytecode written next to store sources
+              # corrupts those paths (s-01 install, 2026-12-16).
+              export PYTHONDONTWRITEBYTECODE=1
               exec ${python}/bin/python -m lx_administration.storage.installer_handoff "$@"
             '';
           };
@@ -204,6 +207,7 @@ let
                 };
                 script = ''
                   export PYTHONPATH=${runtime}
+                  export PYTHONDONTWRITEBYTECODE=1
                   ${python}/bin/python -m lx_administration.storage.migration_boot admit \
                     --spec /etc/luxnix/migration.json --certificate /etc/luxnix/migration-db.pem
                   ${lib.optionalString (sshEnabled && !hostKexec) ''

@@ -84,6 +84,9 @@ let
     ];
     text = ''
       export PYTHONPATH=${source}
+      # The live store is writable; bytecode written next to store sources
+      # corrupts those paths and fails later closure verification.
+      export PYTHONDONTWRITEBYTECODE=1
       exec python -m lx_administration.storage.fresh_install --plan ${manifest} "$@"
     '';
   };

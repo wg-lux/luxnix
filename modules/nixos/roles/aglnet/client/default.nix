@@ -215,6 +215,15 @@ in
     ];
 
     systemd.services."openvpn-${cfg.networkName}" = {
+      # Until the machine is enrolled the unit is skipped ("condition failed"),
+      # not failed. The client can stay enabled from installation on; the
+      # wizard's connect step starts it once the credentials are installed.
+      unitConfig.ConditionPathExists = [
+        cfg.caPath
+        cfg.tlsAuthPath
+        cfg.serverCertPath
+        cfg.serverKeyPath
+      ];
       after = optional config.networking.networkmanager.enable "NetworkManager.service";
       restartTriggers = mkIf (
         config.networking.networkmanager.enable && cfg.restartOnSwitch && cfg.autoStart

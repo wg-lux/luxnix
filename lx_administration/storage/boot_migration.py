@@ -433,6 +433,8 @@ def evaluate(checkout: Path, host: str) -> dict:
             !(builtins.elem "noauto" v.options && builtins.elem "nofail" v.options))
             (builtins.attrNames c.fileSystems))));
       crypttab = c.environment.etc.crypttab.text or "";
+      resume_device = c.boot.resumeDevice;
+      swap_devices = map (s: s.device) c.swapDevices;
       optional_swap = c.boot.resumeDevice != "/dev/mapper/cryptswap"
         && builtins.any (s: s.device == "/dev/mapper/cryptswap"
           && builtins.elem "nofail" s.options) c.swapDevices;
