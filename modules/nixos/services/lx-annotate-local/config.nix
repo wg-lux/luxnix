@@ -1782,8 +1782,6 @@ in
           ];
         })
         {
-          environment.systemPackages = [ lxAnnotateMigrateVideoStreamableStorageScript ];
-
           # Complete control-directory units take precedence over generated units.
           system.preSwitchChecks.lxAnnotateUnitOverrides = ''
             override_dirs=(/etc/systemd/system.control)
@@ -1821,35 +1819,40 @@ in
                 ];
               };
 
-          environment.etc."luxnix/wheel-recovery" = mkIf useWheelRuntime {
-            source = pkgs.writeShellScript "lx-annotate-wheel-recovery" ''
-              export PATH=${
-                lib.makeBinPath [
-                  pkgs.coreutils
-                  pkgs.util-linux
-                  pkgs.gnugrep
-                ]
-              }
-              exec ${pkgs.util-linux}/bin/runuser -u ${lib.escapeShellArg endoreg-service-user-name} -- \
-                ${pkgs.bash}/bin/bash ${./scripts/wheel-recovery.sh} \
-                ${
-                  lib.escapeShellArgs [
-                    runtimeRootPath
-                    runtime.paths.runtimeWheelVenvPath
-                  ]
-                } "$@"
-            '';
-          };
+          environment = {
+            systemPackages = [ lxAnnotateMigrateVideoStreamableStorageScript ];
+            etc = {
+              "luxnix/wheel-recovery" = mkIf useWheelRuntime {
+                source = pkgs.writeShellScript "lx-annotate-wheel-recovery" ''
+                  export PATH=${
+                    lib.makeBinPath [
+                      pkgs.coreutils
+                      pkgs.util-linux
+                      pkgs.gnugrep
+                    ]
+                  }
+                  exec ${pkgs.util-linux}/bin/runuser -u ${lib.escapeShellArg endoreg-service-user-name} -- \
+                    ${pkgs.bash}/bin/bash ${./scripts/wheel-recovery.sh} \
+                    ${
+                      lib.escapeShellArgs [
+                        runtimeRootPath
+                        runtime.paths.runtimeWheelVenvPath
+                      ]
+                    } "$@"
+                '';
+              };
 
-          environment.etc."luxnix/wheel-preflight" = mkIf useStoreWheel {
-            source = pkgs.writeShellScript "lx-annotate-wheel-preflight" ''
-              exec ${storeWheel}/bin/python -IB ${storeAdmission} --check-only
-            '';
-          };
+              "luxnix/wheel-preflight" = mkIf useStoreWheel {
+                source = pkgs.writeShellScript "lx-annotate-wheel-preflight" ''
+                  exec ${storeWheel}/bin/python -IB ${storeAdmission} --check-only
+                '';
+              };
 
-          environment.etc."lx-annotate/monitoring.json" = mkIf cfg.runtime.monitoring.enable {
-            source = monitoringConfig;
-            mode = "0444";
+              "lx-annotate/monitoring.json" = mkIf cfg.runtime.monitoring.enable {
+                source = monitoringConfig;
+                mode = "0444";
+              };
+            };
           };
 
           assertions = [

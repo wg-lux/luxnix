@@ -456,6 +456,8 @@ let
 
   selectService = local: if cfg.cluster == null then local else clusterTraining;
 
+  api = if cfg.cluster == null then null else cfg.cluster.api;
+  jobFile = pkgs.writeText "lx-ai-job.json" (builtins.toJSON cfg.cluster.job);
   clusterTraining = {
     description = "Submit one LX-AI GPU training Job";
     wantedBy = [ ];
@@ -476,7 +478,7 @@ let
         "--namespace=${cfg.cluster.job.metadata.namespace}"
         "--request-timeout=60s"
         "create"
-        "--filename=${pkgs.writeText "lx-ai-job.json" (builtins.toJSON cfg.cluster.job)}"
+        "--filename=${jobFile}"
         "--output=name"
       ];
       NoNewPrivileges = true;
@@ -498,6 +500,21 @@ in
       type = types.nullOr (
         types.submodule {
           options = {
+            api = mkOption {
+              default = null;
+              description = "Allow LX-Annotate to submit and inspect this single retained Job.";
+              type = types.nullOr (
+                types.submodule {
+                  options = {
+                    jobId = mkOption {
+                      type = types.strMatching "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+                    };
+                    centerId = mkOption { type = types.ints.positive; };
+                    socketGroup = mkOption { type = types.strMatching "[a-z_][a-z0-9_-]*"; };
+                  };
+                }
+              );
+            };
             kubeconfigFile = mkOption {
               type = types.addCheck (types.strMatching "/(run|etc)/[a-zA-Z0-9_./-]+") (
                 path: !(elem ".." (splitString "/" path))
@@ -638,130 +655,170 @@ in
   config = mkIf cfg.enable {
     luxnix.generic-settings.postgres.enable = mkIf (cfg.cluster == null) true;
 
-    systemd.tmpfiles.rules = mkIf (cfg.cluster == null) [
-      "d ${endoreg-service-user-home} 0751 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
-    ];
+    systemd = {
+      tmpfiles.rules = mkIf (cfg.cluster == null) [
+        "d ${endoreg-service-user-home} 0751 ${endoreg-service-user-name} ${endoreg-service-group-name} - -"
+      ];
 
-    systemd.services."lx-ai-boot" = selectService {
-      description = "Clone lx-ai repository and run training pipeline";
-      #wantedBy = [ "multi-user.target" ];
-      wantedBy = [ ]; # just to start manually , it keeps the unit installed but prevents it from auto-running during switch.
+      sockets.lx-ai-api = mkIf (api != null) {
+        wantedBy = [ "sockets.target" ];
+        socketConfig = {
+          ListenStream = "/run/lx-ai-api.sock";
+          SocketGroup = api.socketGroup;
+          SocketMode = "0660";
+          Accept = true;
+          MaxConnections = 8;
+          RemoveOnStop = true;
+        };
+      };
 
-      wants = [
-        "postgres-endoreg-setup.service"
-      ]
-      ++ encryptionServiceUnits;
+      services = {
+        "lx-ai-api@" = mkIf (api != null) {
+          description = "Handle a single approved LX-AI Job request";
+          serviceConfig =
+            removeAttrs clusterTraining.serviceConfig [
+              "RuntimeDirectory"
+              "TimeoutStartSec"
+            ]
+            // {
+              Type = "exec";
+              RuntimeMaxSec = "22s";
+              TimeoutStopSec = "1s";
+              StandardInput = "socket";
+              StandardOutput = "socket";
+              StandardError = "journal";
+              ExecStart =
+                assert !(cfg.cluster.job.spec ? ttlSecondsAfterFinished);
+                concatStringsSep " " [
+                  "${pkgs.python3}/bin/python3 -I ${./api.py}"
+                  "${pkgs.kubectl}/bin/kubectl %d/kubeconfig"
+                  "${jobFile} ${api.jobId} ${toString api.centerId}"
+                ];
+            };
+        };
 
-      after = [
-        "postgres-endoreg-setup.service"
-        "systemd-tmpfiles-setup.service"
-      ]
-      ++ encryptionServiceUnits;
+        "lx-ai-boot" = selectService {
+          description = "Clone lx-ai repository and run training pipeline";
+          #wantedBy = [ "multi-user.target" ];
+          wantedBy = [ ]; # just to start manually , it keeps the unit installed but prevents it from auto-running during switch.
 
-      requires = [
-        "postgres-endoreg-setup.service"
-        "systemd-tmpfiles-setup.service"
-      ]
-      ++ encryptionServiceUnits;
+          wants = [
+            "postgres-endoreg-setup.service"
+          ]
+          ++ encryptionServiceUnits;
 
-      serviceConfig = {
-        Type = "oneshot";
-        User = endoreg-service-user-name;
-        WorkingDirectory = endoreg-service-user-home;
+          after = [
+            "postgres-endoreg-setup.service"
+            "systemd-tmpfiles-setup.service"
+          ]
+          ++ encryptionServiceUnits;
 
-        Environment = [
-          "PATH=${pkgs.git}/bin:${pkgs.devenv}/bin:${pkgs.direnv}/bin:${pkgs.uv}/bin:/run/current-system/sw/bin"
-          "NIX_PATH=nixpkgs=${pkgs.path}"
-        ];
+          requires = [
+            "postgres-endoreg-setup.service"
+            "systemd-tmpfiles-setup.service"
+          ]
+          ++ encryptionServiceUnits;
 
-        ExecStartPre = "+${pkgs.writeShellScript "lx-ai-pre-start" ''
-          set -euo pipefail
+          serviceConfig = {
+            Type = "oneshot";
+            User = endoreg-service-user-name;
+            WorkingDirectory = endoreg-service-user-home;
 
-          echo "Preparing lx-ai runtime repository and secrets..."
+            Environment = [
+              "PATH=${pkgs.git}/bin:${pkgs.devenv}/bin:${pkgs.direnv}/bin:${pkgs.uv}/bin:/run/current-system/sw/bin"
+              "NIX_PATH=nixpkgs=${pkgs.path}"
+            ];
 
-          # Ensure the service-user home exists and is owned correctly.
-          ${pkgs.coreutils}/bin/mkdir -p ${endoreg-service-user-home}
-          ${pkgs.coreutils}/bin/chown ${endoreg-service-user-name}:${endoreg-service-group-name} ${endoreg-service-user-home}
+            ExecStartPre = "+${pkgs.writeShellScript "lx-ai-pre-start" ''
+              set -euo pipefail
 
-          # Important:
-          # Do NOT create ${envConfDir} before ${repoDir} is a git repository.
-          # Otherwise ${repoDir} exists as a non-git directory and the main service
-          # later fails trying to remove it as endoreg-service-user.
-          if [ -d ${repoDir} ] && [ ! -d ${repoDir}/.git ]; then
-            echo "WARNING: ${repoDir} exists but is not a git repository. Removing it as root before clone."
-            ${pkgs.coreutils}/bin/rm -rf ${repoDir}
-          fi
+              echo "Preparing lx-ai runtime repository and secrets..."
 
-          if [ ! -d ${repoDir} ]; then
-            echo "Cloning lx-ai repository in ExecStartPre before creating conf..."
-            ${pkgs.git}/bin/git clone -b "${branchName}" "${gitURL}" "${repoDir}"
-          fi
+              # Ensure the service-user home exists and is owned correctly.
+              ${pkgs.coreutils}/bin/mkdir -p ${endoreg-service-user-home}
+              ${pkgs.coreutils}/bin/chown ${endoreg-service-user-name}:${endoreg-service-group-name} ${endoreg-service-user-home}
 
-          # Make sure the cloned/existing repo is writable by the service user.
-          ${pkgs.coreutils}/bin/chown -R ${endoreg-service-user-name}:${endoreg-service-group-name} ${repoDir}
+              # Important:
+              # Do NOT create ${envConfDir} before ${repoDir} is a git repository.
+              # Otherwise ${repoDir} exists as a non-git directory and the main service
+              # later fails trying to remove it as endoreg-service-user.
+              if [ -d ${repoDir} ] && [ ! -d ${repoDir}/.git ]; then
+                echo "WARNING: ${repoDir} exists but is not a git repository. Removing it as root before clone."
+                ${pkgs.coreutils}/bin/rm -rf ${repoDir}
+              fi
 
-          # Now it is safe to create conf inside the lx-ai repository.
-          ${pkgs.coreutils}/bin/mkdir -p ${envConfDir}
+              if [ ! -d ${repoDir} ]; then
+                echo "Cloning lx-ai repository in ExecStartPre before creating conf..."
+                ${pkgs.git}/bin/git clone -b "${branchName}" "${gitURL}" "${repoDir}"
+              fi
 
-          SOURCE_PWD="${cfg.database.applicationPasswordFile}"
-          TARGET_PWD="${envConfDir}/db_pwd"
+              # Make sure the cloned/existing repo is writable by the service user.
+              ${pkgs.coreutils}/bin/chown -R ${endoreg-service-user-name}:${endoreg-service-group-name} ${repoDir}
 
-          if [ -f "$SOURCE_PWD" ]; then
-            echo "Copying database password..."
-            ${pkgs.coreutils}/bin/cp "$SOURCE_PWD" "$TARGET_PWD"
-            ${pkgs.coreutils}/bin/chown ${endoreg-service-user-name}:${endoreg-service-group-name} "$TARGET_PWD"
-            ${pkgs.coreutils}/bin/chmod 600 "$TARGET_PWD"
-          else
-            echo "WARNING: DB password file missing: $SOURCE_PWD"
-          fi
+              # Now it is safe to create conf inside the lx-ai repository.
+              ${pkgs.coreutils}/bin/mkdir -p ${envConfDir}
 
-          ${pkgs.coreutils}/bin/chown -R ${endoreg-service-user-name}:${endoreg-service-group-name} ${envConfDir}
+              SOURCE_PWD="${cfg.database.applicationPasswordFile}"
+              TARGET_PWD="${envConfDir}/db_pwd"
 
-          if [ -f "${toString cfg.runtime.masterKeyFile}" ]; then
-            ${pkgs.coreutils}/bin/chown root:${endoreg-service-group-name} "${toString cfg.runtime.masterKeyFile}" || true
-            ${pkgs.coreutils}/bin/chmod 640 "${toString cfg.runtime.masterKeyFile}" || true
-          else
-            echo "ERROR: LX-AI production requires the application master key file: ${toString cfg.runtime.masterKeyFile}" >&2
-            echo "This must be the same LX_ANNOTATE_MASTER_KEY_FILE used by lx-annotate/endoreg-db for encrypted media." >&2
-            exit 1
-          fi
-        ''}";
+              if [ -f "$SOURCE_PWD" ]; then
+                echo "Copying database password..."
+                ${pkgs.coreutils}/bin/cp "$SOURCE_PWD" "$TARGET_PWD"
+                ${pkgs.coreutils}/bin/chown ${endoreg-service-user-name}:${endoreg-service-group-name} "$TARGET_PWD"
+                ${pkgs.coreutils}/bin/chmod 600 "$TARGET_PWD"
+              else
+                echo "WARNING: DB password file missing: $SOURCE_PWD"
+              fi
 
-        ExecStart = "${runLxAiTraining}/bin/${scriptName}";
-        TimeoutStartSec = "infinity";
+              ${pkgs.coreutils}/bin/chown -R ${endoreg-service-user-name}:${endoreg-service-group-name} ${envConfDir}
 
-        ProtectSystem = "full";
-        PrivateTmp = true;
-        NoNewPrivileges = true;
+              if [ -f "${toString cfg.runtime.masterKeyFile}" ]; then
+                ${pkgs.coreutils}/bin/chown root:${endoreg-service-group-name} "${toString cfg.runtime.masterKeyFile}" || true
+                ${pkgs.coreutils}/bin/chmod 640 "${toString cfg.runtime.masterKeyFile}" || true
+              else
+                echo "ERROR: LX-AI production requires the application master key file: ${toString cfg.runtime.masterKeyFile}" >&2
+                echo "This must be the same LX_ANNOTATE_MASTER_KEY_FILE used by lx-annotate/endoreg-db for encrypted media." >&2
+                exit 1
+              fi
+            ''}";
 
-        ReadWritePaths = lib.unique [
-          endoreg-service-user-home
+            ExecStart = "${runLxAiTraining}/bin/${scriptName}";
+            TimeoutStartSec = "infinity";
 
-          envConfDir
+            ProtectSystem = "full";
+            PrivateTmp = true;
+            NoNewPrivileges = true;
 
-          envDataDir
-          envFrameDir
-          envFrameMaterializationOutputRoot
-          envTrainingRoot
-          envCheckpointsDir
-          envRunsDir
-          envBucketSnapshotDir
-          envPlaintextTmpDir
+            ReadWritePaths = lib.unique [
+              endoreg-service-user-home
 
-          envProtectedDataDir
-          envStorageDir
-          envProcessedVideoDir
-          envStreamableVideoRoot
-          envStreamableVideoRawRoot
-          envStreamableVideoProcessedRoot
-        ];
+              envConfDir
 
-        MemoryMax = "8G";
-        CPUQuota = "800%";
-        Nice = 10;
-        IOSchedulingClass = "best-effort";
-        IOSchedulingPriority = 6;
-        OOMScoreAdjust = 250;
+              envDataDir
+              envFrameDir
+              envFrameMaterializationOutputRoot
+              envTrainingRoot
+              envCheckpointsDir
+              envRunsDir
+              envBucketSnapshotDir
+              envPlaintextTmpDir
+
+              envProtectedDataDir
+              envStorageDir
+              envProcessedVideoDir
+              envStreamableVideoRoot
+              envStreamableVideoRawRoot
+              envStreamableVideoProcessedRoot
+            ];
+
+            MemoryMax = "8G";
+            CPUQuota = "800%";
+            Nice = 10;
+            IOSchedulingClass = "best-effort";
+            IOSchedulingPriority = 6;
+            OOMScoreAdjust = 250;
+          };
+        };
       };
     };
   };

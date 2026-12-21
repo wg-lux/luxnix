@@ -13,6 +13,9 @@ entrypoints:
 - name: lx-ai-training
   file: services/lx-ai-local/default.nix
   purpose: Keep local training manual or submit a dedicated GPU Job with a systemd credential.
+- name: lx-ai-api
+  file: services/lx-ai-local/api.py
+  purpose: Submit and monitor a single approved training Job over a restricted local socket.
 - name: aglnet-server
   file: roles/aglnet/host/default.nix
   purpose: Configure OpenVPN server reservations and opt-in client revocation checks.

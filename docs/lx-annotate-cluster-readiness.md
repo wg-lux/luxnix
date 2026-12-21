@@ -107,6 +107,48 @@ cannot cancel an accepted Job. Use the cluster's authorized cancellation
 workflow and keep partial artifacts separate. This path does not register
 or promote clinical models.
 
+### LX-Annotate access to an approved Job
+
+For a co-located LX-Annotate web service, set the optional
+`services.luxnix.lxAiLocal.cluster.api` alongside the reviewed Job.
+
+```nix
+services.luxnix.lxAiLocal.cluster.api = {
+  jobId = approvedJobUuid;
+  centerId = approvedCenterId;
+  socketGroup = webServiceGroup;
+};
+```
+
+Use a new lowercase canonical UUID and the approved positive center ID.
+Restrict the existing group to the trusted web service. Any member can
+assert an actor ID and submit this Job. LX-Annotate authenticates the
+operator and checks center access. Its process needs access only to
+`/run/lx-ai-api.sock` (0660). Keep the kubeconfig readable only by the
+system credential manager. Require verified server TLS and client
+certificate authentication. Grant Job create and get in the dedicated
+namespace, limiting get to `lx-ai-training-<UUID>`. Admission must enforce
+the exact workload, immutable input references and annotations, and prevent
+other principals from creating or changing this named Job. Enable durable
+cluster audit logging for these accesses.
+
+**Retain the Job for the entire approval.** Disable garbage collection,
+TTL injection and deletion, including namespace removal. The Job itself
+records submission. Its absence means ready, so deletion during approval
+permits another run. Before cleanup or changing the approved configuration,
+disable API access, drain accepted requests, reconcile the Job and preserve
+the audit evidence. Never reuse its UUID. Manual service starts create
+independent Jobs and bypass this deduplication.
+
+The socket accepts one newline-terminated JSON object per connection with
+`action` (`status` or `submit`), `job_id`, `center_id` and positive
+`actor_id`. An accepted Job records the submitting actor and a SHA-256
+digest over the approval UUID, center and rendered Job. A retry or competing
+request checks that identity before returning the existing state. Only
+true Complete or Failed conditions yield terminal states. On unavailability
+check status before repeating submission. No API response contains cluster
+credentials, logs, manifests or model artifacts.
+
 ## Required Release Flow
 
 1. Update the image tag in the Kubernetes manifests.
