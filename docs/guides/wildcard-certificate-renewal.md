@@ -80,24 +80,33 @@ echo | openssl s_client -connect keycloak.endo-reg.net:443 -servername keycloak.
 ```
 
 Create a new key for every renewal; do not reuse the old one. Work in your
-checkout on your own workstation. No-IP accepts only 2048- or 4096-bit RSA keys.
-The certificate in service in December 2026 lists `*.endo-reg.net` and
-`endo-reg.net`; keep both unless the check above shows otherwise.
+checkout on your own workstation. No-IP's form rejects a CSR unless it uses a
+2048- or 4096-bit RSA key, contains a two-letter country code, and lists only
+the root domain as subjectAltName next to the wildcard common name. The issued
+certificate then carries both `*.endo-reg.net` and `endo-reg.net`, as the one
+in service in December 2026 does.
 
 ```bash
 cd secrets/ssl && umask 077
 openssl req -new -sha256 -newkey rsa:4096 -nodes \
   -keyout ssl_key.new -out endo-reg-net.csr \
-  -subj "/CN=*.endo-reg.net" \
-  -addext "subjectAltName=DNS:*.endo-reg.net,DNS:endo-reg.net"
-openssl req -in endo-reg-net.csr -noout -text | grep -E "Public-Key|DNS:"
+  -subj "/C=DE/ST=Bayern/L=Wuerzburg/CN=*.endo-reg.net" \
+  -addext "subjectAltName=DNS:endo-reg.net"
+openssl req -in endo-reg-net.csr -noout -subject -text | grep -E "subject=|Public-Key|DNS:"
 ```
 
 On No-IP, paste the CSR, click *Decode* and *Confirm*. Validation uses a DNS TXT
 record, which No-IP adds itself when it hosts the zone; it can take up to 24
 hours. Download the server certificate **and the intermediate certificates** in
-PEM format. Build the full chain: server certificate first, then each
-intermediate, without the root.
+PEM format. No-IP's *PEM Chain* download already holds the server
+certificate, the RapidSSL intermediate and the DigiCert root in that order; the
+checker only warns about the root. Check the order and the dates:
+
+```bash
+F=~/Downloads/__endo-reg_net.pem
+openssl crl2pkcs7 -nocrl -certfile "$F" | openssl pkcs7 -print_certs -noout | grep -E "subject|issuer"
+openssl x509 -in "$F" -noout -enddate -ext subjectAltName
+```
 
 ## 2. Check the new files
 
@@ -106,7 +115,7 @@ Keep the old pair, then put the new files in place in your checkout:
 ```bash
 cp -p secrets/ssl/ssl_cert secrets/ssl/ssl_cert.prev-$(date +%F)
 cp -p secrets/ssl/ssl_key  secrets/ssl/ssl_key.prev-$(date +%F)
-install -m 0600 fullchain.pem        secrets/ssl/ssl_cert
+install -m 0600 "$F" secrets/ssl/ssl_cert
 mv secrets/ssl/ssl_key.new secrets/ssl/ssl_key
 
 uv run python scripts/check-wildcard-certificate.py \
