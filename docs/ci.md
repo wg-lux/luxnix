@@ -1,16 +1,28 @@
 # Continuous integration
 
-CI checks pull requests and the `main` and `prototype` branches. It deploys
-nothing: hosts change only through an operator running
-`devenv shell safe-switch <host>` ([deployment guide](deployment-guide.md)).
+CI checks pull requests and the `main` and `prototype` branches and moves
+`main` forward once a day. It deploys nothing on its own: hosts change through
+an operator running `devenv shell safe-switch <host>`
+([deployment guide](deployment-guide.md)), or through the manually started
+LX-Annotate fleet release below.
 
 ## Workflows
 
 | Workflow | Triggers | Jobs |
 | --- | --- | --- |
 | `.github/workflows/nix-quality.yml` | pull requests, pushes to `main` and `prototype`, Mondays 03:17 UTC, manual | Select CI lanes; Ratcheted source checks; Generated Nix renderer contracts; Flake evaluation 1/4 to 4/4 and the summary job Full flake evaluation; Python correctness and security contracts; Nix contract tests 1/6 to 6/6 and the summary job Nix contract tests; MCP integration and provenance contracts |
-| `.github/workflows/coordinator.yml` | pull requests that change `packages/lx-cluster`, `tests/atomic-compute`, `flake.nix`, `flake.lock` or the workflow; pushes to `main` and `prototype`, nightly 02:43 UTC, manual | Go race and lease-model checks; nightly fuzzing, `staticcheck` and `govulncheck` |
+| `.github/workflows/coordinator.yml` | every pull request; pushes to `main` and `prototype`, nightly 02:43 UTC, manual | The `coordinator` job: Go race and lease-model checks; nightly fuzzing, `staticcheck` and `govulncheck`. On a pull request that changes none of `packages/lx-cluster`, `tests/atomic-compute`, `flake.nix`, `flake.lock` or the workflow, the job skips its Nix steps and passes |
 | `.github/workflows/branch-policy.yml` | pull requests to `main` | Accepts only `prototype`, `release/*`, `hotfix/*` and Dependabot branches ([BRANCHING.md](https://github.com/wg-lux/luxnix/blob/main/BRANCHING.md)) |
+| `.github/workflows/promote.yml` | daily schedule, manual (dry run by default) | Daily promotion: fast-forwards `main` to the newest `prototype` commit whose checks all passed, through the hub's reusable workflow and the promotion GitHub App. Never tags, bumps a version or publishes ([BRANCHING.md](https://github.com/wg-lux/luxnix/blob/main/BRANCHING.md)) |
+| `.github/workflows/lx-annotate-release.yml` | manual only, on `main` | LX-Annotate fleet release on the self-hosted controller runner, in the `lx-annotate-production` environment: run once without a digest to plan, then again at the same commit with the reviewed `plan_sha256` to apply |
+
+Rulesets on `main` and `prototype` require these checks before a pull request
+merges: Ratcheted source checks, Generated Nix renderer contracts, Full flake
+evaluation, MCP integration and provenance contracts and `coordinator`; pull
+requests to `main` also need Allowed source branch for main. A required check
+that never reports blocks the merge, so every required job starts on every pull
+request and skips its expensive steps when they do not apply. Python correctness
+and the Nix contract tests are not required yet.
 
 Each job has a timeout, and a timeout is a failure. Workflows have read-only
 repository permissions. Actions are pinned to commit hashes;
@@ -126,6 +138,11 @@ listed.
 3. A job that ends after a few minutes with "The runner has received a
    shutdown signal" (exit code 143) ran out of memory or was cancelled; rerun
    it once, and report it if it repeats.
+4. When every flake evaluation shard, the Nix test shards and `coordinator`
+   fail within the same minute with `Failed to fetch git repository`, a flake
+   input host was unreachable, not your change. The `winapps` input comes from
+   `gitlab.phaidra.org`, which returned errors on 20 December 2026 (10:06 and
+   12:25 UTC). Rerun the failed jobs once the host answers.
 
 ## Self-hosted runner on s-01
 
@@ -195,6 +212,5 @@ GitHub. It is short-lived, so it is placed by hand; see the task list.
 
 ## Not covered yet
 
-Required status checks and branch protection, a shared Nix binary cache for
-all CI jobs (the Nix test shards only keep their own built paths), and running
+A shared Nix binary cache for all CI jobs (the Nix test shards only keep their own built paths), and running
 VM tests are tracked in `docs/tasks/todo.md`.

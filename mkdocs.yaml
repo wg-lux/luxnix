@@ -65,6 +65,7 @@ nav:
       - Operator Change Notes: changelog.md
   - Everyday Operations:
       - Deployment Guide: deployment-guide.md
+      - Deployment Process Review (s-01, s-02): deployment-process-review.md
       - Activation Failure Recovery: activation-failure-recovery.md
       - Package Management: package-management.md
       - Autoconf and Local Inventory: autoconf.md
@@ -78,6 +79,7 @@ nav:
       - Service Module Pattern: deploying-services-lx-annotate-style.md
       - LX Terminology Package Host: guides/lx-terminology.md
       - LX Package Channel: guides/lx-package-channel.md
+      - Ecosystem Board Sync: guides/ecosystem-board-sync.md
       - LX-Annotate Wheel Startup: guides/lx-annotate-wheel-startup.md
       - LX-Annotate Monitoring: guides/lx-annotate-monitoring.md
       - HLS Backfill Dispatch: hls-backfill-dispatch.md

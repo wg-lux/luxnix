@@ -99,7 +99,7 @@ def test_follower_trusts_leaders_and_leader_ignores_them() -> None:
     module = '{ luxnix.networkAccess.leaderHosts = [ "gs-02" ]; }'
 
     assert "172.16.255.22/32" in _host("gc-09", module)["managementSources"]
-    assert "172.16.255.22/32" not in _host("s-04", module)["managementSources"]
+    assert "172.16.255.22/32" not in _host("s-01", module)["managementSources"]
 
 
 def test_early_boot_sources_use_lan_addresses_in_the_same_cluster_only() -> None:

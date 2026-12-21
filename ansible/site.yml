@@ -12,7 +12,7 @@
     - postgres_host_main
 
 - name: Deploy development access
-  hosts: gs-01, gs-02, gc-05, s-04
+  hosts: gs-01, gs-02, gc-05
   become: true
   roles:
     - dev_access

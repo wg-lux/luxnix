@@ -22,6 +22,9 @@ entrypoints:
 - name: lx-package-channel
   file: guides/lx-package-channel.md
   purpose: gs-02 package channel contract, package kinds, mTLS access, operator publication, backup and local model and package registration.
+- name: ecosystem-board-sync
+  file: guides/ecosystem-board-sync.md
+  purpose: gs-02 timer for the LX Ecosystem GitHub Project sync, pinned hub source and GitHub token handling.
 - name: migration-environment
   file: migration-environment.md
   purpose: Signed or console-confirmed one-shot RAM migration workflow, identity verification and remaining recovery prerequisites.
@@ -55,6 +58,9 @@ entrypoints:
 - name: best-practices
   file: best-practices.md
   purpose: Ten operating rules and step-by-step everyday workflows (change, local and remote activation, failed switch diagnosis, release, package placement) with real commands.
+- name: deployment-process-review
+  file: deployment-process-review.md
+  purpose: Proposal reviewing the s-01 installation logs - findings, installer-stick and LAN SSH installation options, AGLNet enrolment during installation, s-02 prerequisites, phased plan and open decisions.
 - name: deployment-log
   file: deployment-log.md
   purpose: Fleet-wide chronological deployment log (activations, installations, releases, incidents), newest first, with an entry template and links to detailed per-host logs.

@@ -80,7 +80,9 @@ Earlier notes on the runner decision:
   - Candidates: s-01 (primary) and gs-01 (redundancy), only if neither carries
     production secrets; otherwise a dedicated machine.
 
-- [ ] **URGENT — decide: should encrypted-storage checks block guarded services?**
+- [x] **Decided 2026-12-20 (Thomas): encrypted-storage checks block guarded services again.**
+  Restored `requires` in the follow-up PR to issue #174; run the VM test below on a KVM host before deploying.
+  Original note:
   [Issue #174](https://github.com/wg-lux/luxnix/issues/174), assigned to maxhild.
   `183acbd8` ("gate relaxation", 2026-12-04) changed the checks from `requires`
   to `wants`, so a guarded service now starts even when its storage check

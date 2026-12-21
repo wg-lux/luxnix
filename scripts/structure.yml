@@ -41,6 +41,9 @@ entrypoints:
   - name: lx-annotate-tunnel
     file: lx-annotate-tunnel.py
     purpose: Open one inventory host's lx-annotate UI through a destination-limited SSH tunnel and a fail-closed browser profile.
+  - name: agent-worktree
+    file: agent-worktree.sh
+    purpose: Create one Git worktree per agent session with the Devenv .env it needs; refuses targets below /tmp.
   - name: structure-linter
     file: lint_structure.py
     purpose: Inspect structure linter ownership and interfaces.

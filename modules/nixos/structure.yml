@@ -78,7 +78,7 @@ entrypoints:
   purpose: Opt-in TPM-bound client identity and release fetch command; not wired into unlock.
 - name: operator-unlocked-storage
   file: luxnix/operator-unlocked-storage/default.nix
-  purpose: Shared boot LUKS policy and root setup helper, legacy-container compatibility, guarded native mount override normalization, and advisory service storage checks.
+  purpose: Shared boot LUKS policy and root setup helper, legacy-container compatibility, guarded native mount override normalization, and fail-closed service storage checks.
 - name: operator-storage-helper
   file: luxnix/operator-storage-helper/default.nix
   purpose: Legacy-container recovery helper; omitted from boot-LUKS systems.
@@ -100,6 +100,9 @@ entrypoints:
 - name: lx-package-channel
   file: services/lx-package-channel/default.nix
   purpose: Opt-in static lx-package-channel/1 host (Nginx, mandatory hub mTLS client certificates, CRL gate, GET only) with a stdlib-only operator publisher; additional package source beside shipped wheels and ZIP sharing.
+- name: ecosystem-board-sync
+  file: services/ecosystem-board-sync/default.nix
+  purpose: Opt-in hardened weekday timer running lx-ecosystem `project sync --apply` from a pinned hub commit with a GitHub token loaded as a systemd credential.
 - name: ci-runner
   file: services/ci-runner/default.nix
   purpose: Opt-in self-hosted GitHub Actions runner in an isolated NixOS container (private network, no host bind mounts except the one-time registration token, no route to VPN, LAN or host; build users limited to DNS and public destinations).

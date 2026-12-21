@@ -28,6 +28,7 @@
         options = [ "mode=0755" ];
       };
       image.repart = {
+        enable = true;
         name = "root-integrity";
         verityStore = {
           enable = true;
@@ -53,7 +54,6 @@
       };
       boot = {
         loader.grub.enable = false;
-        initrd.systemd.enable = true;
       };
       system = {
         image.id = "root-integrity-test";

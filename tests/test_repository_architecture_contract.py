@@ -275,8 +275,8 @@ def test_exported_host_names_follow_the_active_inventory() -> None:
         assert host not in topology
 
 
-def test_gs_02_volatile_redis_follow_up_has_a_durable_reference() -> None:
-    inventory = _read("ansible/inventory/host_vars/gs-02.yml")
+def test_gpu_server_volatile_redis_follow_up_has_a_durable_reference() -> None:
+    inventory = _read("ansible/inventory/group_vars/gpu_server.yml")
     runbook = "docs/operations/gs-02-local-redis-broker.md"
 
     assert runbook in inventory
@@ -387,7 +387,11 @@ def test_nextcloud_uses_supported_sequential_upgrade_package() -> None:
     expression = r"""
       let
         f = builtins.getFlake ("git+file://" + builtins.toString ./.);
-        host = f.nixosConfigurations.s-03;
+        # No active host runs Nextcloud while s-03 is inactive; enable the role
+        # on another host to check the package selection.
+        host = f.nixosConfigurations.h-01.extendModules {
+          modules = [{ roles.nextcloudHost.enable = true; }];
+        };
         selected = host.config.services.nextcloud.package;
       in {
         enabled = host.config.services.nextcloud.enable;
