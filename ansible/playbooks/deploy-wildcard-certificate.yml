@@ -76,6 +76,10 @@
   serial: 1
   any_errors_fatal: true
   vars:
+    # group_vars/all sets ansible_become_user to admin, and that inventory
+    # variable beats a become_user keyword. Only a play variable makes the
+    # swap run as root, which systemctl and the root-owned files need.
+    ansible_become_user: root
     wildcard_certificate_src: "{{ luxnix_dev_repo }}/secrets/ssl/ssl_cert"
     wildcard_key_src: "{{ luxnix_dev_repo }}/secrets/ssl/ssl_key"
     wildcard_certificate_dest: /etc/secrets/vault/ssl_cert

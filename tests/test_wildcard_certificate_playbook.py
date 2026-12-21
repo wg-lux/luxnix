@@ -37,6 +37,11 @@ def test_rollout_changes_one_host_at_a_time_only_in_deploy_mode() -> None:
     block = _swap_block(rollout)
 
     assert rollout["serial"] == 1
+    # group_vars/all sets ansible_become_user: admin, which overrides a
+    # become_user keyword; only a play variable escalates to root.
+    assert rollout["become"] is True
+    assert "become_user" not in rollout
+    assert rollout["vars"]["ansible_become_user"] == "root"
     assert rollout["any_errors_fatal"] is True
     assert "wildcard_certificate_mode | default('check') == 'deploy'" in block["when"]
     assert "wildcard_current.stdout != wildcard_expected" in block["when"]
