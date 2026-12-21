@@ -85,8 +85,10 @@ ssh-keyscan -t ed25519 <s-01-address> | ssh-keygen -lf -
 Compare the fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
 on the s-01 console. Never register a key for s-01 that was read from
 `172.16.255.1`: the host-key guard would stop sshd on s-01. For the same reason
-the registry lists h-01 by name only. Add `172.16.255.1` to its entry after s-01
-has moved to its own address.
+the registry lists h-01 by name and by its public address `178.104.136.182`,
+which Ansible and `safe-switch` use until the VPN cutover, but not by
+`172.16.255.1`. Add `172.16.255.1` to its entry after s-01 has moved to its own
+address.
 
 If s-01 itself refuses the login after its host key matches, registering the
 server key alone cannot grant access. The methods in the error describe the
