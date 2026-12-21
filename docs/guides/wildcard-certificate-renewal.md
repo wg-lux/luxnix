@@ -243,7 +243,7 @@ provider changed its intermediate certificate: fix the chain in
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `Host key verification failed` when Ansible connects to h-01 | Ansible connects to h-01 by its public address, but the host-key registry `conf/ssh-host-keys/known_hosts` only listed the name | Fixed in [PR #237](https://github.com/wg-lux/luxnix/pull/237). Before that is merged, add `-e "ansible_ssh_extra_args='-o HostKeyAlias=h-01'"`. Never turn host-key checking off. |
+| `Host key verification failed` when Ansible connects to h-01 | Ansible connects to h-01 by its public address, but the host-key registry `conf/ssh-host-keys/known_hosts` only listed the name | [PR #237](https://github.com/wg-lux/luxnix/pull/237) adds the address to the registry. The registry reaches your workstation's system known_hosts only after its next rebuild; until then add `-e "ansible_ssh_extra_args='-o HostKeyAlias=h-01'"`. Never turn host-key checking off. |
 | A `ksshaskpass` or other askpass crash | SSH tried a graphical password prompt | Prefix the command with `SSH_ASKPASS_REQUIRE=never` |
 | `Failed to stop nginx-sync-certificates.path: Connection timed out` | The playbook ran as `admin` instead of root, so systemd waited for a polkit approval that never came | The playbook now sets `ansible_become_user: root` for the swap. Update your checkout, pass `--ask-become-pass` and run it again. The task fails before any file changes. |
 | `private key does not belong to the first certificate in the file` | The download is the old certificate | See step 1: wait for validation and download again |
