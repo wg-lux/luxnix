@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+- **Encrypted-storage checks block guarded services again.** Since the
+  2026-12-04 gate relaxation a guarded service started even when its storage
+  check failed, for example on a plaintext mount in place of the encrypted one.
+  Guarded services now `require` their check again, so they stay stopped and the
+  migration's final check blocks on the failure
+  ([issue #174](https://github.com/wg-lux/luxnix/issues/174)).
+- **One worktree per agent session.** `devenv shell agent-worktree <branch>`
+  (or `scripts/agent-worktree.sh`) creates a Git worktree and writes the `.env`
+  that `devenv shell` needs there. Agents must not switch branches in a shared
+  checkout ([issue #226](https://github.com/wg-lux/luxnix/issues/226),
+  [agent context](agent_context.md#one-worktree-per-session)).
+- **CI in about 10 minutes.** Tests that start `nix eval` run in six Nix
+  shards with a per-shard store cache; the rest run in a fast lane, and
+  documentation-only pull requests skip the Nix lanes
+  ([PR #210](https://github.com/wg-lux/luxnix/pull/210)). The required
+  `coordinator` check now reports on every pull request and skips its Nix steps
+  when the coordinator and flake inputs are untouched
+  ([PR #224](https://github.com/wg-lux/luxnix/pull/224)). See
+  [continuous integration](ci.md).
+- **main moves daily.** The Daily promotion workflow fast-forwards `main` to the
+  newest `prototype` commit whose checks passed; releases are `v<X.Y.Z>` tags
+  only, and the LX-Annotate fleet release runs only when started by hand with a
+  reviewed plan digest ([PR #201](https://github.com/wg-lux/luxnix/pull/201),
+  [BRANCHING.md](https://github.com/wg-lux/luxnix/blob/main/BRANCHING.md)).
+- **Dependency updates go to prototype.** Dependabot security PRs against
+  `main` were replaced by bundled fixes and weekly grouped updates against
+  `prototype` ([PR #216](https://github.com/wg-lux/luxnix/pull/216)).
+- **wg-lux-mcp uses MCP 2.4.** MCP 2.2 and newer hide exception messages from
+  clients; rejected requests (unknown repository, unsafe path, bad argument,
+  unresolved feature) are now raised as `ToolError` so clients still see why
+  ([PR #217](https://github.com/wg-lux/luxnix/pull/217)).
+- **NixOS 26.11.** `nixpkgs`, `home-manager` and `nixvim` follow the 26.11
+  release branches. Hosts keep the systemd initrd they already used (26.11
+  removed the scripted one). Nextcloud's admin account is now created by
+  `nextcloud-admin-user.service`, `s-03` moves to Garage 2, and `lx-cluster`
+  is built with Go 1.26.12, which has the stdlib fixes `govulncheck` asked for. See
+  [the 26.11 upgrade status](nixos-version-bump.md#2611-upgrade-status).
 - **gs-02 builds again.** The package channel's nginx location for package
   archives used an unquoted regex with `{64}`, which nginx reads as a block
   start. The build check (`nginx -t`) rejected gs-02's configuration before

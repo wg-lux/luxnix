@@ -94,6 +94,17 @@ lib.foldl' lib.recursiveUpdate
 
     services = {
       luxnix = {
+        ecosystemBoardSync = {
+          enable = true;
+
+          source = {
+            hash = "sha256-AqdmzMclFuLi/eCul4gcSSiGObv+p6z6Au6DOTN2pzQ=";
+            rev = "4aa847319160c292ced2b699b6249a1181dee018";
+          };
+
+          tokenFile = "/etc/secrets/vault/github_project_token";
+        };
+
         glm52 = {
           enable = true;
           host = "0.0.0.0";

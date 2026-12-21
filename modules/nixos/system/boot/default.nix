@@ -423,8 +423,6 @@ in
         "udev.log_level=0"
       ];
 
-      initrd.systemd.enable = true;
-
       lanzaboote = mkIf cfg.secureBoot {
         enable = true;
         # Public certificate only; lanzaboote requires a bundle path.

@@ -56,8 +56,8 @@ def recovery_policy():
         vaultHash = host.config.luxnix.vault.adminPasswordHashedFile;
         vaultPassword = host.config.luxnix.vault.adminPasswordFile;
         default = summarize host.config;
-        server = summarize flake.nixosConfigurations.s-03.config;
-        disabledClient = summarize (flake.nixosConfigurations.s-03.extendModules {
+        server = summarize flake.nixosConfigurations.h-01.config;
+        disabledClient = summarize (flake.nixosConfigurations.h-01.extendModules {
           modules = [{ security.luxnix.local-users.clientPassword.source = "sops"; }];
         }).config;
         optionalClient = change {

@@ -51,6 +51,8 @@ Keep these references in group variables instead of copying inventory addresses
 into database hosts, broker URLs or bind addresses. Explicit host policy retains
 precedence: for example, gs-02's local database and local broker stay local.
 The separate application-managed Redis instance is not the shared Redis service.
+No active host uses the shared Redis service at the moment: its host, s-04, is
+inactive, and the GPU servers run a host-local broker.
 
 ### LX-Annotate hub URL
 

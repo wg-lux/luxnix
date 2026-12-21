@@ -40,10 +40,7 @@ let
           services.getty.autologinUser = null;
           console.keyMap = keymap;
           boot = {
-            initrd.systemd = {
-              enable = true;
-              emergencyAccess = false;
-            };
+            initrd.systemd.emergencyAccess = false;
             initrd.availableKernelModules = [
               "nvme"
               "vmd"
