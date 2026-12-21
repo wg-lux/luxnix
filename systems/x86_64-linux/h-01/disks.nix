@@ -1,5 +1,12 @@
-# Hetzner cloud VM: a single virtio-scsi disk. Root is unlocked by the
-# operator at boot (Hetzner console or remote unlock), like every active host.
+# Hetzner cloud VM: a single virtio-scsi disk.
+#
+# This describes the disk as installed in April 2026 (server-migration branch):
+# ESP, plain swap partition and a Btrfs root on the partition labelled
+# nixos_root. The shared policy wraps the payload in LUKS2 for a fresh install;
+# the running root is still plaintext and boots through plaintextRootBridge
+# (host_vars/h-01.yml) until it is encrypted (wg-lux/luxnix#239). Partition
+# labels must match the physical disk: the root-storage preflight resolves
+# /dev/disk/by-partlabel/nixos_root.
 { config, lib, ... }:
 (import ../encrypted-layout.nix { inherit config lib; }) {
   disko.devices = {
@@ -13,78 +20,74 @@
             ESP = {
               label = "boot";
               name = "ESP";
-              size = "1G";
+              size = "2G";
               type = "EF00";
               content = {
                 type = "filesystem";
                 format = "vfat";
                 mountpoint = "/boot";
-                mountOptions = [
-                  "umask=0077"
-                ];
               };
             };
-            luks = {
-              size = "100%";
-              label = "luks";
+            swap = {
+              label = "swap";
+              name = "swap";
+              size = "2G";
+              type = "8200";
               content = {
-                type = "luks";
-                name = "cryptroot";
-                extraOpenArgs = [
-                  "--allow-discards"
+                type = "swap";
+              };
+            };
+            root_os = {
+              label = "nixos_root";
+              name = "root_os";
+              size = "100%";
+              content = {
+                type = "btrfs";
+                extraArgs = [
+                  "-f"
+                  "-L"
+                  "nixos"
                 ];
-                content = {
-                  type = "btrfs";
-                  extraArgs = [
-                    "-L"
-                    "nixos"
-                    "-f"
-                  ];
-                  subvolumes = {
-                    "/root" = {
-                      mountpoint = "/";
-                      mountOptions = [
-                        "subvol=root"
-                        "compress=zstd"
-                        "noatime"
-                      ];
-                    };
-                    "/home" = {
-                      mountpoint = "/home";
-                      mountOptions = [
-                        "subvol=home"
-                        "compress=zstd"
-                        "noatime"
-                      ];
-                    };
-                    "/nix" = {
-                      mountpoint = "/nix";
-                      mountOptions = [
-                        "subvol=nix"
-                        "compress=zstd"
-                        "noatime"
-                      ];
-                    };
-                    "/persist" = {
-                      mountpoint = "/persist";
-                      mountOptions = [
-                        "subvol=persist"
-                        "compress=zstd"
-                        "noatime"
-                      ];
-                    };
-                    "/log" = {
-                      mountpoint = "/var/log";
-                      mountOptions = [
-                        "subvol=log"
-                        "compress=zstd"
-                        "noatime"
-                      ];
-                    };
-                    "/swap" = {
-                      mountpoint = "/swap";
-                      swap.swapfile.size = "2G";
-                    };
+                subvolumes = {
+                  "root" = {
+                    mountpoint = "/";
+                    mountOptions = [
+                      "subvol=root"
+                      "compress=zstd"
+                      "noatime"
+                    ];
+                  };
+                  "home" = {
+                    mountpoint = "/home";
+                    mountOptions = [
+                      "subvol=home"
+                      "compress=zstd"
+                      "noatime"
+                    ];
+                  };
+                  "nix" = {
+                    mountpoint = "/nix";
+                    mountOptions = [
+                      "subvol=nix"
+                      "compress=zstd"
+                      "noatime"
+                    ];
+                  };
+                  "persist" = {
+                    mountpoint = "/persist";
+                    mountOptions = [
+                      "subvol=persist"
+                      "compress=zstd"
+                      "noatime"
+                    ];
+                  };
+                  "log" = {
+                    mountpoint = "/var/log";
+                    mountOptions = [
+                      "subvol=log"
+                      "compress=zstd"
+                      "noatime"
+                    ];
                   };
                 };
               };
