@@ -80,14 +80,17 @@ echo | openssl s_client -connect keycloak.endo-reg.net:443 -servername keycloak.
 ```
 
 Create a new key for every renewal; do not reuse the old one. Work in your
-checkout on your own workstation. Add `,DNS:endo-reg.net` only if the current
-certificate lists the apex domain.
+checkout on your own workstation. No-IP accepts only 2048- or 4096-bit RSA keys.
+The certificate in service in December 2026 lists `*.endo-reg.net` and
+`endo-reg.net`; keep both unless the check above shows otherwise.
 
 ```bash
 cd secrets/ssl && umask 077
-openssl req -new -sha256 -newkey rsa:3072 -nodes \
+openssl req -new -sha256 -newkey rsa:4096 -nodes \
   -keyout ssl_key.new -out endo-reg-net.csr \
-  -subj "/CN=*.endo-reg.net" -addext "subjectAltName=DNS:*.endo-reg.net"
+  -subj "/CN=*.endo-reg.net" \
+  -addext "subjectAltName=DNS:*.endo-reg.net,DNS:endo-reg.net"
+openssl req -in endo-reg-net.csr -noout -text | grep -E "Public-Key|DNS:"
 ```
 
 On No-IP, paste the CSR, click *Decode* and *Confirm*. Validation uses a DNS TXT
@@ -108,15 +111,15 @@ mv secrets/ssl/ssl_key.new secrets/ssl/ssl_key
 
 uv run python scripts/check-wildcard-certificate.py \
   --certificate secrets/ssl/ssl_cert --key secrets/ssl/ssl_key \
-  --previous secrets/ssl/ssl_cert.prev-$(date +%F)
+  --previous secrets/ssl/ssl_cert.prev-$(date +%F) \
+  --name '*.endo-reg.net' --name endo-reg.net
 ```
 
 The checker prints a JSON report and exits non-zero on any error. It checks that
 the key belongs to the certificate, the key file is mode 0600, the names include
 `*.endo-reg.net`, the certificate is already valid and lasts at least 30 more
 days, the chain is in order and verifies against the system CA bundle, and that
-the new certificate is newer than the previous one. Add `--name endo-reg.net`
-when the apex domain must be covered too. Note the `sha256_fingerprint`.
+the new certificate is newer than the previous one. Note the `sha256_fingerprint`.
 
 ## 3. Check the hosts
 
