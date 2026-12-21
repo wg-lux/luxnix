@@ -195,13 +195,26 @@ What changes:
    Vault is only reachable over AGLNet, so it cannot deliver the VPN's own
    bootstrap files.
 
-Open questions for the Vault custodian (Max):
+Answers (2026-12-21):
 
-- Who holds the unseal share(s), and which token policy issues enrollment tokens?
-- Is the Keycloak client secret published at `lx-hub-secrets/oidc/endoregdb-api`?
-  No host in the inventory sets `keycloakSecretViaVault`, so the existing
-  Würzburg sites got `keycloak.env` some other way.
-- Does the enrollment preflight accept zram swap as "encrypted or disabled swap"?
+- **Keycloak client secret:** already in the HashiCorp Vault (Max, via the
+  operator). s-01 sets `keycloakSecretViaVault: "true"`. Verify on gs-02 before
+  enrollment, without printing it:
+  `vault kv metadata get lx-hub-secrets/oidc/endoregdb-api`.
+- **zram swap:** acceptable. gs-02 (the Vault server) and the enrolled gc-02
+  both run RAM-only zram; the requirement excludes swap on an unencrypted disk.
+  s-01 has no disk swap (`fresh-layout.nix`).
+- **Vault access:** Max gave the operator a credential for gs-02's Vault. Still
+  to confirm with Max: is it an **unseal share** (typed into
+  `vault operator unseal`) or a **Vault token**, and if a token, its policy and
+  lifetime. Enrollment needs both kinds at different moments: a share only
+  when Vault is sealed (after every gs-02 reboot or Vault restart, so for
+  #213), and a non-renewable enrollment token of at most 30 minutes, issued
+  under a named policy that also allows `auth/token/lookup-self` and
+  `auth/token/revoke-self`
+  ([issue an enrollment token](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#issue-a-short-lived-enrollment-token)).
+  A root token must not be used for enrollment. Also confirm the share
+  threshold and who else holds shares.
 
 ## Next steps (updated 2026-12-17, revised 2026-12-21)
 
@@ -397,8 +410,8 @@ On the VPN server, the address must be reserved before s-01 connects
    - `host_luxnix`: `vault.client.auth.deferUntilProvisioned: "true"` until the
      bundle is installed, then `"false"`.
    - `host_services`: `luxnix.lxAnnotateLocal.django.centerIdentitySalt: "true"`;
-     `luxnix.lxAnnotateLocal.django.keycloakSecretViaVault: "true"` once the
-     custodian confirms the secret is published.
+     `luxnix.lxAnnotateLocal.django.keycloakSecretViaVault: "true"` (the secret
+     is in Vault, confirmed 2026-12-21).
    - `host_vars/gs-02.yml`: add the receiver node
      `{ nodeKey = "s-01"; role = "site_node"; centerKey = "university_hospital_wuerzburg";
      sharedSecretFile = "/etc/secrets/vault/hub-pki/s-01-source-node-secret"; }`.
