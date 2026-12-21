@@ -105,8 +105,14 @@ checker only warns about the root. Check the order and the dates:
 ```bash
 F=~/Downloads/__endo-reg_net.pem
 openssl crl2pkcs7 -nocrl -certfile "$F" | openssl pkcs7 -print_certs -noout | grep -E "subject|issuer"
-openssl x509 -in "$F" -noout -enddate -ext subjectAltName
+openssl x509 -in "$F" -noout -startdate -enddate -ext subjectAltName
 ```
+
+`notBefore` must be the day the new certificate was issued. Until validation
+has finished, the download menu still offers the **old** certificate. A file
+with an old `notBefore` does not match your new key, and the checker in step 2
+reports `private key does not belong to the first certificate in the file`. Wait for the
+validation mail and download again.
 
 ## 2. Check the new files
 
@@ -124,27 +130,50 @@ uv run python scripts/check-wildcard-certificate.py \
   --name '*.endo-reg.net' --name endo-reg.net
 ```
 
+If `cp` is aliased to another tool on your shell (for example `xcp`, which
+rejects `-p`), keep the `command` prefix. It runs the real `cp`.
+
 The checker prints a JSON report and exits non-zero on any error. It checks that
 the key belongs to the certificate, the key file is mode 0600, the names include
 `*.endo-reg.net`, the certificate is already valid and lasts at least 30 more
 days, the chain is in order and verifies against the system CA bundle, and that
 the new certificate is newer than the previous one. Note the `sha256_fingerprint`.
 
+A warning that the file ends with a self-signed root is harmless. Leave the
+chain as downloaded.
+
+A *Reissue* keeps the old end date, so it can have fewer than 30 days left. In
+that case add `--min-days 14` here and `-e wildcard_min_days=14` to the
+commands in steps 3 and 4, and renew properly before the end date.
+
 ## 3. Check the hosts
 
+Run this on the controller or your workstation, from the checkout that holds
+the new files:
+
 ```bash
-devenv shell deploy-wildcard-certificate --limit h-01 \
+SSH_ASKPASS_REQUIRE=never devenv shell deploy-wildcard-certificate --limit h-01 \
+  --ask-become-pass \
   -e wildcard_expected_sha256=<sha256_fingerprint>
 ```
 
+- `--ask-become-pass` asks once for the sudo password of the deploy user on the
+  target. The swap runs as root.
+- `SSH_ASKPASS_REQUIRE=never` keeps SSH from opening a graphical password
+  dialog, which can crash in a devenv shell and hide the real error.
+
 The default mode repeats the controller check, then reads each host: which
 consumers it has, the certificate currently in place, and the OpenVPN units.
-It changes nothing.
+It changes nothing. A good run ends with a *Report the planned change* task that
+shows `already_current: false`, the current and new fingerprints,
+`nginx: true`, `keycloak: true` and the OpenVPN units it will watch, for
+example `openvpn-aglnet.service`.
 
 ## 4. Roll out
 
 ```bash
-devenv shell deploy-wildcard-certificate --limit h-01 \
+SSH_ASKPASS_REQUIRE=never devenv shell deploy-wildcard-certificate --limit h-01 \
+  --ask-become-pass \
   -e wildcard_expected_sha256=<sha256_fingerprint> \
   -e wildcard_certificate_mode=deploy
 ```
@@ -165,22 +194,63 @@ time, the playbook:
 6. resumes the path watchers and requires every OpenVPN unit to have the same
    start time as before.
 
+A successful run ends with `failed=0` in the play recap and five changed tasks
+per host: pause the watchers, keep the backup, install the files, start the
+sync services and resume the watchers. *Require OpenVPN to be untouched* must
+pass.
+
 A host that is already on the new certificate is left alone, so the command can
 be repeated. Override `wildcard_probe_names` or `wildcard_probe_address` with
 `-e` for other hosts.
 
-## 5. Check clients
+## 5. Verify
 
-From one GPU client and one study computer, over the VPN:
+On the host, as a second check of what the playbook already asserted:
+
+```bash
+sudo openssl x509 -in /etc/secrets/vault/ssl_cert -noout -fingerprint -sha256 -enddate
+sudo cmp /etc/secrets/vault/ssl_cert /etc/nginx-host/ssl_cert && echo "nginx copy current"
+ls -l /etc/secrets/vault/ssl_cert.prev /etc/secrets/vault/ssl_key.prev
+systemctl is-active nginx keycloak nginx-sync-certificates.path keycloak-sync-materials.path
+systemctl show -p ActiveEnterTimestamp openvpn-aglnet.service
+```
+
+The fingerprint must be the one from step 2, the `.prev` files must exist with
+mode 0600, every unit must be `active`, and the OpenVPN start time must be older
+than the rollout.
+
+From your workstation, check what the internet sees:
+
+```bash
+echo | openssl s_client -connect keycloak.endo-reg.net:443 -servername keycloak.endo-reg.net 2>/dev/null \
+  | openssl x509 -noout -fingerprint -sha256 -startdate -enddate
+```
+
+Then from one GPU client and one study computer, over the VPN:
 
 ```bash
 curl -sv https://keycloak.endo-reg.net/realms/master/.well-known/openid-configuration -o /dev/null 2>&1 \
   | grep -E "expire date|issuer|SSL certificate verify"
 ```
 
-Then log in once to LX-Annotate. If a client reports an unknown issuer, the
+Expect `SSL certificate verify ok` and the new expiry date. Repeat with
+`keycloak-intern.endo-reg.net` on the study computer. Then log in once to
+LX-Annotate. If a client reports an unknown issuer, the
 provider changed its intermediate certificate: fix the chain in
 `secrets/ssl/ssl_cert` and deploy again. Do not add trust anchors to clients.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `Host key verification failed` when Ansible connects to h-01 | Ansible connects to h-01 by its public address, but the host-key registry `conf/ssh-host-keys/known_hosts` only listed the name | Fixed in [PR #237](https://github.com/wg-lux/luxnix/pull/237). Before that is merged, add `-e "ansible_ssh_extra_args='-o HostKeyAlias=h-01'"`. Never turn host-key checking off. |
+| A `ksshaskpass` or other askpass crash | SSH tried a graphical password prompt | Prefix the command with `SSH_ASKPASS_REQUIRE=never` |
+| `Failed to stop nginx-sync-certificates.path: Connection timed out` | The playbook ran as `admin` instead of root, so systemd waited for a polkit approval that never came | The playbook now sets `ansible_become_user: root` for the swap. Update your checkout, pass `--ask-become-pass` and run it again. The task fails before any file changes. |
+| `private key does not belong to the first certificate in the file` | The download is the old certificate | See step 1: wait for validation and download again |
+| `certificate expires in less than 30 days` | A reissue that kept the old end date | See step 2: `--min-days 14` and `-e wildcard_min_days=14` |
+| No-IP: `Invalid CSR bitlength` | RSA key size other than 2048 or 4096 | Use `rsa:4096` as in step 1 |
+| No-IP: `Invalid two character ISO-3166 country code` | No `C=` in the subject | Use the `-subj` from step 1 |
+| No-IP: `Wildcard certs may only include the root domain as a Subject Alternative Name` | The CSR lists `*.endo-reg.net` or another name as SAN | Set the SAN to `DNS:endo-reg.net` only |
 
 ## 6. Fallback
 
