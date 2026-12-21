@@ -58,9 +58,10 @@ TRANSFERS = ('/api/media/hub/transfers', '/endoreg-api/media/hub/transfers')
 def test_native_node_policy_preserves_nonpublic_transfers(runtime):
     python, middleware, target, _ = runtime
     middleware.write_text(f'PUBLIC_PREFIXES = ("/health/",)\nNODE_AUTHENTICATED_PATH_PREFIXES = {TRANSFERS!r}')
-    target.write_text('from endoreg_db.authz import middleware\nprint(middleware.PUBLIC_PREFIXES)\n')
+    target.write_text('from endoreg_db.authz import middleware\n'
+                      'print(middleware.PUBLIC_PREFIXES, middleware.NODE_AUTHENTICATED_PATH_PREFIXES)\n')
     result = subprocess.run([str(python), str(LAUNCHER), str(target)], capture_output=True, text=True, check=True)
-    assert result.stdout.strip() == "('/health/',)"
+    assert result.stdout.strip() == f"('/health/',) {TRANSFERS!r}"
 
 
 @pytest.mark.parametrize('definition', [

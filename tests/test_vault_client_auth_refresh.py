@@ -326,14 +326,23 @@ def client_identity(directory, case):
 ])
 def test_certificate_cache_and_outage_require_one_valid_site_identity(tmp_path, case):
     client_identity(tmp_path, case)
-    # Keep OpenSSL, Vault error classification, publication and cleanup real.
-    # Replace the issuer and privileged ownership change in this private directory.
+    # Use the deployed refresh helper and classifier against a disposable Vault CLI.
+    # The fixture directory contains all test inputs and published files.
     classifier = tmp_path / "classify"
     shutil.copyfile(ROOT / "scripts/vault/classify-auth-error.sh", classifier)
     classifier.chmod(0o700)
     script = ISSUE_SCRIPT[ISSUE_SCRIPT.index("    valid_identity()"):]
     script = script.split("    VAULT_AUTH_ERROR_CLASSIFIER=", 1)[0] + """
     vault() {
+      if [ "$2" = -field=token ]; then
+        cat >/dev/null
+        if [ "$failure" = rejected ]; then
+          echo "invalid role or secret ID test-only-sensitive" >&2
+          return 2
+        fi
+        echo test-only-fresh-token
+        return
+      fi
       touch renewal
       if [ "$failure" = issue ]; then
         jq -n --rawfile cert cert --rawfile key key --rawfile ca ca \
@@ -343,7 +352,13 @@ def test_certificate_cache_and_outage_require_one_valid_site_identity(tmp_path, 
         return 2
       fi
     }
-    """ + ISSUE_SCRIPT[ISSUE_SCRIPT.index("    response="):]
+    # Without AppRole, the service must check its runtime token before issuance.
+    if [ "$failure" != no-token ]; then
+      source "$helper"
+    """ + ISSUE_SCRIPT[ISSUE_SCRIPT.index("      if ! refresh_client_auth; then"):]
+    script = script.replace("    ''}", "    fi").replace("''${", "${")
+    (tmp_path / "role").write_text("test-only-role")
+    (tmp_path / "secret").write_text("test-only-secret")
     script = re.sub(r"\$\{(?:pkgs\.\w+|vaultCli)\}/bin/", "", script)
     script = script.replace("${lib.escapeShellArg clientReissueMarker}", "force")
     script = script.replace("${lib.boolToString cfg.client.allowOffline}", '"$offline"')
@@ -356,8 +371,8 @@ def test_certificate_cache_and_outage_require_one_valid_site_identity(tmp_path, 
             ["bash", "-euo", "pipefail", "-c", script], cwd=tmp_path,
             env=dict(PATH=os.environ["PATH"], common_name="gc-09.intern", certificate="cert",
                      private_key="key", client_ca="ca", failure=failure, output_directory=".",
-                     VAULT_AUTH_ERROR_CLASSIFIER=str(classifier),
-                     minimum=str(minimum), offline=str(offline).lower()),
+                     VAULT_AUTH_ERROR_CLASSIFIER=str(classifier), helper=str(HELPER),
+                     ROLE_ID_FILE="role", SECRET_ID_FILE="secret", minimum=str(minimum), offline=str(offline).lower()),
             capture_output=True, text=True,
         )
         assert "test-only-sensitive" not in result.stderr
@@ -367,6 +382,11 @@ def test_certificate_cache_and_outage_require_one_valid_site_identity(tmp_path, 
     valid = case == "valid"
     assert (check(86400, "Vault is sealed") == 0) == valid
     assert (tmp_path / "renewal").exists() != valid
+    if valid:
+        assert check(604800, "rejected") != 0
+        assert check(604800, "no-token", offline=False) != 0
+        assert check(604800, "no-token") == 0
+        assert not (tmp_path / "renewal").exists()
     assert (check(604800, "dial tcp: connection refused") == 0) == valid
     assert (tmp_path / "renewal").exists()
     if valid:

@@ -331,7 +331,7 @@ def test_transfer_review_uses_one_site_and_an_interactive_terminal(monkeypatch, 
     plan = gui.review(task, path, "", [*login, "gc-09"])
     assert plan.args == ["devenv", "shell", *command]
     assert not plan.inline and plan.resume is None
-    for invalid in ("", "gc-09,gc-10", "--help", "gc-09;id"):
+    for invalid in ("", "gc-09,gc-10", "--help", "--dry-run", "x --other", "gc-09;id"):
         with pytest.raises(ValueError):
             gui.review(task, path, "", [*login, invalid])
     if task.ssh:
@@ -340,6 +340,19 @@ def test_transfer_review_uses_one_site_and_an_interactive_terminal(monkeypatch, 
     else:
         with pytest.raises(ValueError, match="local controller"):
             gui.review(task, path, "admin@controller", [*login, "gc-09"])
+
+
+def test_offload_requires_a_personal_login_on_the_mac_controller(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    task = gui.OPTIONS[admin_index("offload")]
+    path = str(Path(__file__).resolve().parents[1])
+    for login in ("", " ", "root", "endoreg-service-user"):
+        with pytest.raises(ValueError, match="personal"):
+            gui.review(task, path, "", [login, "gc-09"])
+    assert gui.review(task, path, "", ["operator", "gc-09"]).args == [
+        "uv", "run", "--frozen", "--extra", "controller", "python", "scripts/lx-annotate-monitor.py",
+        "--offload", "--user", "operator", "gc-09",
+    ]
 
 
 def test_admin_transport_and_tunnel(monkeypatch):

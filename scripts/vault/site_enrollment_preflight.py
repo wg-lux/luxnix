@@ -262,8 +262,12 @@ def inspect_repository(
             )
             # Enrollment handles credentials on both ends of this connection.
             if ssh_registry.is_file():
-                pinned_ssh_destination(repository, HUB, host_addresses)
-                record("ssh.hub_identity", True, "gs-02 address and Ed25519 pin verified")
+                try:
+                    pinned_ssh_destination(repository, HUB, host_addresses)
+                except (OSError, ValueError) as error:
+                    record("ssh.hub_identity", False, str(error))
+                else:
+                    record("ssh.hub_identity", True, "gs-02 address and Ed25519 pin verified")
             site_ip = literal_ip(address)
             address_valid = site_ip is not None and all(
                 other == host or literal_ip(value) != site_ip

@@ -290,7 +290,12 @@ def test_status_checks_both_pins_before_ssh(tmp_path: Path) -> None:
     repo = prepare_repository(tmp_path)
     registry = repo / "conf/ssh-host-keys/known_hosts"
     registry.write_text(registry.read_text().splitlines()[1] + "\n")
-    assert not module.inspect_repository(repo, "gc-10", successful_runner(repo))["ready"]
+    report = module.inspect_repository(repo, "gc-10", successful_runner(repo))
+    assert not report["ready"]
+    checks = checks_by_id(report)
+    assert checks["ssh.hub_identity"]["status"] == "fail"
+    assert checks["inventory.address"]["status"] == checks["ssh.identity"]["status"] == "pass"
+    assert "inventory.parse" not in checks
     with pytest.raises(ValueError, match="gs-02"):
         module.live_checks(repo, "gc-10", successful_runner(repo))
 
