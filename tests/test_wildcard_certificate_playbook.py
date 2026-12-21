@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
 from typing import Any, cast
 
 from lx_administration.yaml import load_unique_yaml_file
@@ -27,6 +28,8 @@ def test_validation_requires_limit_fingerprint_and_defaults_to_check_mode() -> N
     assert "wildcard_certificate_mode | default('check') in ['check', 'deploy']" in assertion
     assert "wildcard_expected_sha256 is defined" in assertion
     assert validate["any_errors_fatal"] is True
+    assert validate["strategy"] == "linear"
+    assert all("run_once" not in task for task in validate["tasks"])
     checker = validate["tasks"][1]
     assert checker["delegate_to"] == "localhost"
     assert "scripts/check-wildcard-certificate.py" in checker["ansible.builtin.command"]["argv"]
@@ -79,6 +82,23 @@ def test_secret_tasks_hide_output_and_openvpn_stays_untouched() -> None:
     assert final["ansible.builtin.assert"]["that"] == (
         "wildcard_openvpn_after.stdout == wildcard_openvpn_before.stdout"
     )
+
+
+def test_openvpn_snapshots_propagate_query_failures() -> None:
+    tasks = _plays()[1]["tasks"]
+    before, after = [
+        task["ansible.builtin.shell"] for task in tasks
+        if task.get("register", "").startswith("wildcard_openvpn_")
+    ]
+    assert before == after
+    # Exercise the actual shell block without querying the host's service manager.
+    for query in ("list-units", "show"):
+        result = subprocess.run(
+            ["bash", "-c", 'systemctl() { [ "$1" != "$0" ] || return 7; echo openvpn-test.service; }\n'
+             + before["cmd"], query],
+            capture_output=True,
+        )
+        assert result.returncode == 7
 
 
 def test_nginx_host_fails_a_daily_check_before_the_certificate_expires() -> None:
