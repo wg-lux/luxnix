@@ -147,6 +147,12 @@ in
       bash scripts/run-secret-playbook.sh ansible/playbooks/rotate_hub_enrollment.yml "$@"
   '';
 
+  deploy-wildcard-certificate.package = pkgs.zsh;
+  deploy-wildcard-certificate.exec = ''
+    ANSIBLE_HOST_KEY_CHECKING=True LUXNIX_UV_BIN=${pkgs.uv}/bin/uv \
+      bash scripts/run-secret-playbook.sh ansible/playbooks/deploy-wildcard-certificate.yml "$@"
+  '';
+
   enroll-reachable-hub-sites.package = pkgs.zsh;
   enroll-reachable-hub-sites.exec = ''
     LUXNIX_UV_BIN=${pkgs.uv}/bin/uv bash scripts/enroll-reachable-hub-sites.sh "$@"

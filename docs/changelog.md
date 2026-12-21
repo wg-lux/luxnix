@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Wildcard certificate renewal is guarded.** `devenv shell
+  deploy-wildcard-certificate` checks a renewed `*.endo-reg.net` chain and key,
+  then replaces them one host at a time, keeps `.prev` copies, restores them
+  automatically when nginx or Keycloak do not come back, and fails if OpenVPN
+  restarts. Hosts with file-backed nginx TLS fail a daily
+  `nginx-certificate-expiry-check` 30 days before expiry
+  ([issue #182](https://github.com/wg-lux/luxnix/issues/182),
+  [guide](guides/wildcard-certificate-renewal.md)).
 - **Encrypted-storage checks block guarded services again.** Since the
   2026-12-04 gate relaxation a guarded service started even when its storage
   check failed, for example on a plaintext mount in place of the encrypted one.

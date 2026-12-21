@@ -1,0 +1,286 @@
+---
+# Replace the public *.endo-reg.net certificate and key on hosts that serve it.
+#
+# The operator reviews the renewed files in secrets/ssl/ with
+# scripts/check-wildcard-certificate.py and passes the reported SHA-256
+# fingerprint as wildcard_expected_sha256. Hosts are changed one at a time.
+# Each host keeps its previous files as ssl_cert.prev/ssl_key.prev and is
+# restored automatically when nginx or Keycloak do not come back with the new
+# certificate. OpenVPN uses its own PKI under /etc/openvpn and is never touched;
+# the play fails if an OpenVPN unit restarts during the swap.
+# See docs/guides/wildcard-certificate-renewal.md.
+
+- name: Validate the renewed wildcard certificate on the controller
+  hosts: all
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  vars:
+    wildcard_certificate_src: "{{ luxnix_dev_repo }}/secrets/ssl/ssl_cert"
+    wildcard_key_src: "{{ luxnix_dev_repo }}/secrets/ssl/ssl_key"
+    wildcard_min_days: 30
+  tasks:
+    - name: Require an explicit target, mode and reviewed fingerprint
+      ansible.builtin.assert:
+        that:
+          - ansible_limit | default('') | length > 0
+          - wildcard_certificate_mode | default('check') in ['check', 'deploy']
+          - wildcard_expected_sha256 is defined
+          - wildcard_expected_sha256 | regex_replace(':', '') is match('^[A-Fa-f0-9]{64}$')
+          - not ansible_check_mode
+        fail_msg: >-
+          Pass --limit <host>, -e wildcard_expected_sha256=<fingerprint reported by
+          scripts/check-wildcard-certificate.py> and -e wildcard_certificate_mode=deploy
+          to change hosts. The default mode only checks. Ansible --check is not used;
+          the check mode reads the hosts without changing them.
+      run_once: true
+
+    - name: Check the certificate chain, key and validity on the controller
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - scripts/check-wildcard-certificate.py
+          - --certificate
+          - "{{ wildcard_certificate_src }}"
+          - --key
+          - "{{ wildcard_key_src }}"
+          - --min-days
+          - "{{ wildcard_min_days | string }}"
+        chdir: "{{ playbook_dir }}/../.."
+      delegate_to: localhost
+      run_once: true
+      register: wildcard_check
+      changed_when: false
+      failed_when: false
+
+    - name: Report the certificate check
+      ansible.builtin.debug:
+        msg: "{{ wildcard_check.stdout | from_json }}"
+      run_once: true
+
+    - name: Require a passing check of the reviewed certificate
+      ansible.builtin.assert:
+        that:
+          - wildcard_check.rc == 0
+          - (wildcard_check.stdout | from_json).certificate.sha256_fingerprint | regex_replace(':', '') | lower
+            == wildcard_expected_sha256 | regex_replace(':', '') | lower
+        fail_msg: >-
+          The certificate check failed or the files in secrets/ssl/ are not the certificate
+          you reviewed. Fix the findings above and compare the fingerprint again.
+      run_once: true
+
+- name: Replace the wildcard certificate one host at a time
+  hosts: all
+  gather_facts: false
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    wildcard_certificate_src: "{{ luxnix_dev_repo }}/secrets/ssl/ssl_cert"
+    wildcard_key_src: "{{ luxnix_dev_repo }}/secrets/ssl/ssl_key"
+    wildcard_certificate_dest: /etc/secrets/vault/ssl_cert
+    wildcard_key_dest: /etc/secrets/vault/ssl_key
+    wildcard_probe_address: 127.0.0.1
+    wildcard_probe_names: [keycloak.endo-reg.net]
+    wildcard_expected: "{{ wildcard_expected_sha256 | regex_replace(':', '') | lower }}"
+    wildcard_fingerprint_script: |
+      import hashlib, ssl, sys
+      with open(sys.argv[1], encoding="ascii") as handle:
+          print(hashlib.sha256(ssl.PEM_cert_to_DER_cert(handle.read())).hexdigest())
+    wildcard_probe_script: |
+      import hashlib, socket, ssl, sys
+      context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+      context.check_hostname = False
+      context.verify_mode = ssl.CERT_NONE
+      with socket.create_connection((sys.argv[1], 443), timeout=10) as raw:
+          with context.wrap_socket(raw, server_hostname=sys.argv[2]) as tls:
+              print(hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest())
+  tasks:
+    - name: Find the services on this host that consume the wildcard certificate
+      ansible.builtin.command:
+        argv: [systemctl, list-unit-files, --no-legend, --plain, "{{ item }}"]
+      loop:
+        - nginx-sync-certificates.service
+        - keycloak-sync-materials.service
+      register: wildcard_consumer_units
+      changed_when: false
+      failed_when: false
+
+    - name: Record the consumers
+      ansible.builtin.set_fact:
+        wildcard_nginx: "{{ wildcard_consumer_units.results[0].stdout | length > 0 }}"
+        wildcard_keycloak: "{{ wildcard_consumer_units.results[1].stdout | length > 0 }}"
+
+    - name: Refuse hosts that do not serve the wildcard certificate
+      ansible.builtin.assert:
+        that: (wildcard_nginx | bool) or (wildcard_keycloak | bool)
+        fail_msg: >-
+          {{ inventory_hostname }} has neither nginx-sync-certificates nor keycloak-sync-materials.
+          It does not serve the wildcard certificate; remove it from --limit.
+
+    - name: Read the certificate currently in place
+      ansible.builtin.command:
+        argv: ["{{ ansible_python_interpreter }}", -c, "{{ wildcard_fingerprint_script }}", "{{ wildcard_certificate_dest }}"]
+      register: wildcard_current
+      changed_when: false
+
+    - name: Read the owner and mode of the current files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ wildcard_certificate_dest }}"
+        - "{{ wildcard_key_dest }}"
+      register: wildcard_current_stat
+
+    - name: Record the OpenVPN units and their start times
+      ansible.builtin.shell: |
+        set -eu
+        for unit in $(systemctl list-units --plain --no-legend --type=service 'openvpn-*' | awk '{print $1}'); do
+          printf '%s %s\n' "$unit" "$(systemctl show -p ActiveEnterTimestampMonotonic --value "$unit")"
+        done
+      register: wildcard_openvpn_before
+      changed_when: false
+
+    - name: Report the planned change
+      ansible.builtin.debug:
+        msg:
+          host: "{{ inventory_hostname }}"
+          mode: "{{ wildcard_certificate_mode | default('check') }}"
+          current_sha256: "{{ wildcard_current.stdout }}"
+          new_sha256: "{{ wildcard_expected }}"
+          already_current: "{{ wildcard_current.stdout == wildcard_expected }}"
+          nginx: "{{ wildcard_nginx }}"
+          keycloak: "{{ wildcard_keycloak }}"
+          openvpn_units: "{{ wildcard_openvpn_before.stdout_lines | map('regex_replace', ' .*$', '') | list }}"
+
+    - name: Swap the certificate with automatic rollback
+      when:
+        - wildcard_certificate_mode | default('check') == 'deploy'
+        - wildcard_current.stdout != wildcard_expected
+      block:
+        - name: Pause the path watchers so certificate and key change together
+          ansible.builtin.systemd_service:
+            name: "{{ item.unit }}"
+            state: stopped
+          loop:
+            - {unit: nginx-sync-certificates.path, enabled: "{{ wildcard_nginx }}"}
+            - {unit: keycloak-sync-materials.path, enabled: "{{ wildcard_keycloak }}"}
+          when: item.enabled | bool
+
+        - name: Keep the previous certificate and key
+          ansible.builtin.copy:
+            src: "{{ item }}"
+            dest: "{{ item }}.prev"
+            remote_src: true
+            mode: "0600"
+            owner: root
+            group: root
+          loop:
+            - "{{ wildcard_certificate_dest }}"
+            - "{{ wildcard_key_dest }}"
+          no_log: true
+
+        - name: Mark that this run holds a fresh backup
+          ansible.builtin.set_fact:
+            wildcard_backup_done: true
+
+        - name: Install the new certificate and key with the current owner and mode
+          ansible.builtin.copy:
+            src: "{{ item.0 }}"
+            dest: "{{ item.1.stat.path }}"
+            owner: "{{ item.1.stat.pw_name }}"
+            group: "{{ item.1.stat.gr_name }}"
+            mode: "{{ item.1.stat.mode }}"
+          loop: "{{ [wildcard_certificate_src, wildcard_key_src] | zip(wildcard_current_stat.results) | list }}"
+          no_log: true
+
+        - name: Hand the new files to nginx and Keycloak
+          ansible.builtin.systemd_service:
+            name: "{{ item.unit }}"
+            state: started
+          loop:
+            - {unit: nginx-sync-certificates.service, enabled: "{{ wildcard_nginx }}"}
+            - {unit: keycloak-sync-materials.service, enabled: "{{ wildcard_keycloak }}"}
+          when: item.enabled | bool
+
+        - name: Require nginx to serve the new certificate
+          ansible.builtin.command:
+            argv: ["{{ ansible_python_interpreter }}", -c, "{{ wildcard_probe_script }}", "{{ wildcard_probe_address }}", "{{ item }}"]
+          loop: "{{ wildcard_probe_names }}"
+          register: wildcard_served
+          changed_when: false
+          until: wildcard_served.stdout == wildcard_expected
+          retries: 6
+          delay: 5
+          when: wildcard_nginx | bool
+
+        - name: Require Keycloak to be running again
+          ansible.builtin.command:
+            argv: [systemctl, is-active, keycloak.service]
+          register: wildcard_keycloak_state
+          changed_when: false
+          until: wildcard_keycloak_state.stdout == 'active'
+          retries: 24
+          delay: 5
+          when: wildcard_keycloak | bool
+
+      rescue:
+        - name: Stop without restoring when no fresh backup was taken
+          ansible.builtin.fail:
+            msg: >-
+              The swap on {{ inventory_hostname }} failed before the previous files were backed up.
+              The certificate files were not changed. Check the error above.
+          when: not (wildcard_backup_done | default(false))
+
+        - name: Restore the previous certificate and key
+          ansible.builtin.copy:
+            src: "{{ item.1.stat.path }}.prev"
+            dest: "{{ item.1.stat.path }}"
+            remote_src: true
+            owner: "{{ item.1.stat.pw_name }}"
+            group: "{{ item.1.stat.gr_name }}"
+            mode: "{{ item.1.stat.mode }}"
+          loop: "{{ [wildcard_certificate_src, wildcard_key_src] | zip(wildcard_current_stat.results) | list }}"
+          no_log: true
+
+        - name: Hand the previous files back to nginx and Keycloak
+          ansible.builtin.systemd_service:
+            name: "{{ item.unit }}"
+            state: started
+          loop:
+            - {unit: nginx-sync-certificates.service, enabled: "{{ wildcard_nginx }}"}
+            - {unit: keycloak-sync-materials.service, enabled: "{{ wildcard_keycloak }}"}
+          when: item.enabled | bool
+
+        - name: Stop after restoring the previous certificate
+          ansible.builtin.fail:
+            msg: >-
+              {{ inventory_hostname }} did not serve the new certificate. The previous certificate
+              and key were restored. Check journalctl -u nginx-sync-certificates -u nginx
+              -u keycloak-sync-materials -u keycloak before retrying.
+
+      always:
+        - name: Resume the path watchers
+          ansible.builtin.systemd_service:
+            name: "{{ item.unit }}"
+            state: started
+          loop:
+            - {unit: nginx-sync-certificates.path, enabled: "{{ wildcard_nginx }}"}
+            - {unit: keycloak-sync-materials.path, enabled: "{{ wildcard_keycloak }}"}
+          when: item.enabled | bool
+
+    - name: Read the OpenVPN start times again
+      ansible.builtin.shell: |
+        set -eu
+        for unit in $(systemctl list-units --plain --no-legend --type=service 'openvpn-*' | awk '{print $1}'); do
+          printf '%s %s\n' "$unit" "$(systemctl show -p ActiveEnterTimestampMonotonic --value "$unit")"
+        done
+      register: wildcard_openvpn_after
+      changed_when: false
+
+    - name: Require OpenVPN to be untouched
+      ansible.builtin.assert:
+        that: wildcard_openvpn_after.stdout == wildcard_openvpn_before.stdout
+        fail_msg: >-
+          An OpenVPN unit on {{ inventory_hostname }} restarted or stopped during the swap.
+          Check VPN access to the study computers now. The new certificate stays in place.

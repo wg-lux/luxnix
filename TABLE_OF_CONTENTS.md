@@ -16,6 +16,7 @@
   - [Autoconf and Local Inventory](docs/autoconf.md)
   - [SSH Host Identity](docs/ssh-host-identity.md)
   - [AGLNet VPN Certificates](docs/guides/aglnet-vpn-certificates.md)
+  - [Wildcard Certificate Renewal](docs/guides/wildcard-certificate-renewal.md)
   - [Hardware Setup](docs/hardware-setup.md)
   - [External Storage Detection](docs/external-storage-detection.md)
   - [Virtualization](docs/virtualization-guide.md)
