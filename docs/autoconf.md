@@ -108,8 +108,10 @@ Autoconf keeps its two host concerns separate:
 Host membership comes only from `hosts.ini` groups. Autoconf merges the
 variables of a host's groups in `hosts.ini` section order (a later group wins),
 then its host variables. Ansible roles under `ansible/roles/` deliver secrets
-and files: a role secret reaches the hosts of the group named after the role,
-the same group that `ansible/site.yml` runs the role on. Autoconf rejects the
+and files. A role that reads its own system password declares
+`<role>_password_filename` in its vars; that secret reaches the hosts of the
+group named after the role, the same group that `ansible/site.yml` runs the
+role on. Other roles get no role secret. Autoconf rejects the
 retired per-host `ansible_roles` list and Nix sections in role variables; put
 those values in the matching `group_vars` file.
 

@@ -61,6 +61,7 @@ def _unique_names(names: list[str]) -> list[str]:
 # Nix configuration sections that only groups and hosts may declare.
 _NIX_SECTION_SUFFIXES = ("luxnix", "roles", "services", "nixos", "imports")
 _REMOVED_ROLE_MEMBERSHIP = "ansible_roles"
+ROLE_PASSWORD_FILENAME_VAR = "role_password_filename"
 
 
 def _reject_role_membership(variables: ConfigMapping, source: str) -> None:
@@ -308,6 +309,18 @@ class AnsibleInventory(BaseModel):
 
     def get_role_names(self):
         return [role.name for role in self.roles]
+
+    def get_secret_role_names(self) -> list[str]:
+        """Roles that read their own system password.
+
+        A role declares this with ``<role>_password_filename`` in its vars,
+        which the loader normalizes to ``role_password_filename``.
+        """
+        return [
+            role.name
+            for role in self.roles
+            if ROLE_PASSWORD_FILENAME_VAR in (role.vars or {})
+        ]
 
     def get_hostnames(self):
         return [host.hostname for host in self.all]

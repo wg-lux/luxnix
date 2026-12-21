@@ -111,6 +111,7 @@ class TestVaultModel(unittest.TestCase):
 
         mock_inventory = MagicMock(spec=AnsibleInventory)
         mock_inventory.get_host_by_name.return_value = mock_host
+        mock_inventory.get_secret_role_names.return_value = ["role1", "role2"]
         self.vault.inventory = mock_inventory
 
         # Create test templates and secrets

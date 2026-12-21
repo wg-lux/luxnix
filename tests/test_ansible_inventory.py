@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -263,3 +264,30 @@ def test_inventory_without_all_header_loads_implicit_all_group(tmp_path):
     inventory = AnsibleInventory.load_from_hosts_ini(hosts, subnet='10.20.30.')
     assert inventory.get_group_by_name('all').name == 'all'
     assert inventory.export_merged_host_vars('node-01')['group_luxnix']
+
+
+def test_secret_roles_are_the_roles_that_declare_a_password_file(tmp_path) -> None:
+    for role, text in {
+        "web": "web_password_filename: SCRT_roles_system_password_web_password\n",
+        "managed": "managed_admin_password_file_source: /etc/example\n",
+        "empty": "---\n",
+    }.items():
+        vars_dir = tmp_path / "roles" / role / "vars"
+        vars_dir.mkdir(parents=True)
+        (vars_dir / "main.yml").write_text(text)
+    inventory = AnsibleInventory()
+    inventory.load_roles(tmp_path)
+
+    assert inventory.get_secret_role_names() == ["web"]
+
+
+def test_canonical_secret_roles() -> None:
+    inventory = AnsibleInventory()
+    inventory.load_roles(Path(__file__).resolve().parents[1] / "ansible")
+
+    assert inventory.get_secret_role_names() == [
+        "keycloak_host",
+        "nextcloud_host",
+        "nginx_host",
+        "postgres_host_main",
+    ]
