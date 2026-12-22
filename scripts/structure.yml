@@ -41,6 +41,12 @@ entrypoints:
   - name: lx-annotate-tunnel
     file: lx-annotate-tunnel.py
     purpose: Open one inventory host's lx-annotate UI through a destination-limited SSH tunnel and a fail-closed browser profile.
+  - name: wildcard-certificate-check
+    file: check-wildcard-certificate.py
+    purpose: Validate a renewed public certificate chain and key on the controller and report only public metadata as JSON.
+  - name: agent-worktree
+    file: agent-worktree.sh
+    purpose: Create one Git worktree per agent session with the Devenv .env it needs; refuses targets below /tmp.
   - name: structure-linter
     file: lint_structure.py
     purpose: Inspect structure linter ownership and interfaces.
@@ -56,6 +62,15 @@ entrypoints:
   - name: test-baseline
     file: check-test-baseline.py
     purpose: Fail CI only on Python test failures that are not in tests/ci-known-failures.txt.
+  - name: ci-lane-selection
+    file: ci-changes.py
+    purpose: Skip the Nix CI lanes on pull requests that change only documentation.
+  - name: ci-nix-cache
+    file: ci-nix-cache.py
+    purpose: Keep store paths the Nix test shards built between CI runs (nix-store export/import via actions/cache).
+  - name: ci-test-durations
+    file: ci-test-durations.py
+    purpose: Write tests/ci-durations.json from Nix test shard JUnit reports to rebalance shards.
   - name: manual-operation-catalog
     file: manual-operations.yml
     purpose: Inspect manual operation catalog ownership and interfaces.

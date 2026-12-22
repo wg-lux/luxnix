@@ -8,13 +8,16 @@
 
 ## Status
 
-| Item | State (2026-12-17) |
+| Item | State (2026-12-19) |
 | --- | --- |
 | Installation | Done from `64cea8c3`; boots with zram swap, 0 failed units |
-| SSH | From the local network only (`192.168.178.0/24`), temporary |
-| Permanent host key | Seen over SSH; console confirmation open |
-| AGLNet VPN client | Not enrolled; paused ([issue #177](https://github.com/wg-lux/luxnix/issues/177)) |
-| Managed secrets | Not synced; needs the controller vault on gs-02 |
+| SSH | Over the VPN (`172.16.255.11`) and, temporarily, the local network (`192.168.178.0/24`) |
+| Permanent host key | `SHA256:bkn5U2…LKM`, confirmed at the console 2026-12-19 and registered in `conf/ssh-host-keys/known_hosts` |
+| AGLNet VPN client | Enrolled 2026-12-19: `172.16.255.11`, certificate serial `8FA3A06F363D17D86605BE03E80FE884` ([issue #177](https://github.com/wg-lux/luxnix/issues/177), [PR #199](https://github.com/wg-lux/luxnix/pull/199)) |
+| LX-Annotate | Configuration active since 2026-12-19 (`7f4f6efa`); service inactive: no application master key (host-local, step 1a), no `keycloak.env` and no `hub-pki` files (both come from the HashiCorp Vault on gs-02 through hub enrollment, step 7). Data lives on the encrypted root (boot-LUKS layout) |
+| CI runner | Container configured and enabled; skipped until a registration token exists (step 9) |
+| Managed secrets | Not synced. `managed-secrets-setup` fails at the LX-Annotate master key. See [plan revision 2026-12-21](#plan-revision-2026-12-21-two-vaults) for which vault delivers what |
+| Client account | `client-user` created 2026-12-19; the password was chosen by the operator and its hash staged at the console |
 | Fleet summary | [Deployment log](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-log.md) |
 
 ## Scope
@@ -100,7 +103,7 @@ Times are CET. All steps so far are read-only.
 | --- | --- | --- | --- |
 | 00:05 | gc-06 → s-01 (LAN) | SSH after the console rebuild with `ssh.network.lanSources` (generation `system-2`). Task 1.1 checks over SSH: `/proc/cmdline`, `swapon --show`, `systemctl --failed`, `ip -4 addr` | No `resume=`, one 6.2 GiB `zram0`, 0 failed units, `eno1` 192.168.178.41/24. No `/etc/openvpn` and no `~/dev/luxnix` yet |
 | 00:05 | gc-06 | Compared s-01's host key with gc-06's `known_hosts` | `SHA256:bkn5U2SjfJW0vEaxnYnDlodf/3tOJvcaeldbW1WfLKM` in both. **Console confirmation (task 1.2) still open** |
-| 00:06 | gc-06 → gs-02 (VPN) | Read controller state | Checkout `~/dev/luxnix` on branch `lx-annotate_ollama` (`bd4f692c`), clean, `.env` present. **No `~/.lxv` and no `~/.lxv.key`: no controller vault exists** |
+| 00:06 | gc-06 → gs-02 (VPN) | Read controller state | Checkout `~/dev/luxnix` on branch `lx-annotate_ollama` (`bd4f692c`), clean, `.env` present. **No `~/.lxv` and no `~/.lxv.key` on gs-02.** Correction 2026-12-19: the controller vault exists on gc-06 (`~/.lxv`, key from 2025-10-12), with PSKs and deploy folders for all 18 inventory hosts including s-01 |
 | 00:08 | gc-06 → h-01 (VPN) | SSH to `172.16.255.1` | Refused: host key changed. gc-06's entry for that address is old s-01's (it held `172.16.255.1` before). Not accepted |
 | 00:09 | gc-06 | `ssh-keyscan` of h-01 over the public address `178.104.136.182` and over the VPN | Same key over both paths: `SHA256:HaTXNIWy1SMJMwJom85oEOgjVHaCJ79zk+x+P6URgYk`. h-01 is not in `conf/ssh-host-keys/known_hosts`. **Hetzner console confirmation still open** |
 | 00:10 | gc-06, gs-02 | Searched for an EasyRSA PKI (user-readable paths) | None. gs-02's `/var/lib/luxnix-vault-pki` is the Vault TLS PKI, not AGLNet |
@@ -111,17 +114,361 @@ Before any change: confirm both host keys at their consoles, decide which revisi
 checkout uses (it is on another branch, possibly someone's work), and create the controller
 vault on gs-02 (task 2.3, operator confirmation).
 
-## Open tasks
+## Action log 2026-12-19: AGLNet enrollment
 
-> **Paused (2026-12-17).** VPN enrollment, the controller vault on gs-02 and the
-> first secret sync wait for a team decision. Track progress in
-> [issue #177](https://github.com/wg-lux/luxnix/issues/177); the steps below stay the plan.
+Times are CET. Steps follow [AGLNet VPN certificates, step by step](aglnet-vpn-certificates.md)
+and task 4 below. Before this, #193 gave h-01 its own server certificate, revoked old s-01's
+server certificate and changed `ccd/s-01` to `172.16.255.11`.
+
+| Time | Where | Action | Result |
+| --- | --- | --- | --- |
+| 16:02 | s-01 | Checkout `~/luxnix` switched to `prototype` (`9b4cc7be`); local log notes stashed. Wizard **5 → request** | `/etc/openvpn/key.key` and `s-01.req` created. CSR SHA256 `37047a354af4d523ab29beb6354d8823be0187f4c05546a8c4066485a62d1cdf` |
+| 16:10 | gc-06 | Request copied over LAN SSH into the agl-root PKI (`~/aglnet-ca/pki`) | The DER SHA256 of the PKI copy equals the value read on s-01 |
+| 16:11 | gc-06 | Wizard **6 → sign** (CA SHA256 `72d4259b…2c7a`) | `CN=s-01`, issuer `CN=agl-root`, serial `8FA3A06F363D17D86605BE03E80FE884`, TLS Web Client Authentication only, valid to 2036-12-16 |
+| — | h-01 | **Reserve not run.** h-01 has no checkout, and the wizard refuses its admin-owned `/etc/openvpn`. `ccd/s-01` was set in #193 to the exact bytes `reserve` writes | `ifconfig-push 172.16.255.11 255.255.255.0` |
+| 16:12 | h-01 → s-01 | `tls.pem` copied with `scp -3` through gc-06; the temporary copy on h-01 was deleted | s-01 `~/tls.pem` 0600 |
+| not recorded | s-01 | `crt.crt` and `ca.pem` from the PKI, staged root-only in `/etc/openvpn/incoming`; wizard **5 → install** | Installed |
+| not recorded | s-01 console | `git switch feature/s-01-aglnet-client` (`c848d1c1`), `sudo nixos-rebuild switch --flake .#s-01`, wizard **5 → connect** and **7** | `tun0` 172.16.255.11 |
+| after | gc-06 | Ping and SSH to `172.16.255.11`; `ssh-keyscan` first | 0% loss, about 18 ms. Host key `SHA256:bkn5U2…LKM`, same as on the LAN. `openvpn-aglnet` active, 0 failed units, s-01 reaches `172.16.255.1` |
+| later | s-01 console, gc-06 | `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` at the console; key added to `conf/ssh-host-keys/known_hosts` (step 2) | Console shows `SHA256:bkn5U2SjfJW0vEaxnYnDlodf/3tOJvcaeldbW1WfLKM`, same as over SSH. The host-key guard activates with the next s-01 build |
+
+## Action log 2026-12-19: switch to prototype
+
+Times are CET.
+
+| Time | Where | Action | Result |
+| --- | --- | --- | --- |
+| before 19:54 | s-01 console | `git switch prototype && git pull --ff-only` (`7f4f6efa`, clean); `nh os switch .` | Refused before activation by the pre-switch check `clientCredential`: no hash for the new account `client-user` (created by the `endoreg-client` role from #181) |
+| before 19:54 | s-01 console | Operator chose the `client-user` password; `mkpasswd -m yescrypt` into `/var/lib/luxnix-account/client-password.hash`, copied to `/etc/secrets/vault/SCRT_client_user_password_hash`, both root 0400 | Hash staged; the password was not recorded here |
+| 19:54 | s-01 console | `nh os switch .` | Activated `lj2m5vk6…`; ended with status 4 (failed units) |
+| 19:55 | s-01 console | `sudo nixos-rebuild switch --flake .#s-01` | Same system, generation `system-4` (boot default); status 4 again |
+| after | gc-06 → s-01 (VPN) | Read-only checks: running system and revision, failed units, service states | Revision `7f4f6efa`. Failed: `managed-secrets-setup`, which refuses to generate `lx_annotate_master_key` on this boot-LUKS host. `lx-annotate` inactive (dependency). `container@ci-runner` skipped: no `/var/lib/luxnix-ci-runner/registration-token`. `/var/lib/luxnix-app-storage` does not exist (expected on boot-LUKS, see below). `/etc/secrets/vault` has no `keycloak.env` and no `hub-pki/`. `openvpn-aglnet` and `sshd` active, `tun0` 172.16.255.11 |
+| after | operator, gc-06 | Decided how s-01 gets the missing pieces | Master key: created once by hand at the console ([step 1a](#step-1a-first-lx-annotate-application-master-key-console-prepared-2026-12-19-not-run)); sops is not used. Opened [issue #203](https://github.com/wg-lux/luxnix/issues/203) (create `luxnix-secrets` and `luxnix-app-storage` on s-01; closed the same day: boot-LUKS hosts do not use these containers, the data lives on the encrypted root) and [issue #204](https://github.com/wg-lux/luxnix/issues/204) (documented path for first-time credentials on installed hosts) |
+| later | gc-06 | Checked gs-02 for a controller vault, then gc-06 | gs-02 has no `~/.lxv`; it runs the HashiCorp Vault server, which is unrelated. gc-06 holds the controller vault (`~/.lxv`, key from 2025-10-12) covering all 18 inventory hosts including s-01. Step 6.2 is on hold: `vault-bootstrap` on gs-02 would create a second vault |
+
+gc-06's running generation does not have s-01's new `known_hosts` entry yet. The checks over
+the VPN pinned the key already verified for the LAN address (`HostKeyAlias=192.168.178.41`,
+`SHA256:bkn5U2…LKM`).
+
+## Plan revision 2026-12-21: two vaults
+
+The earlier plan treated "the controller vault" as one thing and put the
+LX-Annotate blockers behind moving it to gs-02 (step 6.2, on hold). LuxNix has
+two independent secret systems, and they deliver different things:
+
+| System | Where | Delivers to s-01 | Needs |
+| --- | --- | --- | --- |
+| Ansible Vault (`~/.lxv`, `~/.lxv.key`) | gc-06 only ([vault setup](https://github.com/wg-lux/luxnix/blob/main/docs/vault-setup.md)) | Admin password hash, Ansible PSK, role passwords through `sync-secrets` | SSH to s-01, operator confirmation |
+| HashiCorp Vault (`vault.service`) | gs-02, `https://vault.endo-reg.net:8200` over AGLNet ([hub enrollment](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md)) | AppRole credentials and `vault-server-ca.pem` in `/etc/secrets/vault/hub-pki/`, the `NetworkNode` secret, the mTLS client certificate, the shared Keycloak client secret (`keycloak.env`, if `keycloakSecretViaVault` is on), the Würzburg center identity salt, any secret published with `luxnix-vault-publish-secret` ([hub secret delivery](https://github.com/wg-lux/luxnix/blob/main/docs/hub-secret-delivery.md)) | Site in inventory and in gs-02's receiver nodes, gs-02 unsealed, a 30-minute enrollment token from the Vault custodian |
+| Neither | s-01 only | LX-Annotate application master key | Created by hand (step 1a), backed up offline ([#204](https://github.com/wg-lux/luxnix/issues/204)); never part of enrollment |
+
+What changes:
+
+1. **LX-Annotate is not blocked by the `~/.lxv` move.** Its missing
+   `keycloak.env` and `hub-pki/*` come from hub enrollment, which gs-02 can run
+   as controller today: s-01 is in `hub_enrollment_admin_access`, so gs-02's
+   restricted admin key (`from="172.16.255.22"`) reaches it, and enrollment
+   needs no `~/.lxv`.
+2. **"gs-02 as controller" has two parts.** For hub enrollment it already is
+   one. For Ansible Vault work (admin password, `sync-secrets`) the controller
+   stays gc-06 until the vault move in
+   [#207](https://github.com/wg-lux/luxnix/issues/207) is decided. s-01 is in no
+   role group that reads an Ansible role password, so this part is not urgent.
+3. **gs-02's update ([#213](https://github.com/wg-lux/luxnix/issues/213)) is now
+   a prerequisite.** gs-02 must run a configuration that contains s-01 as a
+   receiver node before s-01 is enrolled, and its reboot needs the storage
+   passphrase and Vault unseal holders present.
+4. **s-01 must look like a site to the tooling.** `enroll-reachable-hub-sites`,
+   `deliver-hub-enrollment`, `rotate-hub-enrollment` and
+   `scripts/vault/site_enrollment_preflight.py` accept only hosts in
+   `active_clients`, `gpu_client` and `endoreg_client`, and the site defaults
+   (Vault client, mTLS transfer, node provisioning, `allowOffline`) live in
+   `group_vars/gpu_client.yml` next to the NVIDIA and NVENC settings. s-01 has
+   AMD graphics only. Step 6 below resolves this first.
+5. **The center salt is shared.** `university_hospital_wuerzburg` is in gs-02's
+   `vault.server.hubPki.sharedIdentityCenters`, and gc-02, gc-06, gc-09 and
+   gc-10 fetch it with `centerIdentitySalt: "true"`. s-01 must fetch the same
+   salt from Vault and never generate a local one, or its pseudonyms will not
+   link with the other Würzburg sites.
+6. **`tls.pem` and `ca.pem` stay in the Ansible Vault** (decision D2 in the
+   [deployment process review](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-process-review.md)). HashiCorp
+   Vault is only reachable over AGLNet, so it cannot deliver the VPN's own
+   bootstrap files.
+
+Answers (2026-12-21):
+
+- **Keycloak client secret:** already in the HashiCorp Vault (Max, via the
+  operator). s-01 sets `keycloakSecretViaVault: "true"`. Verify on gs-02 before
+  enrollment, without printing it:
+  `vault kv metadata get lx-hub-secrets/oidc/endoregdb-api`.
+- **zram swap:** acceptable. gs-02 (the Vault server) and the enrolled gc-02
+  both run RAM-only zram; the requirement excludes swap on an unencrypted disk.
+  s-01 has no disk swap (`fresh-layout.nix`).
+- **Vault access:** Max gave the operator a credential for gs-02's Vault. Still
+  to confirm with Max: is it an **unseal share** (typed into
+  `vault operator unseal`) or a **Vault token**, and if a token, its policy and
+  lifetime. Enrollment needs both kinds at different moments: a share only
+  when Vault is sealed (after every gs-02 reboot or Vault restart, so for
+  #213), and a non-renewable enrollment token of at most 30 minutes, issued
+  under a named policy that also allows `auth/token/lookup-self` and
+  `auth/token/revoke-self`
+  ([issue an enrollment token](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#issue-a-short-lived-enrollment-token)).
+  A root token must not be used for enrollment. Also confirm the share
+  threshold and who else holds shares.
+
+## Next steps (updated 2026-12-17, revised 2026-12-21)
+
+Target state for s-01:
+
+- AGLNet VPN client at `172.16.255.11`; SSH only over the VPN again.
+- Enrolled in the HashiCorp Vault on gs-02 (hub PKI, Keycloak client secret,
+  center salt); hub enrollment and `safe-switch` driven from gs-02.
+- Admin password and Ansible secrets from the Ansible Vault (gc-06 until it moves).
+- LX-Annotate for the `university_hospital_wuerzburg` center (wheel mode, CPU
+  video encoding; s-01 has AMD graphics only).
+- Self-hosted CI runner in an isolated container ([CI](https://github.com/wg-lux/luxnix/blob/main/docs/ci.md#self-hosted-runner-on-s-01)).
+
+Steps marked **console** need someone at s-01. Record each step in the
+[deployment log](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-log.md).
+
+**Progress 2026-12-19:** steps 3–5 (VPN) are done; see the
+[action log](#action-log-2026-12-19-aglnet-enrollment). Only `check-connectivity`
+from step 5 is open. s-01 runs the build from PR #199, without LX-Annotate and
+the runner, so step 1 is next. The checkout is `~/luxnix`, the configured
+`configurationPath`.
+
+### Step 1. Activate the new s-01 configuration (console) — done 2026-12-19; LX-Annotate still blocked, see the action log
+
+The configuration with LX-Annotate and the runner container is on `prototype`
+once its pull request is merged. LAN SSH stays enabled.
+
+```bash
+cd ~/luxnix
+git fetch origin && git switch prototype && git pull --ff-only
+git status --short                      # must be empty
+nh os switch .
+systemctl --failed
+systemctl is-active lx-annotate.service
+systemctl status container@ci-runner    # "condition failed" is expected: no token yet
+```
+
+s-01's checkout follows `feature/s-01-aglnet-client`, which was merged and
+deleted (#199); the commands above move it to `prototype`. A stash named
+`s-01 log notes` (2026-12-19) holds local edits to this log; review it before
+dropping it. If LX-Annotate units fail, read them with
+`journalctl --namespace=lx-annotate -u <unit> -b` and stop here.
+
+### Step 1a. First LX-Annotate application master key (console) — prepared 2026-12-19, not run
+
+Decision 2026-12-19 (operator): s-01 gets its first application master key by hand.
+s-01 has never run LX-Annotate, so there is no existing key to restore. On boot-LUKS
+hosts the configuration refuses to generate one on purpose, so that a disk migration
+never replaces a key that encrypts existing data. The sops route
+([sops application secrets](https://github.com/wg-lux/luxnix/blob/main/docs/sops-application-secrets.md)) is not used yet. A
+documented first-key path is tracked in
+[issue #204](https://github.com/wg-lux/luxnix/issues/204).
+
+s-01 uses the boot-LUKS layout: `/etc/secrets/vault` and `/var/lib/lx-annotate` live
+directly on the encrypted root (`cryptroot`). The `luxnix-secrets` and `luxnix-app-storage`
+containers in the configuration only apply to the legacy container layout and are not
+created on this host.
+
+1. Check the preconditions. Stop if any check fails:
+
+   ```bash
+   findmnt -n -o SOURCE --target /etc/secrets/vault   # must be /dev/mapper/cryptroot
+   sudo test ! -e /etc/secrets/vault/lx_annotate_master_key && echo "no key yet"
+   sudo find /var/lib/lx-annotate -mindepth 1 -maxdepth 1 | head   # expect no application data
+   systemctl is-active lx-annotate.service       # must not be active
+   ```
+
+   If a key already exists, or `/var/lib/lx-annotate` holds data, do not create a key:
+   restore the existing one instead.
+
+2. Create the key with the same generator other hosts use automatically. It never
+   appears on screen or in shell history:
+
+   ```bash
+   sudo sh -c 'umask 077; openssl rand -base64 32 | tr -d "\n" > /etc/secrets/vault/.lx_annotate_master_key.new'
+   sudo chown endoreg-service-user:endoreg-service /etc/secrets/vault/.lx_annotate_master_key.new
+   sudo chmod 0600 /etc/secrets/vault/.lx_annotate_master_key.new
+   sudo mv -n /etc/secrets/vault/.lx_annotate_master_key.new /etc/secrets/vault/lx_annotate_master_key
+   sudo test ! -e /etc/secrets/vault/.lx_annotate_master_key.new && echo "key in place"
+   ```
+
+   `mv -n` never overwrites an existing key. If the last command prints nothing, a key
+   appeared in the meantime: stop and remove only the `.new` file.
+
+3. Check it without printing it:
+
+   ```bash
+   sudo stat -c '%U:%G %a %s' /etc/secrets/vault/lx_annotate_master_key   # endoreg-service-user:endoreg-service 600 44
+   sudo systemctl restart managed-secrets-setup.service
+   systemctl is-active managed-secrets-setup.service                       # active
+   ```
+
+4. Back up the key **before any real data is imported**. Losing it later makes the
+   encrypted application data unreadable. The documented `credential-backup` needs a
+   current boot plan; the path for s-01 is open in issue #204. Until it is backed up,
+   do not import patient data.
+
+5. Record the time, the result and the backup location (never the key) in this log and
+   in the [deployment log](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-log.md).
+
+### Step 2. Confirm s-01's host key and register it (console, then gc-06) — 2.1 and 2.2 done 2026-12-19 (PR #200)
+
+1. At the console: `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`.
+   It must show `SHA256:bkn5U2SjfJW0vEaxnYnDlodf/3tOJvcaeldbW1WfLKM`, the key
+   gc-06 sees over SSH. If not, stop: someone else answers on that address.
+2. Add `s-01,s-01.intern,172.16.255.11 ssh-ed25519 <key>` to
+   `conf/ssh-host-keys/known_hosts`
+   ([SSH host identity](https://github.com/wg-lux/luxnix/blob/main/docs/ssh-host-identity.md#register-a-new-machine)),
+   check it with `ssh-keygen -F s-01 -f conf/ssh-host-keys/known_hosts -l`,
+   and open a pull request. This also activates the host-key guard on s-01
+   (the build currently warns that it is inactive).
+3. Clean up on gc-06: `rm ~/.ssh/known_hosts.s-01-installer`,
+   `rm -r ~/.local/share/luxnix-s01-ssh-signing`,
+   `git worktree remove ~/dev/luxnix-s01-release`; move `~/s-01.yml` (it holds
+   the hardware UUID) to the custody stick or delete it.
+
+### Step 3. Create the VPN key and request (s-01) — done 2026-12-19
+
+The private key is made on s-01 and never leaves it. Do this before the CA
+owner signs anything:
+
+```bash
+cd ~/luxnix && devenv shell luxnix wizard network
+# 5  Join this machine to the VPN  →  1  request
+```
+
+This writes `/etc/openvpn/key.key` (stays) and `/etc/openvpn/s-01.req`. Send
+`s-01.req` and its printed SHA256 to the CA owner. Detailed commands:
+[AGLNet VPN certificates, step 2](aglnet-vpn-certificates.md#2-create-the-key-and-request-s-01).
+
+### Step 4. Where to copy the VPN files — done 2026-12-19
+
+You need three files. None of them is the private key.
+
+| File you receive | What it is | Copy to s-01 as | Final location (made by the wizard) |
+| --- | --- | --- | --- |
+| `s-01.crt` | s-01's certificate, signed by the CA from `s-01.req` | `~/crt.crt` | `/etc/openvpn/crt.crt` |
+| `ca.crt` | AGLNet CA certificate (`CN=agl-root`) | `~/ca.pem` | `/etc/openvpn/ca.pem` |
+| `tls.pem` | Shared TLS key of the VPN, from h-01 | `~/tls.pem` | `/etc/openvpn/tls.pem` |
+
+Copy them over SSH from gc-06 (LAN address until the VPN works):
+
+```bash
+scp s-01.crt admin@192.168.178.41:crt.crt
+scp ca.crt   admin@192.168.178.41:ca.pem
+scp tls.pem  admin@192.168.178.41:tls.pem
+```
+
+Then on s-01, stage them root-only and let the wizard install them:
+
+```bash
+sudo install -d -m 0700 -o root -g root /etc/openvpn/incoming
+for f in crt.crt ca.pem tls.pem; do sudo install -m 0600 -o root -g root ~/$f /etc/openvpn/incoming/$f; done
+rm ~/crt.crt ~/ca.pem ~/tls.pem
+cd ~/luxnix && devenv shell luxnix wizard network
+# 5  Join this machine to the VPN  →  2  install
+```
+
+Compare the printed CA SHA256 with
+`72:D4:25:9B:21:A9:FC:ED:D9:5B:52:E1:26:2E:33:69:46:0A:36:71:DF:F1:CD:55:CD:14:0B:CE:2C:CD:2C:7A`.
+The wizard refuses a certificate that does not match `key.key`.
+
+If you are handed a **private key** together with the certificate, it was
+created somewhere else. Do not install it: ask the CA owner to sign the
+request from step 3 instead. `tls.pem` is shared by the whole VPN; delete every
+temporary copy after use.
+
+On the VPN server, the address must be reserved before s-01 connects
+(h-01, wizard 6 → reserve; [step 4 of the guide](aglnet-vpn-certificates.md#4-reserve-the-address-h-01-vpn-server)).
+
+### Step 5. Enable the VPN client and connect (console) — done 2026-12-19, except 5.3
+
+1. In `ansible/inventory/host_vars/s-01.yml`, remove
+   `aglnet.client.enable: "lib.mkForce false"`, regenerate, evaluate and
+   build, then merge through a pull request.
+2. At the console, from the merged `prototype`: `nh os switch .`, then wizard
+   **5 → connect** and **7 → check** (pings `172.16.255.1`).
+3. From gc-06: `devenv shell check-connectivity s-01`.
+
+### Step 6. Prepare gs-02 and the inventory for s-01's hub enrollment (revised 2026-12-21)
+
+1. **Update gs-02 first** ([#213](https://github.com/wg-lux/luxnix/issues/213)):
+   checkout moved to `~/luxnix` on `prototype`, `safe-switch gs-02 --action boot`,
+   attended reboot with the storage passphrase and Vault unseal holders, then
+   the [restart checklist](https://github.com/wg-lux/luxnix/blob/main/docs/vault-maintainer-operations.md#after-a-host-or-service-restart).
+2. **Make s-01 a site without a GPU.** Preferred: split the site settings out of
+   `group_vars/gpu_client.yml` into a GPU-independent group (for example
+   `lx_annotate_site`, with `vault.client.hubSite.enable: "true"`), keep only
+   NVIDIA and NVENC in `gpu_client`, and point the playbooks, preflight and
+   wizard at the new group. Fallback: add s-01 to `gpu_client` and override the
+   NVIDIA, PRIME and NVENC settings in `host_vars/s-01.yml`.
+3. **Inventory for s-01** (one pull request, regenerated with Autoconf):
+   - `host_luxnix`: `vault.client.auth.deferUntilProvisioned: "true"` until the
+     bundle is installed, then `"false"`.
+   - `host_services`: `luxnix.lxAnnotateLocal.django.centerIdentitySalt: "true"`;
+     `luxnix.lxAnnotateLocal.django.keycloakSecretViaVault: "true"` (the secret
+     is in Vault, confirmed 2026-12-21).
+   - `host_vars/gs-02.yml`: add the receiver node
+     `{ nodeKey = "s-01"; role = "site_node"; centerKey = "university_hospital_wuerzburg";
+     sharedSecretFile = "/etc/secrets/vault/hub-pki/s-01-source-node-secret"; }`.
+   - Build both hosts; deploy gs-02 first, then s-01, from the same revision.
+4. **Ansible Vault part (gc-06, not blocking).** Import the s-01 admin password
+   typed at installation, then `validate-admin-passwords` must exit 0
+   ([controller workflow](https://github.com/wg-lux/luxnix/blob/main/docs/admin-passwords.md#controller-workflow)). Do not
+   run `vault-bootstrap` on gs-02 until #207 decides how `~/.lxv` moves.
+
+### Step 7. Hub enrollment from gs-02 (revised 2026-12-21)
+
+Run on gs-02 from the clean `prototype` checkout, following
+[Enroll a configured site](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#enroll-a-configured-site):
+
+```bash
+devenv shell vault-site-preflight s-01 --controller
+devenv shell check-connectivity s-01
+devenv shell check-connectivity gs-02
+# Vault custodian unseals if needed and hands over a 30-minute enrollment token
+devenv shell enroll-reachable-hub-sites --site s-01 --ask-sudo-password
+```
+
+Then on s-01:
+
+```bash
+sudo systemctl restart managed-secrets-setup.service
+sudo luxnix-vault-enrollment-status          # must print ready
+systemctl is-active lx-annotate.service
+sudo systemctl start lx-annotate-acceptance.service
+```
+
+Set `deferUntilProvisioned` back to `"false"` and switch again. Complete the
+[verification](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#verify) and
+[readiness record](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#readiness-record).
+Do not import patient data until the master key from step 1a is backed up.
+
+`sync-secrets --limit s-01` from the Ansible Vault controller (gc-06 today)
+follows when s-01 needs role secrets; it is no longer on the LX-Annotate path.
+
+### Step 8. SSH only over the VPN (gs-02)
+
+Remove `ssh.network.lanSources` from `host_vars/s-01.yml`, merge, then from
+gs-02: `devenv shell safe-switch s-01`. From now on s-01 is activated only
+this way. Check that `ssh admin@192.168.178.41` is refused and
+`ssh admin@172.16.255.11` works.
+
+### Step 9. Register the CI runner
+
+Follow [CI: self-hosted runner](https://github.com/wg-lux/luxnix/blob/main/docs/ci.md#self-hosted-runner-on-s-01).
+It needs a one-hour registration token from the repository settings and
+internet access, not the VPN, so it can also be done right after step 1.
 
 Context for all tasks: s-01 used to be the AGLNet OpenVPN server (`172.16.255.1`) and the
 gateway of the `L1` site network (`192.168.179.1`). That role moved to h-01 in a quick
 migration (`5c4207a8`, "Re-implement the h-01 Hetzner server migration"). The new s-01 is a
-different machine with a different purpose. It is a VPN **client** at `172.16.255.11`, and
-`aglnet.client` is still forced off in `host_vars/s-01.yml`. Every fact the inventory still
+different machine with a different purpose. It is a VPN **client** at `172.16.255.11`
+(enrolled 2026-12-19). Every fact the inventory still
 carries from the old s-01 must be checked before it is trusted. gs-02 becomes the controller.
 
 Rules that apply throughout (from `CLAUDE.md` and the linked docs):
@@ -139,49 +486,11 @@ Rules that apply throughout (from `CLAUDE.md` and the linked docs):
   `192.168.178.41`, but port 22 was dropped: the shared SSH module opens it only on the VPN
   interface (`tun0`), and `aglnet.client` is still off, so s-01 had no SSH path at all.
   `host_vars/s-01.yml` now sets `ssh.network.lanSources: ["192.168.178.0/24"]`, applied by a
-  rebuild at the s-01 console. gc-06's admin key is already authorized on s-01. Revert it after
-  task 5 (see `docs/tasks/todo.md`, "Revert s-01 LAN SSH"). Also seen: gs-01
+  rebuild at the s-01 console. gc-06's admin key is already authorized on s-01. Revert it in
+  step 8 (see `docs/tasks/todo.md`, "Revert s-01 LAN SSH"). Also seen: gs-01
   (`172.16.255.21`) was not reachable over the VPN from gc-06; h-01 and gs-02 were.
 
-### 1. Finish s-01 acceptance (s-01 console, gc-06)
-
-1. Cold boot s-01: unlock the disk, log in as `admin`, test `sudo`. Check
-   `cat /proc/cmdline` (no `resume=`), `swapon --show` (one `zram` device),
-   `systemctl --failed`, and note the LAN address with `ip -4 addr`.
-2. Read the permanent SSH host key at the console:
-   `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` and
-   `sudo cat /etc/ssh/ssh_host_ed25519_key.pub`. Never register the installer key
-   (`SHA256:d2Yw…`); it belonged to the live system only.
-3. Clean up on gc-06: `rm ~/.ssh/known_hosts.s-01-installer`,
-   `rm -r ~/.local/share/luxnix-s01-ssh-signing`, `git worktree remove ~/dev/luxnix-s01-release`.
-   Move `~/s-01.yml` (it contains the hardware UUID) to the custody stick or delete it.
-4. Store the custody stick again. It holds the admin hashes and both install journals.
-
-### 2. Prepare gs-02 as controller ([vault setup](https://github.com/wg-lux/luxnix/blob/main/docs/vault-setup.md#set-up-the-controller-vault), [admin passwords](https://github.com/wg-lux/luxnix/blob/main/docs/admin-passwords.md#controller-workflow))
-
-1. From gc-06 (on the VPN): `devenv shell check-connectivity gs-02`, then SSH to gs-02.
-2. On gs-02: use the durable deployment checkout (`~/dev/luxnix`). Fetch and check out
-   `feature/hetzner-h01-migration` at the pushed revision. The tree must be clean, with a
-   `.env` as in [Getting Started](https://github.com/wg-lux/luxnix/blob/main/docs/getting-started.md#start-on-bare-metal).
-3. Check custody: does `~/.lxv` exist, and is `~/.lxv.key` present and backed up? There is no
-   controller vault so far (the old one was on old s-01, which had an empty `~/.lxv`).
-   If none exists anywhere, create it once on gs-02:
-   `devenv shell vault-bootstrap --local-hostname gs-02` (synchronises the whole inventory).
-   Back up `~/.lxv.key` separately, offline. Never create a second vault elsewhere.
-4. Import the **same** s-01 admin password that was entered at installation. The controller
-   cannot recover it from the installer hash. Follow steps 2 to 4 of the controller workflow:
-   private password input, then `devenv shell vault-bootstrap --vault-dir ~/.lxv
-   --vault-key ~/.lxv.key --local-hostname gs-02 --skip-sync --admin-passwords <file>`, then
-   `devenv shell validate-admin-passwords --vault-dir ~/.lxv --vault-key ~/.lxv.key
-   --admin-passwords <file> --vault-id luxnix-master` (must exit 0), then export with
-   `--skip-sync --export`.
-5. Register the s-01 host key ([SSH host identity](https://github.com/wg-lux/luxnix/blob/main/docs/ssh-host-identity.md#register-a-new-machine)):
-   `devenv shell luxnix wizard --guide s-01`, add
-   `s-01,s-01.intern,172.16.255.11 ssh-ed25519 <key>` to `conf/ssh-host-keys/known_hosts`,
-   compare `ssh-keygen -F s-01 -f conf/ssh-host-keys/known_hosts -l` with the console value
-   from task 1.2, then commit.
-
-### 3. Clean up what the quick h-01 migration left behind (read-only first)
+### Background: what the quick h-01 migration left behind (read-only first)
 
 1. **Find the AGLNet CA.** Every signing step needs the existing EasyRSA PKI (`ca.crt`,
    `private/ca.key`, `issued/`, `reqs/`), run by its owner. The repository does not record
@@ -227,47 +536,6 @@ Rules that apply throughout (from `CLAUDE.md` and the linked docs):
      keycloak are on h-01).
    - Regenerate with `devenv tasks run autoconf:check` and `autoconf:generate`, then evaluate,
      build and commit.
-
-### 4. Enroll s-01 in AGLNet ([network architecture](https://github.com/wg-lux/luxnix/blob/main/docs/network-architecture.md#enroll-a-vpn-client))
-
-Command-by-command version: [AGLNet VPN certificates, step by step](aglnet-vpn-certificates.md).
-
-Order: request on s-01, sign at the CA, reserve on h-01, install on s-01, enable the client, then
-connect. The wizard checks that exactly one `openvpn_host` (h-01) matches `serviceHosts.openvpn`
-at `172.16.255.1`, and that `172.16.255.11` is reserved only once.
-
-1. **s-01**: clone the checkout to `~/dev/luxnix` (the configured `configurationPath`), at the
-   same revision as gs-02, with `.env`. Run `devenv shell luxnix wizard network`, option **5 →
-   request**. It creates `/etc/openvpn/key.key`, which stays on s-01, and `/etc/openvpn/s-01.req`.
-   Note the CSR SHA256.
-2. **CA owner**: back up the PKI. Stage the request as `<pki>/reqs/s-01.req`. Run the wizard,
-   option **6 → sign**, and compare the CSR SHA256 with s-01 through an independent channel.
-   The result is `<pki>/issued/s-01.crt`. Task 3.3 must be resolved first.
-3. **h-01**: needs a checkout of the same revision, because `reserve` runs locally on the server.
-   Stage `s-01.crt` in `/etc/openvpn/incoming` (directory root 0700, files root 0600), check the
-   CA fingerprint and the proposed `ifconfig-push 172.16.255.11`, then option **6 → reserve**
-   creates `/etc/openvpn/ccd/s-01`.
-4. **s-01**: stage the certificate as `crt.crt`, plus `ca.pem` and the shared `tls.pem` from the
-   VPN operator, in `/etc/openvpn/incoming`. Compare the CA SHA256 with h-01's, then option
-   **5 → install**.
-5. **Enable the client**: remove `aglnet.client.enable: "lib.mkForce false"` from
-   `host_vars/s-01.yml`, regenerate, evaluate and build s-01, then commit and push.
-6. **Activate at the s-01 console.** gs-02 cannot reach s-01 before the tunnel exists, so
-   safe-switch is not possible for this first activation. At the console, in the reviewed
-   checkout, run `sudo nixos-rebuild switch --flake .#s-01`. Then use wizard **5 → connect**
-   and **7** (check); the check pings `172.16.255.1`.
-7. **gs-02**: `devenv shell check-connectivity s-01`.
-
-### 5. After the tunnel works (gs-02)
-
-1. First managed secret sync, after task 2.4 has passed:
-   `devenv shell sync-secrets --limit s-01` (operator confirmation required).
-2. From now on, activate s-01 only with `devenv shell safe-switch s-01`
-   ([safe remote activation](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-guide.md#safe-remote-activation)).
-3. Update this log and the [first installation log](s-01-installation-steps.md) with the results.
-4. Separate follow-ups: the `python3 -B` fix for bytecode written into store paths, and the
-   failing test `test_shared_git_identity_changes_only_opted_in_homes`, which expects h-01 in
-   `group_home_git_maddonix`.
 
 ## Appendix: review findings from PR #167 (checked 2026-12-16)
 

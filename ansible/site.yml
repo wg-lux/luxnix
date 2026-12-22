@@ -11,12 +11,6 @@
   roles:
     - postgres_host_main
 
-- name: Deploy development access
-  hosts: gs-01, gs-02, gc-05, s-04
-  become: true
-  roles:
-    - dev_access
-
 - name: Configure Nginx hosts
   gather_facts: false
   hosts: nginx_host

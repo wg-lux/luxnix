@@ -20,21 +20,7 @@ host_services:
   luxnix.lxAnnotateLocal.django.enrollLegacyDefaultSalt: "true"
   luxnix.lxAnnotateLocal.django.sslCaCertificatePath: '"/var/lib/luxnix-vault-pki/ca.crt"'
   luxnix.lxAiLocal.runtime.protectedDataDir: '"/var/lib/lx-annotate/data"'
-  # Keep the hub broker host-local. The former shared broker on s-04 is not
-  # reachable, and plaintext Redis must not be exposed node-to-node.
-  luxnix.lxAnnotateLocal.runtime.externalServices.redisUrl: "null"
-  # The plaintext transport is accepted only because Redis binds exclusively
-  # to this host's loopback interface; application dispatch otherwise fails
-  # closed before the HLS backfill can start.
-  luxnix.lxAnnotateLocal.runtime.celeryBroker.secureTransportConfirmed: "lib.mkForce true"
-
-  # gs-02 has no verified encrypted filesystem for Redis persistence yet.
-  # Keep queue data in /run and rely on database-backed reconciliation after a
-  # broker/host restart. Durable AOF is permitted only after the encrypted
-  # mount prerequisite in docs/operations/gs-02-local-redis-broker.md.
-  'redis.servers."lx-annotate".appendOnly': "lib.mkForce false"
-  'redis.servers."lx-annotate".save': "lib.mkForce [ ]"
-  'redis.servers."lx-annotate".settings.dir': 'lib.mkForce "/run/redis-lx-annotate"'
+  # The host-local Redis broker in /run comes from the gpu_server group.
 
   # Central hub placement contract for protected processed-artifact storage.
   luxnix.hubStorage.hubClient.enable: "true"
@@ -83,14 +69,11 @@ host_services:
   # explicit CA-signed LX-Annotate certificate paths above remain authoritative
   # for the central-hub vhost.
   luxnix.lxSsl.enable: "true"
-  luxnix.lxAnnotateLocal.hub.state: '"central_hub"'
   luxnix.lxAnnotateLocal.hub.backup.enable: "true"
 
   # Use PostgreSQL running locally on gs-02.
-  # Secure hub-transfer receiver through Nginx and mTLS
-  luxnix.lxAnnotateLocal.hub.transferApi.enable: "true"
-  luxnix.lxAnnotateLocal.hub.transferApi.requireSecureTransport: "true"
-  luxnix.lxAnnotateLocal.hub.transferApi.requireMtls: "true"
+  # Secure hub-transfer receiver through Nginx and mTLS (hub mode and the
+  # transfer API switches come from the endoreg_central_hub group).
   luxnix.lxAnnotateLocal.hub.transferApi.mtlsMetaKey: '"HTTP_X_CLIENT_CERT_VERIFIED"'
   luxnix.lxAnnotateLocal.hub.transferApi.mtlsMetaValue: '"SUCCESS"'
   luxnix.lxAnnotateLocal.hub.transferApi.clientCaFile: '"/var/lib/lx-annotate/hub-pki/client-ca.pem"'
@@ -102,7 +85,6 @@ host_services:
 
   # Provision the receiver-side node ledger from the separately delivered
   # request secret. The plaintext secret is hashed by the application model.
-  luxnix.lxAnnotateLocal.hub.nodeProvisioning.enable: "true"
   luxnix.lxAnnotateLocal.hub.nodeProvisioning.nodes: '[
     { nodeKey = "gc-02"; displayName = "gc-02 site node"; role = "site_node";
       centerKey = "university_hospital_wuerzburg";
@@ -131,8 +113,6 @@ host_services:
     # sharedSecretFile = "/etc/secrets/vault/hub-pki/gc-01-source-node-secret"; }
     # { nodeKey = "gc-03"; displayName = "gc-03 site node"; role = "site_node";
     # sharedSecretFile = "/etc/secrets/vault/hub-pki/gc-03-source-node-secret"; }
-  # Explicit Django central-node setting
-  'luxnix.lxAnnotateLocal.django.extraSettings."IS_CENTRAL_NODE"': "lib.mkForce true"
 
   # Static LX package channel (lx-package-channel/1), an additional package
   # source next to shipped wheels and ZIP sharing. Site nodes fetch it with
@@ -144,9 +124,13 @@ host_services:
   luxnix.lxPackageChannel.certificateFile: '"/var/lib/luxnix-vault-pki/server.crt"'
   luxnix.lxPackageChannel.certificateKeyFile: '"/var/lib/luxnix-vault-pki/server.key"'
 
-ansible_roles:
-  - "dev_access"
-  - "nginx_host"
+  # Weekday sync of the org-wide "LX Ecosystem" GitHub Project from a pinned
+  # lx-ecosystem commit (docs/guides/ecosystem-board-sync.md). The token lives
+  # on the operator-unlocked secrets volume; the unit fails while it is absent.
+  luxnix.ecosystemBoardSync.enable: "true"
+  luxnix.ecosystemBoardSync.source.rev: '"4aa847319160c292ced2b699b6249a1181dee018"'
+  luxnix.ecosystemBoardSync.source.hash: '"sha256-AqdmzMclFuLi/eCul4gcSSiGObv+p6z6Au6DOTN2pzQ="'
+  luxnix.ecosystemBoardSync.tokenFile: '"/etc/secrets/vault/github_project_token"'
 
 host_luxnix:
   # Operator-approved anonymized-data exception. Retire only the app container;

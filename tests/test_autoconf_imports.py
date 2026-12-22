@@ -108,7 +108,7 @@ def test_system_import_fails_before_writing_partial_merged_vars(monkeypatch, tmp
             self.hostname = hostname
             self.ansible_group_names = ["active_clients"]
 
-        def init_ansible_role_names(self):
+        def validate_memberships(self):
             return None
 
     class Inventory:
@@ -173,7 +173,7 @@ def test_system_import_exports_only_the_configured_system_group(monkeypatch, tmp
             self.hostname = hostname
             self.ansible_group_names = groups
 
-        def init_ansible_role_names(self):
+        def validate_memberships(self):
             return None
 
     saved = {}

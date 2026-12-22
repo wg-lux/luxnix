@@ -66,6 +66,11 @@ def main() -> int:
         type=int,
         help="pytest's exit code; anything but 0 or 1 means the run is incomplete",
     )
+    parser.add_argument(
+        "--partial",
+        action="store_true",
+        help="the report covers one CI lane or shard; do not report baseline entries it did not run",
+    )
     args = parser.parse_args()
 
     if args.pytest_exit_code not in (None, 0, 1):
@@ -87,7 +92,7 @@ def main() -> int:
     new = sorted(failed - baseline.keys())
     known = failed & baseline.keys()
     now_passing = sorted(baseline[key] for key in baseline.keys() & passed)
-    stale = sorted(baseline[key] for key in baseline.keys() - every)
+    stale = [] if args.partial else sorted(baseline[key] for key in baseline.keys() - every)
 
     print(
         f"{len(every)} tests, {len(failed)} failed: {len(known)} known, "

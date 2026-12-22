@@ -23,7 +23,9 @@ def test_monitoring_configuration_is_typed_and_host_owned() -> None:
     assert "types.ints.between 1 5" in options
     assert options.count("types.ints.between 60 604800") == 2
     assert 'types.strMatching "[0-9a-f]{7,64}"' in options
-    assert 'environment.etc."lx-annotate/monitoring.json"' in config
+    assert (
+        '"lx-annotate/monitoring.json" = mkIf cfg.runtime.monitoring.enable'
+    ) in config
     assert "LX_ANNOTATE_MONITORING_CONFIG_FILE = monitoringConfigFile;" in environment
     assert (
         'builtins.hasAttr "LX_ANNOTATE_MONITORING_CONFIG_FILE" cfg.runtime.extraEnvironment'

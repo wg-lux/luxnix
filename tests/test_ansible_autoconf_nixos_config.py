@@ -134,7 +134,7 @@ def test_shared_git_identity_changes_only_opted_in_homes(tmp_path):
     values["group_home_cli"]["cli.programs.git.userName"] = "changed-in-test"
     identity.write_text(yaml.safe_dump(values))
     after = home_configs()
-    selected = {"gc-06", "gs-01", "gs-02", "s-01", "s-02", "s-03", "s-04"}
+    selected = {"gc-06", "gs-01", "gs-02", "s-01", "s-02"}
     assert before["h-01"] == after["h-01"]
     assert {host for host in before if before[host] != after[host]} == selected
     for host in selected:
@@ -215,10 +215,10 @@ def test_inventory_loader_reports_missing_file_without_assert(tmp_path):
 
 
 @pytest.mark.parametrize("section", ("roles", "services", "luxnix", "nixos"))
-def test_merged_host_vars_uses_group_role_host_precedence(section) -> None:
+def test_merged_host_vars_uses_group_then_host_precedence(section) -> None:
     merged = MergedHostVars(**{
         f"{layer}_{section}": {"service": {"source": layer, layer: True}}
-        for layer in ("group", "role", "host")
+        for layer in ("group", "host")
     })
     original = merged.model_dump()
 
@@ -226,7 +226,6 @@ def test_merged_host_vars_uses_group_role_host_precedence(section) -> None:
         "service": {
             "source": "host",
             "group": True,
-            "role": True,
             "host": True,
         }
     }
@@ -257,16 +256,13 @@ def test_merged_host_vars_exports_top_level_nixos_and_imports():
             "networking.firewall.allowedTCPPorts": [22],
             'boot.kernel.sysctl."net.core.rmem_max"': 8388608,
         },
-        role_nixos={
+        host_nixos={
             "networking.firewall.allowedTCPPorts": [22, 443],
             "programs.zsh.enable": True,
-        },
-        host_nixos={
             "nix.settings.max_jobs": '"auto"',
             "networking.hostName": '"gc-02"',
         },
         group_imports=["./group-module.nix", "./shared-module.nix"],
-        role_imports=["./role-module.nix"],
         host_imports=["./shared-module.nix", "./host-module.nix"],
     )
 
@@ -283,7 +279,6 @@ def test_merged_host_vars_exports_top_level_nixos_and_imports():
     assert exported["import_configs"] == [
         "./group-module.nix",
         "./shared-module.nix",
-        "./role-module.nix",
         "./host-module.nix",
     ]
 

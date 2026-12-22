@@ -17,7 +17,7 @@ def test_load_inventory_rejects_missing_file(tmp_path):
 
 def test_sync_secret_templates_uses_side_effect_helpers():
     inventory = MagicMock(spec=AnsibleInventory)
-    inventory.get_role_names.return_value = ["web"]
+    inventory.get_secret_role_names.return_value = ["web"]
     inventory.get_group_names.return_value = ["production"]
     inventory.get_hostnames.return_value = []
     vault = Vault(inventory=inventory)

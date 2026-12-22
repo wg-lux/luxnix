@@ -44,7 +44,30 @@ Order matters: make the checks trustworthy first, then require them.
   - `main`: the `protect-main` ruleset requires a pull request with 0 approvals
     and no checks; require the checks and one maintainer approval, matching
     BRANCHING.md.
-- [ ] **Self-hosted runner: decide only if hosted runners prove too small.**
+- [x] **Self-hosted runner on s-01, isolated container** (decided 2026-12-17):
+  `services.luxnix.ciRunner`, enabled on s-01, not registered yet. See
+  `docs/ci.md#self-hosted-runner-on-s-01`.
+- [ ] **First workflow on the s-01 runner**: NixOS VM tests or full system
+  builds, `push` and same-repository pull requests only, after the runner is
+  registered and "Require approval for all outside collaborators" is checked.
+- [ ] **Second runner on gs-01** for redundancy, same module, once gs-01 is
+  reachable over the VPN again.
+- [ ] **Runner registration token is placed by hand.** The controller vault only
+  generates passwords; it cannot store tokens issued by GitHub. Decide whether
+  such secrets go to sops-nix (`docs/sops-application-secrets.md`) or to a new
+  external secret type in the vault.
+- [ ] **Hub site defaults without NVIDIA.** `group_vars/gpu_client.yml` mixes
+  hub transfer defaults (Vault AppRole, mTLS, node provisioning, tunnel) with
+  NVIDIA settings, and `enroll_reachable_hub_sites.yml`,
+  `deliver_hub_enrollment.yml`, `rotate_hub_enrollment.yml`,
+  `scripts/vault/site_enrollment_preflight.py` and the wizard expect
+  `gpu_client`. Move the transfer defaults into a GPU-independent group and
+  update those consumers, so s-01 (AMD graphics) can send to the gs-02 hub.
+  Generated output of the existing gc-* hosts must stay identical.
+
+Earlier notes on the runner decision:
+
+- [x] **Self-hosted runner: decide only if hosted runners prove too small.**
   The matrix above should fit GitHub's hosted runners. A self-hosted runner is
   worth it later for full system builds or NixOS VM tests. Constraints if we do
   it:
@@ -57,7 +80,9 @@ Order matters: make the checks trustworthy first, then require them.
   - Candidates: s-01 (primary) and gs-01 (redundancy), only if neither carries
     production secrets; otherwise a dedicated machine.
 
-- [ ] **URGENT — decide: should encrypted-storage checks block guarded services?**
+- [x] **Decided 2026-12-20 (Thomas): encrypted-storage checks block guarded services again.**
+  Restored `requires` in the follow-up PR to issue #174; run the VM test below on a KVM host before deploying.
+  Original note:
   [Issue #174](https://github.com/wg-lux/luxnix/issues/174), assigned to maxhild.
   `183acbd8` ("gate relaxation", 2026-12-04) changed the checks from `requires`
   to `wants`, so a guarded service now starts even when its storage check
@@ -80,8 +105,8 @@ Order matters: make the checks trustworthy first, then require them.
   fresh-SSH acknowledgement, never a plain switch), with its risk entry in
   `devenv/commands.yml`. Then remove or replace the unused handlers in
   `ansible/roles/managed/handlers/main.yml` and update the guard test.
-- [ ] Copy the changed luxnix paragraph of BRANCHING.md to the other eight
-  wg-lux repositories (the copies must stay identical).
+- [x] BRANCHING.md is now the hub's canonical copy in every repository; the
+  luxnix release convention (date tags) lives in `docs/best-practices.md`.
 - [x] First `prototype` → `main` release: `v2026.12.17` (#172, 2026-12-17); the old
   "Unreleased — 2026-11-02" heading is renamed.
 
@@ -96,6 +121,33 @@ Order matters: make the checks trustworthy first, then require them.
   SSH outside the VPN; every build of s-01 prints a warning while it is set.
   Keep the `services.ssh.network.lanSources` option for the next bootstrap,
   or remove it if no host uses it.
+
+## Checkout locations (sweep 2026-12-19)
+
+Hosts default to `/home/admin/luxnix`
+([best practices](../best-practices.md#where-the-luxnix-checkout-lives)). The
+reachable hosts that differ:
+
+- [ ] **gc-05** and **gs-02**: the checkout is in `~/dev/luxnix` (branch
+  `lx-annotate_ollama`), and `~/luxnix` is missing, so `nh` without a path
+  fails. Decision 2026-12-19: **move the checkout to `~/luxnix`**, keeping the
+  inventory default. Both copies hold local work (gc-05: 7 unpushed commits
+  and 6 stashes; gs-02: 2 stashes and a second worktree), so move them rather
+  than re-clone, after agreeing on it with whoever works there:
+
+  ```bash
+  mv ~/dev/luxnix ~/luxnix && cd ~/luxnix
+  git worktree repair                       # re-links worktrees after the move
+  sed -i "s|^WORKING_DIR=.*|WORKING_DIR=$HOME/luxnix|" .env
+  rm -rf .devenv .direnv                    # cached absolute paths; rebuilt on next use
+  ```
+
+  For gs-02 this settles the controller-checkout question in #177.
+- [ ] **h-01**: runs a generation built from `~/lx-production` (branch
+  `server-migration`) and has no `~/luxnix`. Clone `~/luxnix` before the
+  rebuild from `prototype` (#193, task 8).
+- [ ] Hosts not reachable over the VPN during the sweep: c-01, gc-01–04,
+  gc-07–10, gs-01, s-02–s-04.
 
 ## Branches
 

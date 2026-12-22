@@ -2,13 +2,18 @@
 ---
 template_name: "main"
 
-ansible_roles:
-  - postgres_host_main
-  - nginx_host
-  - keycloak_host
-  - ssl_cert
+# The main PostgreSQL play in site.yml targets s-02 by name; its password
+# secret is listed here because no inventory group carries that role.
+extra_secret_names:
+  - "SCRT_roles_system_password_postgres_host_main_password"
 
 host_roles:
+  # Former postgres_host_main and keycloak_host role values (s-02 era).
+  postgres.main.enable: "true"
+  keycloakHost.enable: "true"
+  keycloakHost.adminInitialPassword: '"admin"'
+  nginxHost.keycloak.enable: "true"
+  nginxHost.nextcloud.enable: "true"
   # Public DNS for *.endo-reg.net resolves to this ingress, so GLM terminates
   # here and proxies over the VPN to the llama.cpp server on gs-02.
   nginxHost.glm52.enable: "true"

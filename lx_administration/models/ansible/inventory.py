@@ -58,6 +58,36 @@ def _unique_names(names: list[str]) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+# Nix configuration sections that only groups and hosts may declare.
+_NIX_SECTION_SUFFIXES = ("luxnix", "roles", "services", "nixos", "imports")
+_REMOVED_ROLE_MEMBERSHIP = "ansible_roles"
+ROLE_PASSWORD_FILENAME_VAR = "role_password_filename"
+
+
+def _reject_role_membership(variables: ConfigMapping, source: str) -> None:
+    """Fail loudly on the retired per-host role list."""
+    if _REMOVED_ROLE_MEMBERSHIP in variables:
+        raise ValueError(
+            f"{source} declares ansible_roles, which is no longer supported: "
+            "add the host to the hosts.ini group named after the role instead"
+        )
+
+
+def _reject_role_nix_sections(variables: ConfigMapping, source: str) -> None:
+    """Ansible roles deliver secrets and files; Nix values belong to groups."""
+    sections = sorted(
+        name
+        for name in variables
+        if name.startswith("role_")
+        and name.removeprefix("role_") in _NIX_SECTION_SUFFIXES
+    )
+    if sections:
+        raise ValueError(
+            f"{source} declares Nix configuration ({', '.join(sections)}); "
+            "use group_* or host_* sections in the matching group_vars or host_vars file"
+        )
+
+
 def _membership_names(
     variables: ConfigMapping,
     option: str,
@@ -74,7 +104,6 @@ class AnsibleInventoryHost(BaseModel):
     ansible_host: str | None = ""
     hostname: str | None
     ansible_group_names: list[str] = Field(default_factory=list)
-    ansible_role_names: list[str] = Field(default_factory=list)
     extra_secret_names: list[str] = Field(default_factory=list)
     extra_user_names: list[str] = Field(default_factory=lambda: ["dev"])
     subnet: str | None = None
@@ -121,10 +150,8 @@ class AnsibleInventoryHost(BaseModel):
     def update_facts(self, facts: AnsibleFactsModel):
         self.facts = facts
 
-    def init_ansible_role_names(self):
-        self.ansible_role_names = _membership_names(
-            self.vars, "ansible_roles", f"host {self.hostname}"
-        ).copy()
+    def validate_memberships(self) -> None:
+        _reject_role_membership(self.vars, f"host {self.hostname}")
 
 
 class AnsibleInventoryGroup(BaseModel):
@@ -283,62 +310,54 @@ class AnsibleInventory(BaseModel):
     def get_role_names(self):
         return [role.name for role in self.roles]
 
+    def get_secret_role_names(self) -> list[str]:
+        """Roles that read their own system password.
+
+        A role declares this with ``<role>_password_filename`` in its vars,
+        which the loader normalizes to ``role_password_filename``.
+        """
+        return [
+            role.name
+            for role in self.roles
+            if ROLE_PASSWORD_FILENAME_VAR in (role.vars or {})
+        ]
+
     def get_hostnames(self):
         return [host.hostname for host in self.all]
 
     def get_group_names(self):
         return [group.name for group in self.groups]
 
-    def _expand_membership_names(
-        self,
-        group_names: list[str],
-        role_names: list[str],
-    ) -> tuple[list[str], list[str]]:
-        """Resolve transitive group and role memberships in precedence order."""
+    def _expand_group_names(self, group_names: list[str]) -> list[str]:
+        """Resolve transitive group memberships in precedence order."""
         expanded_groups = _unique_names(group_names)
-        expanded_roles = _unique_names(role_names)
 
         while True:
             discovered_groups = list(expanded_groups)
-            discovered_roles = list(expanded_roles)
 
             for current_group_name in expanded_groups:
                 variables = self.get_group_by_name(current_group_name).vars
                 source = f"group {current_group_name}"
+                _reject_role_membership(variables, source)
                 discovered_groups.extend(
                     _membership_names(variables, "ansible_groups", source)
-                )
-                discovered_roles.extend(
-                    _membership_names(variables, "ansible_roles", source)
-                )
-
-            for current_role_name in expanded_roles:
-                variables = self.get_role_by_name(current_role_name).vars or {}
-                source = f"role {current_role_name}"
-                discovered_groups.extend(
-                    _membership_names(variables, "ansible_groups", source)
-                )
-                discovered_roles.extend(
-                    _membership_names(variables, "ansible_roles", source)
                 )
 
             next_groups = _unique_names(discovered_groups)
-            next_roles = _unique_names(discovered_roles)
-            if next_groups == expanded_groups and next_roles == expanded_roles:
-                return expanded_groups, expanded_roles
+            if next_groups == expanded_groups:
+                return expanded_groups
 
             expanded_groups = next_groups
-            expanded_roles = next_roles
 
     def export_merged_host_vars(self, hostname: str) -> ConfigMapping:
+        """Merge group vars in hosts.ini precedence order, then host vars."""
         host = self.get_host_by_name(hostname)
         assert host, f"No host found with name {hostname}"
+        host.validate_memberships()
 
-        group_names, role_names = self._expand_membership_names(
+        group_names = self._expand_group_names(
             host.ansible_group_names
-            + _membership_names(host.vars, "ansible_groups", f"host {hostname}"),
-            host.ansible_role_names
-            + _membership_names(host.vars, "ansible_roles", f"host {hostname}"),
+            + _membership_names(host.vars, "ansible_groups", f"host {hostname}")
         )
 
         group_vars: ConfigMapping = {}
@@ -346,14 +365,9 @@ class AnsibleInventory(BaseModel):
             group = self.get_group_by_name(group_name)
             group_vars = deep_update(group_vars, group.vars)
 
-        role_vars: ConfigMapping = {}
-        for role_name in role_names:
-            role = self.get_role_by_name(role_name)
-            role_vars = deep_update(role_vars, role.vars or {})
-
-        merged_vars = deep_update(group_vars, role_vars)
-        merged_vars = deep_update(merged_vars, host.vars)
-
+        merged_vars = deep_update(group_vars, host.vars)
+        # The role layer is gone: a role_* Nix section here would be dropped.
+        _reject_role_nix_sections(merged_vars, f"host {hostname} (group or host vars)")
         return merged_vars
 
     def validate_inventory(self) -> None:
@@ -456,12 +470,6 @@ class AnsibleInventory(BaseModel):
         host.ansible_group_names.append(group_name)
         host.ansible_group_names = _unique_names(host.ansible_group_names)
 
-    def add_role_to_host(self, host_name: str, role_name: str):
-        host = self.get_host_by_name(host_name)
-        assert host, f"No host found with name {host_name}"
-        host.ansible_role_names.append(role_name)
-        host.ansible_role_names = _unique_names(host.ansible_role_names)
-
     def load_roles(self, ansible_root_dir: Path):
         roles_dir = ansible_root_dir / "roles"
 
@@ -474,6 +482,7 @@ class AnsibleInventory(BaseModel):
             else:
                 files_list = []
                 vars_dict = {}
+            _reject_role_nix_sections(vars_dict, f"role {role}")
             files_as_str = [str(p) for p in files_list]
             roles.append(
                 AnsibleInventoryRole(name=role, files=files_as_str, vars=vars_dict)
@@ -490,6 +499,7 @@ class AnsibleInventory(BaseModel):
             self.add_role_by_name(role_name)
             role = self.get_role_by_name(role_name)
             assert isinstance(vars, dict)
+            _reject_role_nix_sections(vars, f"role {role_name}")
             role.vars = deep_update(role.vars or {}, vars)
 
     def load_group_vars(self, ansible_inventory_dir: Path):

@@ -5,7 +5,7 @@ import pytest
 from nix_eval_helpers import eval_json
 
 
-@pytest.mark.parametrize("host", ["s-01", "s-02"])
+@pytest.mark.parametrize("host", ["s-02"])
 def test_boot_storage_without_annotate_has_no_application_key(host):
     assert eval_json(
         """
@@ -20,7 +20,13 @@ def test_boot_storage_without_annotate_has_no_application_key(host):
 
 
 @pytest.mark.parametrize(
-    "host,layout", [("gc-02", "boot-luks"), ("gc-10", "boot-luks"), ("gc-10", "legacy-containers")]
+    "host,layout",
+    [
+        ("gc-02", "boot-luks"),
+        ("gc-10", "boot-luks"),
+        ("gc-10", "legacy-containers"),
+        ("s-01", "boot-luks"),
+    ],
 )
 def test_storage_layout_is_owned_by_luxnix(host, layout):
     state = eval_json(
@@ -49,7 +55,7 @@ def test_storage_layout_is_owned_by_luxnix(host, layout):
     assert state["path"] in state["mounts"]
     assert not state["ownsUnlock"]
     assert state["failures"] == []
-    assert "luxnix-storage-check-lx-annotate.service" in state["wants"]
+    assert "luxnix-storage-check-lx-annotate.service" in state["requires"]
     if layout == "boot-luks":
         assert "-.mount" in state["bindsTo"]
         assert set(state["bindsTo"]) <= set(state["requires"])

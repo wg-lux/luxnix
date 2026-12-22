@@ -45,7 +45,10 @@ def contracts():
       in {
         client = inspect base;
         gpuHub = inspect flake.nixosConfigurations.gs-02;
-        remoteHub = inspect flake.nixosConfigurations.s-04;
+        # A hub that uses an external database (the former s-04 shape).
+        remoteHub = inspect (flake.nixosConfigurations.gs-01.extendModules {
+          modules = [{ services.luxnix.lxAnnotateLocal.hub.state = "central_hub"; }];
+        });
         remoteGpu = inspect flake.nixosConfigurations.gs-01;
         gc02 = inspect flake.nixosConfigurations.gc-02;
         direct = inspect (extend ({lib,...}: {

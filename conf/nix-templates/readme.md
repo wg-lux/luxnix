@@ -35,14 +35,19 @@ Section names are preserved except for `editors`, which maps to `programs`.
 
 ## System option namespaces
 
-- `group_roles`, `role_roles`, and `host_roles` populate `roles`.
-- `group_services`, `role_services`, and `host_services` populate `services`.
-- `group_luxnix`, `role_luxnix`, and `host_luxnix` populate `luxnix`.
-- `group_nixos`, `role_nixos`, and `host_nixos` populate top-level NixOS
-  options such as `boot.*`, `networking.*`, `hardware.*`, `nix.*`,
-  `programs.*`, `systemd.*`, and `users.*`.
-- `group_imports`, `role_imports`, and `host_imports` append raw Nix import
-  expressions to `imports`.
+- `group_roles` and `host_roles` populate `roles`.
+- `group_services` and `host_services` populate `services`.
+- `group_luxnix` and `host_luxnix` populate `luxnix`.
+- `group_nixos` and `host_nixos` populate top-level NixOS options such as
+  `boot.*`, `networking.*`, `hardware.*`, `nix.*`, `programs.*`,
+  `systemd.*`, and `users.*`.
+- `group_imports` and `host_imports` append raw Nix import expressions to
+  `imports`.
+
+Host membership comes only from `ansible/inventory/hosts.ini` groups, merged in
+section order (later groups win), then host variables. Ansible roles under
+`ansible/roles/` deliver secrets and files; autoconf rejects Nix sections in
+role variables and the retired per-host `ansible_roles` list.
 
 Keep `roles.*`, `services.*`, and `luxnix.*` in their dedicated namespaces to
 avoid duplicate top-level attribute sets in generated files.

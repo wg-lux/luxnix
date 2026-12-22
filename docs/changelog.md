@@ -1,5 +1,77 @@
 # Operator change notes
 
+## Unreleased
+
+- **A hanging flake evaluation no longer blocks CI for 45 minutes.** Every
+  `nix eval` in `scripts/flake-eval.py` is limited to 5 minutes and restarted
+  once. Listing the flake outputs had no limit and hung on `main` on
+  2026-12-21. See [CI](ci.md#flake-evaluation).
+- **Wildcard certificate renewal is guarded.** `devenv shell
+  deploy-wildcard-certificate` checks a renewed `*.endo-reg.net` chain and key,
+  then replaces them one host at a time, keeps `.prev` copies, restores them
+  automatically when nginx or Keycloak do not come back, and fails if OpenVPN
+  restarts. Hosts with file-backed nginx TLS fail a daily
+  `nginx-certificate-expiry-check` 30 days before expiry
+  ([issue #182](https://github.com/wg-lux/luxnix/issues/182),
+  [guide](guides/wildcard-certificate-renewal.md)).
+- **Encrypted-storage checks block guarded services again.** Since the
+  2026-12-04 gate relaxation a guarded service started even when its storage
+  check failed, for example on a plaintext mount in place of the encrypted one.
+  Guarded services now `require` their check again, so they stay stopped and the
+  migration's final check blocks on the failure
+  ([issue #174](https://github.com/wg-lux/luxnix/issues/174)).
+- **One worktree per agent session.** `devenv shell agent-worktree <branch>`
+  (or `scripts/agent-worktree.sh`) creates a Git worktree and writes the `.env`
+  that `devenv shell` needs there. Agents must not switch branches in a shared
+  checkout ([issue #226](https://github.com/wg-lux/luxnix/issues/226),
+  [agent context](agent_context.md#one-worktree-per-session)).
+- **CI in about 10 minutes.** Tests that start `nix eval` run in six Nix
+  shards with a per-shard store cache; the rest run in a fast lane, and
+  documentation-only pull requests skip the Nix lanes
+  ([PR #210](https://github.com/wg-lux/luxnix/pull/210)). The required
+  `coordinator` check now reports on every pull request and skips its Nix steps
+  when the coordinator and flake inputs are untouched
+  ([PR #224](https://github.com/wg-lux/luxnix/pull/224)). See
+  [continuous integration](ci.md).
+- **main moves daily.** The Daily promotion workflow fast-forwards `main` to the
+  newest `prototype` commit whose checks passed; releases are `v<X.Y.Z>` tags
+  only, and the LX-Annotate fleet release runs only when started by hand with a
+  reviewed plan digest ([PR #201](https://github.com/wg-lux/luxnix/pull/201),
+  [BRANCHING.md](https://github.com/wg-lux/luxnix/blob/main/BRANCHING.md)).
+- **Dependency updates go to prototype.** Dependabot security PRs against
+  `main` were replaced by bundled fixes and weekly grouped updates against
+  `prototype` ([PR #216](https://github.com/wg-lux/luxnix/pull/216)).
+- **wg-lux-mcp uses MCP 2.4.** MCP 2.2 and newer hide exception messages from
+  clients; rejected requests (unknown repository, unsafe path, bad argument,
+  unresolved feature) are now raised as `ToolError` so clients still see why
+  ([PR #217](https://github.com/wg-lux/luxnix/pull/217)).
+- **NixOS 26.11.** `nixpkgs`, `home-manager` and `nixvim` follow the 26.11
+  release branches. Hosts keep the systemd initrd they already used (26.11
+  removed the scripted one). Nextcloud's admin account is now created by
+  `nextcloud-admin-user.service`, `s-03` moves to Garage 2, and `lx-cluster`
+  is built with Go 1.26.12, which has the stdlib fixes `govulncheck` asked for. See
+  [the 26.11 upgrade status](nixos-version-bump.md#2611-upgrade-status).
+- **gs-02 builds again.** The package channel's nginx location for package
+  archives used an unquoted regex with `{64}`, which nginx reads as a block
+  start. The build check (`nginx -t`) rejected gs-02's configuration before
+  activation. The regex is now quoted.
+- **One checkout path per host.** On gc-06 and gc-02, `nh` and the system
+  `NH_FLAKE` pointed to `/home/admin/luxnix`, which does not exist there; only
+  the Home Manager variables pointed to the real checkout in `~/dev/luxnix`.
+  Both hosts now declare `/home/admin/dev/luxnix` on the NixOS side too, and a
+  host fails to evaluate when its NixOS and Home Manager checkout paths
+  disagree. On c-01, `client-user`'s `LUXNIX_FLAKE` now points to the admin's
+  checkout. See
+  [where the checkout lives](best-practices.md#where-the-luxnix-checkout-lives).
+- **s-01 runs LX-Annotate** for the `university_hospital_wuerzburg` center
+  (wheel mode, CPU video encoding; NVIDIA PRIME stays off) once it is switched.
+  Hub transfer follows later; see the
+  [s-01 plan](guides/s-01-ssh-deployment-log.md#next-steps-updated-2026-12-17).
+- **Self-hosted CI runner** (`services.luxnix.ciRunner`): a GitHub Actions
+  runner in an isolated NixOS container, enabled on s-01. It starts only after
+  a one-time registration token is placed; no workflow uses it yet. See
+  [continuous integration](ci.md#self-hosted-runner-on-s-01).
+
 ## 2026-12-17 (hotfix) — LX-Annotate 1.9.4, Claude Code 2.1.332, Proton and Obsidian
 
 - **LX-Annotate 1.9.4 is the default wheel** for every host in wheel mode, and

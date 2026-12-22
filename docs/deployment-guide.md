@@ -184,22 +184,28 @@ remote reachability, actual driver and application evidence separately.
 | Activate the machine you are sitting at | [Best practices: activate the machine you are sitting at](best-practices.md#workflow-activate-the-machine-you-are-sitting-at) |
 | Activate one remote machine | [Safe remote activation](#safe-remote-activation) |
 | Roll out one reviewed revision to all reachable clients | [Release to reachable machines](#release-to-reachable-machines) |
-| Upgrade the central servers | [Upgrading the central servers](#upgrading-the-central-servers-h-01-and-s-02) |
+| Upgrade the central server | [Upgrading the central server](#upgrading-the-central-server-h-01) |
 | Update an LX-Annotate host | [Updating an existing LX-Annotate host](#updating-an-existing-lx-annotate-host) |
 | Install a new machine | [Add a new host](#add-a-new-host) |
 | A switch failed | [Best practices: find out why a switch failed](best-practices.md#workflow-find-out-why-a-switch-failed) |
 
 Record every activation in the [deployment log](deployment-log.md).
 
-## Upgrading the central servers (h-01 and s-02)
+## Upgrading the central server (h-01)
 
-h-01 is the AGLNet OpenVPN server (`172.16.255.1`) since 2026-12-16; s-01 is
-now a VPN client and no longer belongs to this procedure.
+h-01 is the AGLNet OpenVPN server (`172.16.255.1`) since 2026-12-16. Its
+inventory also assigns it the public Nginx ingress, Keycloak and the Keycloak
+PostgreSQL database. s-01 is
+now a VPN client and no longer belongs to this procedure. s-02, s-03 and s-04
+are not physically present; their inventory is kept only as a reference (see
+the note in `ansible/inventory/hosts.ini`). Add a host back to this procedure
+only after it has been reinstalled.
 
-Schedule separate console windows (the Hetzner console for h-01). Keep the VPN
-on `h-01` available while upgrading `s-02` first. If `s-02` is unreachable, check the provider console,
-instance identity, public ingress target and authoritative Keycloak database
-before powering it on. Public DNS and a working login page cannot identify the
+Keep the Hetzner console for h-01 open. Every VPN client loses the tunnel while
+h-01 reboots, so schedule the upgrade and keep console access to the machines
+you need. If h-01 is unreachable, check the provider console, instance
+identity, public ingress target and authoritative Keycloak database before
+powering it on. Public DNS and a working login page cannot identify the
 backend. Keep a superseded instance offline.
 
 1. From the reviewed release checkout, evaluate and build each host locally.
@@ -211,16 +217,15 @@ backend. Keep a superseded instance offline.
    of USB and locate any [legacy containers](legacy-storage-recovery.md).
    Preserve their contents before changing mounts. Skip root conversion on LUKS2.
 3. Keep encrypted off-host backups of the LUKS headers, VPN keys and secrets.
-   Include PostgreSQL roles and the Keycloak database on `s-02`. Test restoration
+   Include PostgreSQL roles and the Keycloak database on `h-01`. Test restoration
    in isolation. Verify the [terminology token and TLS prerequisites](guides/lx-terminology.md)
    before starting that service.
 4. Confirm the target address and scope with the operator. Follow
-   [safe remote activation](#safe-remote-activation) for one host at a time,
-   using `--action boot`. Retain the previous generation and console access.
+   [safe remote activation](#safe-remote-activation), using `--action boot`. Retain the previous generation and console access.
    A live-switch watchdog cannot recover a failed disk unlock.
 5. After an attended reboot, check storage, failed units and a fresh SSH login.
-   Verify Keycloak login and database continuity on `s-02`, then test VPN
-   connectivity from a separate client after upgrading `h-01`. If boot fails,
+   Verify Keycloak login and database continuity on `h-01`, then test VPN
+   connectivity from a separate client. If boot fails,
    select the previous compatible generation at the console. Rolling back a
    generation leaves database changes in place.
 
@@ -467,15 +472,16 @@ required reviewers and main-only deployments. Set its `LUXNIX_CHECKOUT`
 variable to the absolute durable checkout at the dispatch commit. Provision
 Devenv, pinned SSH trust, noninteractive sudo and private runner logs on the
 controller. Use a dedicated clean main branch tracking the trusted LuxNix
-origin with read-only fetch access. Merge the reviewed wheel URL and hash
-alone. Mixed changes require a separate manual plan. Both planning and
-application use the protected environment. Keep required reviews enabled.
-**LX-Annotate fleet release** fast-forwards that checkout and plans under
-production protection. Review the printed targets and plan digest before
-approving apply, including the responsibility for separate data reconciliation.
-A newer main or changed plan stops apply. A failed host rolls back individually.
-For manual recovery or offline hosts, dispatch on main with the digest blank,
-then dispatch at the same commit with the reviewed digest.
+origin with read-only fetch access. Both planning and application use the
+protected environment. Keep required reviews enabled.
+**LX-Annotate fleet release** starts only by manual dispatch on `main`. A push
+never starts it, because `main` is fast-forwarded daily by the promotion
+routine and may carry many reviewed changes at once. Dispatch with the digest
+blank to fast-forward the checkout and plan under production protection.
+Review the printed targets and plan digest, including the responsibility for
+separate data reconciliation, then dispatch at the same commit with the
+reviewed digest to apply. A newer main or changed plan stops apply. A failed
+host rolls back individually.
 
 ## Updating an existing LX-Annotate host
 

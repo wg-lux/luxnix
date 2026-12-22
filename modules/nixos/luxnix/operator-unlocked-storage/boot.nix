@@ -555,7 +555,6 @@ in
             "tries=0"
           ];
           systemd = {
-            enable = true;
             initrdBin = [ pkgs.cryptsetup ];
             storePaths = [
               (lib.getExe rootDevice)
@@ -652,9 +651,9 @@ in
                 wantedBy = lib.mkForce [ ];
               })
               {
-                # Recommend, do not block: a failed check stays visible in
-                # systemctl --failed and the journal, but the service still starts.
-                wants = [ "${check name}.service" ];
+                # Fail closed: a guarded service never starts on unverified or
+                # wrong storage (issue #174).
+                requires = [ "${check name}.service" ];
                 after = [ "${check name}.service" ];
                 environment = lib.optionalAttrs (builtins.elem name plaintextSecretServices) plaintextSecretEnvironment;
               }

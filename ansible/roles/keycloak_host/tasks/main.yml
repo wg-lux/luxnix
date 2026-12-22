@@ -15,7 +15,7 @@
   become: true
   become_user: root
   changed_when: false
-  no_log: false
+  no_log: true
 
 - name: Set PostgreSQL password for keycloak user
   community.postgresql.postgresql_user:
@@ -24,4 +24,4 @@
     state: present
   become: true
   become_user: postgres
-  no_log: false
+  no_log: true

@@ -20,8 +20,6 @@ let
     "gs-02"
     "s-01"
     "s-02"
-    "s-03"
-    "s-04"
   ];
   developerAccessHosts = [
     "gc-04"
@@ -30,7 +28,6 @@ let
     "gc-10"
     "gs-01"
     "gs-02"
-    "s-04"
   ];
   baselineHosts = [
     "c-01"
@@ -40,7 +37,6 @@ let
     "gc-08"
     "s-01"
     "s-02"
-    "s-03"
   ];
   registryHosts = [
     "gc-02"

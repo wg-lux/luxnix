@@ -381,7 +381,7 @@ Planned improvements for automatic GPU configuration:
 
 ## See Also
 
-- [Virtualization Guide](../virtualization/readme.md) - GPU passthrough with VFIO
+- [Virtualization Guide](virtualization/readme.md) - GPU passthrough with VFIO
 - [NixOS Hardware Configuration](https://nixos.org/manual/nixos/stable/index.html#sec-gpu)
 - [Nvidia on NixOS](https://nixos.wiki/wiki/Nvidia)
 - [AMD GPU on NixOS](https://nixos.wiki/wiki/AMD_GPU)

@@ -36,6 +36,11 @@ The result looks like `HOME_DIR=/home/<user>` and
 `.env` with exactly these two values on every shell entry (see `enterShell` in
 `devenv.nix`), so optional keys added to `.env` by hand do not persist.
 
+A new `git worktree` has no `.env` of its own, so `devenv shell` fails there
+until one exists. Create worktrees with `devenv shell agent-worktree <branch>`
+(or `scripts/agent-worktree.sh <branch>`), which writes it; see
+[one worktree per session](./agent_context.md#one-worktree-per-session).
+
 secretspec's `require_reason` policy (default: agents) refuses non-interactive
 and agent access until a reason is given. Agents and automation set
 `SECRETSPEC_REASON` per command, for example

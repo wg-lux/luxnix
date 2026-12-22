@@ -151,11 +151,12 @@ playbooks that use them:
 | `managed` | Hosts that receive the Ansible managed-host baseline (`ansible/site.yml`). |
 | `operator_unlocked_secrets` | Hosts with operator-unlocked encrypted storage for secrets and application data; kept aligned with `active_clients`. |
 | `base_server` | Servers: enables the base-server role and the AGLNet VPN client. |
-| `gpu_server` | GPU servers: base-server and GPU-server roles, LX-Annotate monitoring, NVIDIA video encoding and an external database. |
+| `gpu_server` | GPU servers: base-server and GPU-server roles, LX-Annotate monitoring, NVIDIA video encoding, an external database and a host-local, in-memory Celery broker. |
 | `gpu_client` | GPU client machines: EndoReg client role, LX-Annotate in wheel mode, monitoring, remote annotation tunnel and outbound hub transfer. |
 | `intel_gpu_laptop` | Shared hardware settings for Intel/NVIDIA laptops. |
 | `endoreg_client` | Enables the EndoReg client role (LX-Annotate and its database) with gs-02 as the central node. |
-| `endoreg_central_hub` | Applies central-hub LX-Annotate settings (hub on, role `central_hub`, external database and Redis). |
+| `endoreg_central_hub` | The central LX-Annotate hub (gs-02): hub mode, the mTLS transfer API, node provisioning and the Django central-node flag. |
+| `inactive` | Hosts that are not physically present. Their host variables stay as a reference; no system is generated for them. |
 | `hub_enrollment_admin_access` | Hosts that the hub's administration key may reach for enrollment. |
 | `openvpn_host` | The host that runs the AGLNet VPN server. |
 | `nginx_host`, `keycloak_host`, `nextcloud_host` | Hosts that receive the web proxy, Keycloak and Nextcloud setup. |

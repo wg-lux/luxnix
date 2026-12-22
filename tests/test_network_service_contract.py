@@ -182,7 +182,6 @@ def test_shared_application_endpoints_follow_network_policy() -> None:
               modules = flake.inputs.nixpkgs.lib.optional changed ({ lib, ... }: {
                 luxnix.generic-settings.network = {
                   hosts.gs-02.ip-vpn = lib.mkForce "10.20.30.22";
-                  hosts.s-04.ip-vpn = lib.mkForce "10.20.30.14";
                   psqlMain.port = lib.mkForce 5544;
                   redis.port = 6390;
                 };
@@ -193,6 +192,9 @@ def test_shared_application_endpoints_follow_network_policy() -> None:
             database = { inherit (app.database) host port ownership; };
             aiDatabasePort = c.services.luxnix.lxAiLocal.database.port;
             broker = app.runtime.externalServices.redisUrl;
+            localBroker = {
+              inherit (c.services.redis.servers."lx-annotate") enable port bind;
+            };
             postgres = {
               port = c.services.postgresql.settings.port;
               setupPort = c.systemd.services.postgres-endoreg-setup.environment.PGPORT;
@@ -204,9 +206,6 @@ def test_shared_application_endpoints_follow_network_policy() -> None:
                   "LX-Annotate managed-local" a.message
                 || flake.inputs.nixpkgs.lib.hasPrefix "PostgreSQL shared" a.message
               )) c.assertions);
-            redis = if name == "s-04" then {
-              inherit (c.services.redis.servers.main) bind port;
-            } else null;
             sshUnchanged =
               c.services.openssh.settings == host.config.services.openssh.settings
               && c.services.openssh.ports == host.config.services.openssh.ports;
@@ -214,7 +213,7 @@ def test_shared_application_endpoints_follow_network_policy() -> None:
       in builtins.listToAttrs (map (name: {
         inherit name;
         value = { before = evaluate name false; after = evaluate name true; };
-      }) [ "gs-01" "s-04" "gs-02" "gc-10" ])
+      }) [ "gs-01" "gs-02" "gc-10" ])
     """
     result = subprocess.run(
         ["nix", "eval", "--json", "--impure", "--expr", expression],
@@ -225,21 +224,25 @@ def test_shared_application_endpoints_follow_network_policy() -> None:
         check=True,
     )
     cases = json.loads(result.stdout)
-    for name in ("gs-01", "s-04"):
-        assert cases[name]["before"]["database"] == {
-            "host": "172.16.255.22",
-            "port": 5432,
-            "ownership": "external",
-        }
-        assert cases[name]["before"]["broker"] == "redis://172.16.255.14:6380/1"
-        assert cases[name]["after"]["database"] == {
-            "host": "10.20.30.22",
-            "port": 5544,
-            "ownership": "external",
-        }
-        assert cases[name]["after"]["broker"] == "redis://10.20.30.14:6390/1"
-        assert cases[name]["after"]["sshUnchanged"]
-    assert cases["s-04"]["after"]["redis"] == {"bind": "10.20.30.14", "port": 6390}
+    # gs-01 uses the shared database on gs-02 and a host-local broker, so only
+    # the database endpoint follows the network policy.
+    assert cases["gs-01"]["before"]["database"] == {
+        "host": "172.16.255.22",
+        "port": 5432,
+        "ownership": "external",
+    }
+    assert cases["gs-01"]["after"]["database"] == {
+        "host": "10.20.30.22",
+        "port": 5544,
+        "ownership": "external",
+    }
+    assert cases["gs-01"]["before"]["broker"] is None
+    assert cases["gs-01"]["after"]["broker"] is None
+    # A null external URL selects the host-local Redis broker; pin its endpoint.
+    local_broker = {"enable": True, "port": 6379, "bind": "127.0.0.1"}
+    assert cases["gs-01"]["before"]["localBroker"] == local_broker
+    assert cases["gs-01"]["after"]["localBroker"] == local_broker
+    assert cases["gs-01"]["after"]["sshUnchanged"]
     # The shared owner keeps local ownership/address, but follows its listener.
     assert cases["gs-02"]["after"]["database"] == {
         "host": "127.0.0.1",
