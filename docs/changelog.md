@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **Vault-backed hub transfers.** [Enroll a site](vault-hub-machine-enrollment.md)
+  from the wizard or terminal. Deploy the receiver first for the new mTLS check.
+  Enrollment refreshes managed secrets and runtime files and can restart active
+  services. Authorized operators can send eligible videos from either interface
+  using the same LX-Annotate worker. Check Hub Export for receipts.
+  The default LX-Annotate 1.9.7 wheel includes sign-in recovery and uses
+  EndoReg DB 2.0.2 for media recovery and timeline conflicts. Hub transfers
+  use node authentication separately from browser login.
+  Review the [wheel rollout checks](guides/lx-annotate-wheel-startup.md)
+  before activating the update.
+
+- **A hanging flake evaluation no longer blocks CI for 45 minutes.** Every
+  `nix eval` in `scripts/flake-eval.py` is limited to 5 minutes and restarted
+  once. Listing the flake outputs had no limit and hung on `main` on
+  2026-12-21. See [CI](ci.md#flake-evaluation).
+- **Wildcard certificate renewal is guarded.** `devenv shell
+  deploy-wildcard-certificate` checks a renewed `*.endo-reg.net` chain and key,
+  then replaces them one host at a time, keeps `.prev` copies, restores them
+  automatically when nginx or Keycloak do not come back, and fails if OpenVPN
+  restarts. Hosts with file-backed nginx TLS fail a daily
+  `nginx-certificate-expiry-check` 30 days before expiry
+  ([issue #182](https://github.com/wg-lux/luxnix/issues/182),
+  [guide](guides/wildcard-certificate-renewal.md)).
 - **Encrypted-storage checks block guarded services again.** Since the
   2026-12-04 gate relaxation a guarded service started even when its storage
   check failed, for example on a plaintext mount in place of the encrypted one.

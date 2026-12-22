@@ -35,4 +35,8 @@ s-01,s-01.intern,172.16.255.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILABP36FKijgP
 # ssh-keyscan: its public Hetzner address and the VPN address present this key.
 # Do not add 172.16.255.1 here while hosts.ini also lists s-01 at that address:
 # s-01 would then expect this key and its host-key guard would stop sshd.
-h-01,h-01.intern ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPjHL5C0/o9JYW7s4vvlwvLm1thcIuler6lJlDLK9Xr2
+# 178.104.136.182 is the public address Ansible and safe-switch use until the
+# VPN cutover (host_vars/h-01.yml). The operator confirmed on 2026-12-21 from
+# gc-06 that this address presents the pinned key (ssh -o HostKeyAlias=h-01
+# -o StrictHostKeyChecking=yes).
+h-01,h-01.intern,178.104.136.182 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPjHL5C0/o9JYW7s4vvlwvLm1thcIuler6lJlDLK9Xr2

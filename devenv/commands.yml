@@ -93,7 +93,9 @@ commands:
       - Reuses valid installed or saved credentials; creates missing initial enrollment.
       - Preserves node secrets and hub recipient identity; refuses contained or conflicting identities.
       - Installs credentials, recipient public keys and receiver secret copies, then verifies authentication and certificates.
-      - Refreshes receiver and sender database identities, then starts the site application and transfer worker; existing queued work may run.
+      - Requires the hub mTLS probe to deny anonymous requests and accept the site certificate without a redirect.
+      - Provisions the receiver, then refreshes site secrets, runtime files and sender identity. Dependent services may restart or remain unavailable on failure.
+      - Starts the site application and transfer worker and checks each persistent unit. Queued work may resume.
       - Reports unreachable sites, fails when no site enrolls or a reachable site fails, and retains protected hub bundles for retry.
 
   - id: rotate-hub-enrollment
@@ -297,6 +299,25 @@ commands:
       - Binds receipts to the full snapshot plan and recipient set; explicit orphan recovery compares both decryptions with a fresh current source stream.
       - Does not establish application restore acceptance or independent recovery-key custody.
 
+  - id: deploy-wildcard-certificate
+    summary: Check, then replace the public *.endo-reg.net certificate one host at a time with automatic rollback.
+    risk: sensitive-remote-state
+    operator_confirmation_required: true
+    usage: >-
+      devenv shell deploy-wildcard-certificate --limit <host>
+      -e wildcard_expected_sha256=<reviewed-fingerprint> [-e wildcard_certificate_mode=deploy]
+    implementation: scripts/run-secret-playbook.sh
+    playbook: ansible/playbooks/deploy-wildcard-certificate.yml
+    documentation: docs/guides/wildcard-certificate-renewal.md
+    prerequisites:
+      - Renewed full chain and new key in the gitignored secrets/ssl/ssl_cert and secrets/ssl/ssl_key.
+      - Fingerprint reviewed with scripts/check-wildcard-certificate.py; connectivity checked; console access to h-01 ready.
+    effects:
+      - Default check mode validates the files on the controller and reads each host without changing it.
+      - Deploy mode keeps ssl_cert.prev and ssl_key.prev, installs the new pair with the existing owner and mode, and reloads nginx and restarts Keycloak through their sync units.
+      - Restores the previous pair automatically when nginx does not serve the new certificate or Keycloak does not return.
+      - Never touches /etc/openvpn and fails if an OpenVPN unit restarts during the swap.
+
   - id: storage-readiness
     summary: Observe storage or explicitly require a fail-closed privileged baseline for one selected host.
     risk: sensitive-read-only
@@ -467,12 +488,14 @@ commands:
     risk: remote-state
     operator_confirmation_required: true
     usage: devenv shell lx-annotate-monitor --user <personal-login> <host> [<host> ...]
+    offload: devenv shell lx-annotate-monitor --user <personal-login> --offload <host>
     implementation: scripts/lx-annotate-monitor.py
     documentation: docs/guides/lx-annotate-monitoring.md
     prerequisites:
       - Check connectivity, pin each SSH host key and configure personal monitoring operators.
     effects:
-      - Starts a loopback dashboard. Confirmed per-site actions queue eligible videos with verified processed-copy cleanup.
+      - Opens a loopback dashboard or prompts for one site in the terminal with --offload.
+      - Confirmed requests queue eligible videos through the same site worker. New jobs permit processed-copy cleanup after verified receipt.
 
   - id: lx-annotate-tunnel
     summary: Open one host's lx-annotate browser UI through a scoped SSH tunnel for annotation and hub export.

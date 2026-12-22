@@ -55,6 +55,9 @@ entrypoints:
 - name: aglnet-vpn-certificates
   file: guides/aglnet-vpn-certificates.md
   purpose: Step-by-step AGLNet client enrollment with the CA on a separate drive - request, sign, reserve, install, activate, verify - and the name-conflict procedure.
+- name: wildcard-certificate-renewal
+  file: guides/wildcard-certificate-renewal.md
+  purpose: Re-issue, check and roll out the public *.endo-reg.net certificate host by host with automatic rollback, separate from the AGLNet VPN PKI.
 - name: best-practices
   file: best-practices.md
   purpose: Ten operating rules and step-by-step everyday workflows (change, local and remote activation, failed switch diagnosis, release, package placement) with real commands.

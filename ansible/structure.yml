@@ -6,7 +6,7 @@ summary: Canonical host inventory, variable precedence, and guarded deployment p
 responsibilities:
   - Own inventory membership and shared or host-specific variables
   - Deliver configuration through reviewed playbooks
-  - Enroll hub sites with pinned SSH, per-host hidden sudo prompts and protected Vault token handling
+  - Enroll hub sites with pinned SSH, hidden prompts, protected Vault delivery and a media-free mTLS check
 boundaries:
   - Local CMDB facts are sensitive and must not be committed
   - Remote changes require explicit target authorization and connectivity checks
@@ -35,6 +35,9 @@ entrypoints:
   - name: storage-readiness
     file: playbooks/storage-readiness.yml
     purpose: Summarize storage admission and optionally retain full observations in private controller artifacts without exposing host facts in output.
+  - name: deploy-wildcard-certificate
+    file: playbooks/deploy-wildcard-certificate.yml
+    purpose: Check, then replace the public wildcard certificate one host at a time with automatic rollback; never touches OpenVPN.
   - name: operator-unlocked-secrets
     file: inventory/group_vars/operator_unlocked_secrets.yml
     purpose: Fleet guarded consumers and temporary legacy-container recovery metadata; final storage uses boot LUKS.

@@ -92,6 +92,25 @@ let
     fi
   '';
 
+  certificateExpiryCheckScript = pkgs.writeShellScript "nginx-certificate-expiry-check" ''
+    set -eu
+    cert="${cfg.sslCertPath}"
+    days=${toString cfg.certificateExpiryWarningDays}
+
+    if [ ! -s "$cert" ]; then
+      printf '{"event":"nginx_host.certificate_missing","path":"%s"}\n' "$cert"
+      exit 1
+    fi
+
+    not_after="$(${pkgs.openssl}/bin/openssl x509 -in "$cert" -noout -enddate | ${pkgs.coreutils}/bin/cut -d= -f2)"
+    if ${pkgs.openssl}/bin/openssl x509 -in "$cert" -noout -checkend "$((days * 86400))" >/dev/null; then
+      printf '{"event":"nginx_host.certificate_valid","path":"%s","not_after":"%s","warning_days":%s}\n' "$cert" "$not_after" "$days"
+    else
+      printf '{"event":"nginx_host.certificate_expiring","path":"%s","not_after":"%s","warning_days":%s}\n' "$cert" "$not_after" "$days"
+      exit 1
+    fi
+  '';
+
   glm52Oauth2ProxyEnvScript = pkgs.writeShellScript "glm-5-2-oauth2-proxy-env" ''
     set -eu
 
@@ -146,6 +165,15 @@ in
     sslKeyPath =
       mkOpt types.path config.luxnix.generic-settings.sslCertificateKeyPath
         "Path to SSL key";
+    certificateExpiryWarningDays = mkOption {
+      type = types.ints.positive;
+      default = 30;
+      description = ''
+        Days before the file-backed TLS certificate (sslCertPath) expires at which the daily
+        nginx-certificate-expiry-check unit starts to fail. See
+        docs/guides/wildcard-certificate-renewal.md.
+      '';
+    };
     keycloak = {
       enable = mkBoolOpt false "Enable Keycloak routing";
     };
@@ -280,6 +308,14 @@ in
           };
         };
 
+        nginx-certificate-expiry-check = mkIf fileBackedTlsEnabled {
+          description = "Fail when the NGINX TLS certificate is close to expiry";
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = certificateExpiryCheckScript;
+          };
+        };
+
         nginx = mkIf fileBackedTlsEnabled {
           wants = [ "nginx-prepare-files.service" ];
           after = [ "nginx-prepare-files.service" ];
@@ -311,6 +347,17 @@ in
             "${cfg.sslKeyPath}"
           ];
           Unit = "nginx-sync-certificates.service";
+        };
+      };
+
+      timers.nginx-certificate-expiry-check = mkIf fileBackedTlsEnabled {
+        description = "Daily TLS certificate expiry check";
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = "daily";
+          Persistent = true;
+          RandomizedDelaySec = "1h";
+          Unit = "nginx-certificate-expiry-check.service";
         };
       };
 

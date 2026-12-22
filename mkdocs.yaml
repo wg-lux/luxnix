@@ -71,6 +71,7 @@ nav:
       - Autoconf and Local Inventory: autoconf.md
       - SSH Host Identity: ssh-host-identity.md
       - AGLNet VPN Certificates: guides/aglnet-vpn-certificates.md
+      - Wildcard Certificate Renewal: guides/wildcard-certificate-renewal.md
       - Hardware Setup: hardware-setup.md
       - External Storage Detection: external-storage-detection.md
       - Virtualization: virtualization-guide.md
