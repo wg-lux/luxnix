@@ -150,6 +150,48 @@ def test_shards_partition_the_targets(monkeypatch: pytest.MonkeyPatch) -> None:
     assert sorted(t.label for shard in shards for t in shard) == sorted(t.label for t in targets)
 
 
+def fake_nix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> Path:
+    """Put a `nix` on PATH that records each start in the returned file."""
+    calls = tmp_path / "calls"
+    executable = tmp_path / "bin/nix"
+    executable.parent.mkdir()
+    executable.write_text(f'#!/bin/sh\necho "$*" >> "{calls}"\n{body}\n')
+    executable.chmod(0o755)
+    monkeypatch.setenv("PATH", str(executable.parent), prepend=":")
+    monkeypatch.setattr(flake_eval, "NIX_TIMEOUT_SECONDS", 1)
+    return calls
+
+
+def test_a_hanging_flake_listing_is_restarted_once_then_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = fake_nix(tmp_path, monkeypatch, "exec sleep 30")
+    with pytest.raises(SystemExit, match="cannot read flake output 'nixosConfigurations'"):
+        flake_eval.nix_attr_names(".", "nixosConfigurations")
+    assert len(calls.read_text().splitlines()) == 2
+    output = capsys.readouterr()
+    assert output.out.count("::warning title=nix eval timed out::") == 2
+    assert "timed out 2 times" in output.err
+
+
+def test_a_listing_that_hangs_once_recovers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    marker = tmp_path / "hung"
+    body = f'[ -e "{marker}" ] || {{ : > "{marker}"; exec sleep 30; }}\necho \'["a"]\''
+    fake_nix(tmp_path, monkeypatch, body)
+    assert flake_eval.nix_attr_names(".", "nixosConfigurations") == ["a"]
+
+
+def test_only_a_missing_output_is_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = fake_nix(tmp_path, monkeypatch, 'echo "error: $MESSAGE" >&2; exit 1')
+    monkeypatch.setenv("MESSAGE", "flake '.' does not provide attribute 'formatter'")
+    assert flake_eval.nix_attr_names(".", "packages") == []
+    assert not flake_eval.has_attr(".", "formatter")
+    monkeypatch.setenv("MESSAGE", "Failed to fetch git repository")
+    with pytest.raises(SystemExit, match="cannot read flake output 'formatter'"):
+        flake_eval.has_attr(".", "formatter")
+    assert len(calls.read_text().splitlines()) == 3  # an error is not retried
+
+
 def test_partial_reports_do_not_flag_entries_run_elsewhere(tmp_path: Path) -> None:
     known = "tests/test_x.py::test_b\ntests/test_x.py::test_elsewhere\n"
     result = run_baseline(tmp_path, PASS_B, known, "--partial")
