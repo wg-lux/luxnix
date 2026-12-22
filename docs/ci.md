@@ -98,7 +98,8 @@ hosted runner. CI instead runs `scripts/flake-eval.py`, which evaluates the
 package, dev shell and the formatter in its own `nix eval` process. Four
 matrix jobs each take every fourth target; the **Full flake evaluation** job
 passes only if all four pass. Nothing is built, so VM tests are evaluated but
-not run.
+not run. Each `nix eval` may take 5 minutes and is restarted once if it hangs;
+the log then shows a `nix eval timed out` warning. Other errors are not retried.
 
 Run it locally the same way:
 

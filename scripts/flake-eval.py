@@ -10,6 +10,9 @@ packages, checks, packages, dev shells and the formatter) and evaluates each
 `--shard K/N` selects every N-th target starting at K, so CI can spread the
 work over a matrix. Targets are sorted, so shards are stable for a given flake.
 Nothing is built; only derivation paths are computed.
+
+Every `nix` call has a time limit and is started once more if it hits the
+limit. A call that hangs twice fails the shard and is named in the log.
 """
 
 from __future__ import annotations
@@ -23,7 +26,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 SYSTEM = "x86_64-linux"
-EVAL_TIMEOUT_SECONDS = 1200
+# The slowest target takes about 40 seconds on a hosted runner. Two attempts of
+# this length stay well below the 45-minute limit of the CI job.
+NIX_TIMEOUT_SECONDS = 300
+NIX_ATTEMPTS = 2
 
 
 @dataclass(frozen=True)
@@ -32,37 +38,47 @@ class Target:
     installable: str
 
 
+def run_nix_eval(*arguments: str) -> subprocess.CompletedProcess[str]:
+    """Run `nix eval`, restarting it only when it exceeds the time limit."""
+    command = ["nix", "eval", *arguments]
+    for attempt in range(1, NIX_ATTEMPTS + 1):
+        try:
+            return subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=NIX_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            print(
+                f"::warning title=nix eval timed out::attempt {attempt}/{NIX_ATTEMPTS}, "
+                f"{NIX_TIMEOUT_SECONDS} s: {' '.join(command)}",
+                flush=True,
+            )
+    detail = f"timed out {NIX_ATTEMPTS} times after {NIX_TIMEOUT_SECONDS} s"
+    return subprocess.CompletedProcess(command, 124, stdout="", stderr=detail)
+
+
+def query_output(flake: str, attribute: str, function: str) -> str | None:
+    """Apply a function to one flake output; None when the flake does not export it."""
+    result = run_nix_eval("--json", f"{flake}#{attribute}", "--apply", function)
+    if result.returncode == 0:
+        return result.stdout
+    if "does not provide attribute" in result.stderr:
+        return None
+    sys.stderr.write(result.stderr + "\n")
+    raise SystemExit(f"error: cannot read flake output '{attribute}'")
+
+
 def nix_attr_names(flake: str, attribute: str) -> list[str]:
     """Return the attribute names of one flake output without evaluating them."""
-    result = subprocess.run(
-        [
-            "nix",
-            "eval",
-            "--json",
-            f"{flake}#{attribute}",
-            "--apply",
-            "builtins.attrNames",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        if "does not provide attribute" in result.stderr:
-            return []
-        sys.stderr.write(result.stderr)
-        raise SystemExit(f"error: cannot list flake output '{attribute}'")
-    return json.loads(result.stdout)
+    names = query_output(flake, attribute, "builtins.attrNames")
+    return [] if names is None else json.loads(names)
 
 
 def has_attr(flake: str, attribute: str) -> bool:
-    result = subprocess.run(
-        ["nix", "eval", "--json", f"{flake}#{attribute}", "--apply", "_: true"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result.returncode == 0
+    return query_output(flake, attribute, "_: true") is not None
 
 
 def quote(name: str) -> str:
@@ -112,20 +128,8 @@ def parse_shard(value: str) -> tuple[int, int]:
 
 def evaluate(target: Target) -> tuple[Target, bool, float, str]:
     started = time.monotonic()
-    try:
-        result = subprocess.run(
-            ["nix", "eval", "--raw", target.installable],
-            capture_output=True,
-            text=True,
-            timeout=EVAL_TIMEOUT_SECONDS,
-            check=False,
-        )
-        ok = result.returncode == 0
-        detail = result.stderr
-    except subprocess.TimeoutExpired:
-        ok = False
-        detail = f"timed out after {EVAL_TIMEOUT_SECONDS} s"
-    return target, ok, time.monotonic() - started, detail
+    result = run_nix_eval("--raw", target.installable)
+    return target, result.returncode == 0, time.monotonic() - started, result.stderr
 
 
 def main() -> int:
@@ -147,7 +151,7 @@ def main() -> int:
             print(target.label)
         return 0
 
-    print(f"Evaluating {len(targets)} targets (shard {index}/{total}, {args.jobs} jobs)")
+    print(f"Evaluating {len(targets)} targets (shard {index}/{total}, {args.jobs} jobs)", flush=True)
     failures: list[tuple[Target, str]] = []
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         for target, ok, seconds, detail in pool.map(evaluate, targets):

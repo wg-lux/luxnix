@@ -13,6 +13,10 @@
   Review the [wheel rollout checks](guides/lx-annotate-wheel-startup.md)
   before activating the update.
 
+- **A hanging flake evaluation no longer blocks CI for 45 minutes.** Every
+  `nix eval` in `scripts/flake-eval.py` is limited to 5 minutes and restarted
+  once. Listing the flake outputs had no limit and hung on `main` on
+  2026-12-21. See [CI](ci.md#flake-evaluation).
 - **Wildcard certificate renewal is guarded.** `devenv shell
   deploy-wildcard-certificate` checks a renewed `*.endo-reg.net` chain and key,
   then replaces them one host at a time, keeps `.prev` copies, restores them
