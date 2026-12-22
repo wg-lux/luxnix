@@ -72,6 +72,55 @@ enables zram swap (20% of RAM) and forces
 appears. A host that needs hibernation must declare encrypted disk swap and its
 resume device in its own `disks.nix`.
 
+## Adaptive RAM limits for background services
+
+To protect interactive work during builds, merge these settings into
+`host_services` in the selected host's inventory. The balancer is off by
+default. Enabling it alone selects `nix-daemon` and targets 15% available RAM.
+
+```yaml
+host_services:
+  luxnix.memoryBalancer.enable: true
+  luxnix.memoryBalancer.services: [nix-daemon]
+  luxnix.memoryBalancer.reservePercent: 15
+```
+
+List existing `systemd.services` names without the `.service` suffix. Choose
+only delay-tolerant services that have no other slice assignment. They share
+one budget, so a busy service can use capacity left idle by others. Existing
+per-service limits still apply. User sessions, the [gc-02 batch launcher](guides/gc-02-memory-protection.md),
+OOM policy and swap configuration stay separate.
+
+Every two seconds the daemon estimates the slice's working set by subtracting
+inactive file cache from current usage. It adds available RAM, caps the sum
+at usable RAM and subtracts the reserve (5–50% of usable RAM).
+It adds five percentage points of headroom when less
+than 10% of configured swap is free or the ten-second full memory stall average
+reaches 2%. Without kernel pressure data it uses RAM and swap readings alone.
+Swap and compressed zram never increase the RAM budget.
+
+The [cgroup v2 soft limit](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files)
+tightens immediately, down to the smaller of 256 MiB or a quarter of RAM.
+After three readings with spare capacity it rises by up to 5% of RAM per
+sample. Jobs can slow down or exceed the limit. The daemon sends no kill
+signals and cannot guarantee free RAM or prevent an OOM kill.
+
+Follow the [Autoconf workflow](autoconf.md) and review the generated changes
+before [deployment](deployment-guide.md). Changing slice membership can
+restart selected services. Check the actual kernel limit and recent decisions
+on the host after activation.
+
+```bash
+systemctl show nix-daemon.service -p ControlGroup
+cat /sys/fs/cgroup/system.slice/system-luxwork.slice/memory.{current,high}
+journalctl -u luxnix-memory-balancer.service -n 20
+```
+
+Invalid readings stop the daemon without raising the last limit. Systemd
+retries after five seconds. A normal stop restores the static limit of RAM minus
+the configured reserve. Set `enable: false`, regenerate and redeploy to
+remove the slice assignment.
+
 ## Hardware-configuration workflow
 
 Use this workflow only when the selected host imports

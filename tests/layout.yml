@@ -24,6 +24,10 @@ python_suites:
     scope: Optional CUDA environment probes, outside the default pytest suite.
     command: devenv tasks run env:setup-cuda
 nix_suites:
+  - id: memory-balancer
+    path: tests/nixtest/memory_balancer_vm_test.nix
+    scope: Exercise shared RAM throttling, recovery and service isolation in a disposable VM.
+    command: nix build .#checks.x86_64-linux.memory-balancer --no-link -L
   - id: fresh-install
     path: tests/nixtest/fresh_install_vm_test.nix
     scope: Packaged fresh installation through LUKS2 boot and administrator login.

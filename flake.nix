@@ -321,6 +321,9 @@
           repoRoot = ./.;
           multidisk = true;
         };
+        memory-balancer = import ./tests/nixtest/memory_balancer_vm_test.nix {
+          pkgs = inputs.nixpkgs.legacyPackages.${system};
+        };
         nginx-config-check = import ./tests/nixtest/nginx_config_check.nix {
           pkgs = inputs.nixpkgs.legacyPackages.${system};
           repoRoot = ./.;
