@@ -314,6 +314,47 @@ def test_dashboard_stays_on_controller(monkeypatch, platform):
         assert shlex.split(run.call_args.args[0][-1])[:4] == ["cd", path, "&&", "/bin/uv"]
 
 
+@pytest.mark.parametrize(
+    "action, command",
+    [
+        ("hub-export", ["lx-annotate-tunnel", "gc-09", "--hub-export"]),
+        ("hub-status", ["vault-site-preflight", "gc-09", "--status"]),
+        ("hub-enroll", ["enroll-reachable-hub-sites", "--site", "gc-09", "--ask-sudo-password"]),
+        ("offload", ["lx-annotate-monitor", "--offload", "--user", "operator", "gc-09"]),
+    ],
+)
+def test_transfer_review_uses_one_site_and_an_interactive_terminal(monkeypatch, action, command):
+    monkeypatch.setattr(sys, "platform", "linux")
+    task = gui.OPTIONS[admin_index(action)]
+    path = str(Path(__file__).resolve().parents[1])
+    login = ["operator"] if action == "offload" else []
+    plan = gui.review(task, path, "", [*login, "gc-09"])
+    assert plan.args == ["devenv", "shell", *command]
+    assert not plan.inline and plan.resume is None
+    for invalid in ("", "gc-09,gc-10", "--help", "--dry-run", "x --other", "gc-09;id"):
+        with pytest.raises(ValueError):
+            gui.review(task, path, "", [*login, invalid])
+    if task.ssh:
+        remote = gui.review(task, "/repo", "admin@controller", ["gc-09"])
+        assert shlex.split(remote.args[-1]) == ["cd", "/repo", "&&", "exec", *plan.args]
+    else:
+        with pytest.raises(ValueError, match="local controller"):
+            gui.review(task, path, "admin@controller", [*login, "gc-09"])
+
+
+def test_offload_requires_a_personal_login_on_the_mac_controller(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    task = gui.OPTIONS[admin_index("offload")]
+    path = str(Path(__file__).resolve().parents[1])
+    for login in ("", " ", "root", "endoreg-service-user"):
+        with pytest.raises(ValueError, match="personal"):
+            gui.review(task, path, "", [login, "gc-09"])
+    assert gui.review(task, path, "", ["operator", "gc-09"]).args == [
+        "uv", "run", "--frozen", "--extra", "controller", "python", "scripts/lx-annotate-monitor.py",
+        "--offload", "--user", "operator", "gc-09",
+    ]
+
+
 def test_admin_transport_and_tunnel(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     path = str(Path(__file__).resolve().parents[1])

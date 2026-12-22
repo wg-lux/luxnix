@@ -13,7 +13,7 @@ boundaries:
 entrypoints:
   - name: site-monitor
     file: lx-annotate-monitor.py
-    purpose: Serve the loopback browser dashboard for inventory-scoped status and verified offload over pinned SSH.
+    purpose: Serve the loopback dashboard or confirm one CLI offload using the same pinned SSH site command.
   - name: site-monitor-browser
     file: lx-annotate-monitor.html
     purpose: Display site resource samples and request explicit per-site transfers.

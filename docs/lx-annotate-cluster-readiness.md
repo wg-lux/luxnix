@@ -143,9 +143,10 @@ independent Jobs and bypass this deduplication.
 The socket accepts one newline-terminated JSON object per connection with
 `action` (`status` or `submit`), `job_id`, `center_id` and positive
 `actor_id`. An accepted Job records the submitting actor and a SHA-256
-digest over the approval UUID, center and rendered Job. A retry or competing
-request checks that identity before returning the existing state. Only
-true Complete or Failed conditions yield terminal states. On unavailability
+digest over the approval UUID, center and rendered Job. Only the submitting
+actor can read the Job state or retry submission. Both actions return
+`unavailable` for a different actor, including after a concurrent submission.
+Only true Complete or Failed conditions yield terminal states. On unavailability
 check status before repeating submission. No API response contains cluster
 credentials, logs, manifests or model artifacts.
 

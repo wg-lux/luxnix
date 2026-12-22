@@ -272,64 +272,133 @@ print('test-only-fresh-token')
     assert "test-only-secret" not in result.stderr
 
 
-def test_issuance_refreshes_after_cache_check_and_before_vault_write():
-    source = (ROOT / "modules/nixos/luxnix/vault/tools/client.nix").read_text()
-    issue = source.split("  issueHubClientCertificateScript =", 1)[1].split(
-        "  vaultAuthSetupScript =", 1
-    )[0]
-    assert issue.index(
-        "-checkend ${toString clientHubPkiCfg.renewBeforeSeconds}"
-    ) < issue.index("refresh_client_auth")
-    assert issue.index("refresh_client_auth") < issue.index("vault write -format=json")
-    assert "-checkend 0" in issue
-
-
-@pytest.mark.parametrize(
-    "forced, failed", [(False, False), (True, False), (True, True)]
+ISSUE_SCRIPT = (
+    (ROOT / "modules/nixos/luxnix/vault/tools/client.nix")
+    .read_text()
+    .split("  issueHubClientCertificateScript =", 1)[1]
+    .split("  '';", 1)[0]
 )
-def test_force_marker_bypasses_valid_cache_and_survives_failure(
-    tmp_path, forced, failed
-):
-    source = (ROOT / "modules/nixos/luxnix/vault/tools/client.nix").read_text()
-    issue = source.split("  issueHubClientCertificateScript =", 1)[1].split(
-        "  publishHubClientCaScript =", 1
-    )[0]
-    # Execute the actual cache decision with a valid cached certificate/key;
-    # issuance is deliberately a controlled local success/failure boundary.
-    cache = issue.split("    force_reissue=0", 1)[1].split("    ${optionalString", 1)[0]
-    cache = "force_reissue=0" + cache
-    cache = cache.replace("${lib.escapeShellArg clientReissueMarker}", '"$marker"')
-    cache = cache.replace("${pkgs.openssl}/bin/openssl", "true")
-    cache = cache.replace("${toString clientHubPkiCfg.renewBeforeSeconds}", "86400")
-    published_cleanup = issue.rsplit('    ${pkgs.coreutils}/bin/rm -f "$response"', 1)[
-        1
-    ].split("\n", 1)[0]
-    assert "clientReissueMarker" in published_cleanup
-    assert issue.index('"$ca_tmp" "$client_ca"') < issue.rindex(published_cleanup)
-    marker = tmp_path / "force"
-    if forced:
-        marker.touch()
-    cert = tmp_path / "cert"
-    cert.write_text("test-only-valid-cache")
-    script = "certificate_matches_key() { return 0; };\n" + cache
-    script += '\nprintf issuance > "$observed"\n'
-    script += "exit 1\n" if failed else 'rm -f "$marker"\n'
-    result = subprocess.run(
-        ["bash", "-euo", "pipefail", "-c", script],
-        env=dict(
-            os.environ,
-            marker=str(marker),
-            certificate=str(cert),
-            private_key=str(cert),
-            observed=str(tmp_path / "observed"),
-        ),
-        capture_output=True,
-        text=True,
+
+
+def test_issuance_refreshes_after_cache_check_and_before_vault_write():
+    assert ISSUE_SCRIPT.index("if cached_identity") < ISSUE_SCRIPT.index("refresh_client_auth")
+    assert ISSUE_SCRIPT.index("refresh_client_auth") < ISSUE_SCRIPT.index("vault write -format=json")
+    assert ISSUE_SCRIPT.index('if ! valid_identity "$cert_tmp"') < ISSUE_SCRIPT.index(
+        'mv -f "$cert_tmp"'
     )
-    assert result.returncode == int(failed)
-    assert (tmp_path / "observed").exists() == forced
-    assert marker.exists() == (forced and failed)
-    assert issue.count('if [ "$force_reissue" = 0 ]') == 4
+    assert ISSUE_SCRIPT.index('mv -f "$ca_tmp"') < ISSUE_SCRIPT.rindex("clientReissueMarker")
+
+
+def client_identity(directory, case):
+    """Issue a disposable EC client identity, optionally with one broken link."""
+    def openssl(*args):
+        subprocess.run(["openssl", *args], cwd=directory, check=True, capture_output=True)
+
+    key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-noenc"]
+    openssl("req", "-x509", *key, "-subj", "/CN=issuer", "-addext",
+            "basicConstraints=critical,CA:TRUE", "-keyout", "ca.key", "-out", "ca")
+    site = "gc-09.intern"
+    cn = "gc-08.intern" if case == "wrong-cn" else site
+    sans = {"wrong-san": "gc-08.intern", "wildcard": "*.intern",
+            "extra-san": f"{site},DNS:gc-08.intern"}.get(case, site)
+    purpose = "serverAuth" if case == "server" else "clientAuth"
+    extensions = f"extendedKeyUsage={purpose}\n"
+    if case != "no-san":
+        extensions += f"subjectAltName=DNS:{sans}\n"
+    (directory / "extensions").write_text(extensions)
+    openssl("req", "-new", *key, "-subj", f"/CN={cn}", "-keyout", "key", "-out", "csr")
+    dates = (["-not_before", "200101000000Z", "-not_after", "200102000000Z"]
+             if case == "expired" else ["-days", "2"])
+    openssl("x509", "-req", "-in", "csr", "-CA", "ca", "-CAkey", "ca.key", "-set_serial",
+            "1", *dates, "-extfile", "extensions", "-out", "cert")
+    if case == "wrong-key":
+        shutil.copyfile(directory / "ca.key", directory / "key")
+    if case == "wrong-ca":
+        (directory / "ca").rename(directory / "issuer")
+        openssl("req", "-x509", *key, "-subj", "/CN=issuer", "-keyout", "other", "-out", "ca")
+    if case == "no-ca":
+        (directory / "ca").unlink()
+
+
+@pytest.mark.parametrize("case", [
+    "valid", "wrong-cn", "wrong-san", "wildcard", "extra-san", "no-san", "expired",
+    "wrong-key", "server", "no-ca", "wrong-ca",
+])
+def test_certificate_cache_and_outage_require_one_valid_site_identity(tmp_path, case):
+    client_identity(tmp_path, case)
+    # Use the deployed refresh helper and classifier against a disposable Vault CLI.
+    # The fixture directory contains all test inputs and published files.
+    classifier = tmp_path / "classify"
+    shutil.copyfile(ROOT / "scripts/vault/classify-auth-error.sh", classifier)
+    classifier.chmod(0o700)
+    script = ISSUE_SCRIPT[ISSUE_SCRIPT.index("    valid_identity()"):]
+    script = script.split("    VAULT_AUTH_ERROR_CLASSIFIER=", 1)[0] + """
+    vault() {
+      if [ "$2" = -field=token ]; then
+        cat >/dev/null
+        if [ "$failure" = rejected ]; then
+          echo "invalid role or secret ID test-only-sensitive" >&2
+          return 2
+        fi
+        echo test-only-fresh-token
+        return
+      fi
+      touch renewal
+      if [ "$failure" = issue ]; then
+        jq -n --rawfile cert cert --rawfile key key --rawfile ca ca \
+          '{data:{certificate:$cert,private_key:$key,issuing_ca:$ca}}'
+      else
+        echo "$failure test-only-sensitive" >&2
+        return 2
+      fi
+    }
+    # Without AppRole, the service must check its runtime token before issuance.
+    if [ "$failure" != no-token ]; then
+      source "$helper"
+    """ + ISSUE_SCRIPT[ISSUE_SCRIPT.index("      if ! refresh_client_auth; then"):]
+    script = script.replace("    ''}", "    fi").replace("''${", "${")
+    (tmp_path / "role").write_text("test-only-role")
+    (tmp_path / "secret").write_text("test-only-secret")
+    script = re.sub(r"\$\{(?:pkgs\.\w+|vaultCli)\}/bin/", "", script)
+    script = script.replace("${lib.escapeShellArg clientReissueMarker}", "force")
+    script = script.replace("${lib.boolToString cfg.client.allowOffline}", '"$offline"')
+    script = script.replace("${toString clientHubPkiCfg.renewBeforeSeconds}", '"$minimum"')
+    script = re.sub(r"\$\{lib.escapeShellArg .*?\}(?=\s)", "test", script)
+    script = script.replace("chown root:test", ":")
+
+    def check(minimum, failure, offline=True):
+        result = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", script], cwd=tmp_path,
+            env=dict(PATH=os.environ["PATH"], common_name="gc-09.intern", certificate="cert",
+                     private_key="key", client_ca="ca", failure=failure, output_directory=".",
+                     VAULT_AUTH_ERROR_CLASSIFIER=str(classifier), helper=str(HELPER),
+                     ROLE_ID_FILE="role", SECRET_ID_FILE="secret", minimum=str(minimum), offline=str(offline).lower()),
+            capture_output=True, text=True,
+        )
+        assert "test-only-sensitive" not in result.stderr
+        assert not list(tmp_path.glob(".issue-*"))
+        return result.returncode
+
+    valid = case == "valid"
+    assert (check(86400, "Vault is sealed") == 0) == valid
+    assert (tmp_path / "renewal").exists() != valid
+    if valid:
+        assert check(604800, "rejected") != 0
+        assert check(604800, "no-token", offline=False) != 0
+        assert check(604800, "no-token") == 0
+        assert not (tmp_path / "renewal").exists()
+    assert (check(604800, "dial tcp: connection refused") == 0) == valid
+    assert (tmp_path / "renewal").exists()
+    if valid:
+        assert check(604800, "Vault is sealed", offline=False) != 0
+        assert check(604800, "permission denied") != 0
+        assert check(604800, "x509: unknown authority") != 0
+    marker = tmp_path / "force"
+    marker.touch()
+    assert check(86400, "Vault is sealed") != 0
+    assert marker.exists()
+    assert (check(86400, "issue") == 0) == valid
+    assert marker.exists() != valid
 
 
 @pytest.fixture(scope="module", params=["gc-02", "gc-05"])

@@ -24,7 +24,7 @@ entrypoints:
     purpose: Produce reviewer instructions and a browser shortcut for an approved private HTTPS origin.
   - name: desktop-admin
     file: gui_admin.py
-    purpose: Define shared administration forms and route validated monitoring, model and sharing operations.
+    purpose: Route desktop and browser actions to monitoring, scoped Vault enrollment, Hub Export, model and sharing commands.
   - name: browser-wizard
     file: gui_browser.py
     purpose: Provide a loopback-only setup window for Linux and macOS desktops without Tk.

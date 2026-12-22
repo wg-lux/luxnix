@@ -48,6 +48,7 @@ def _restricted_gs_02() -> dict[str, Any]:
           vhostConfig = vhost.extraConfig;
           browserLocation = vhost.locations."/".extraConfig;
           transferLocation = vhost.locations."/endoreg-api/media/hub/transfers/".extraConfig;
+          probe = vhost.locations."= /endoreg-api/media/hub/transfers/mtls-check/".extraConfig;
           env = cfg.systemd.services.lx-annotate.environment.LX_ANNOTATE_REMOTE_MACHINES or null;
           failedAssertions = map (a: a.message) (builtins.filter (a: !a.assertion) cfg.assertions);
         }
@@ -87,6 +88,15 @@ def test_vpn_restriction_keeps_transfer_api_behind_mtls_only() -> None:
     assert "allow all;" in transfer
     assert "if ($ssl_client_verify != SUCCESS)" in transfer
     assert transfer.index("$ssl_client_verify != SUCCESS") < transfer.index("allow all;")
+
+
+def test_enrollment_probes_the_same_crl_and_mtls_gate_without_proxying() -> None:
+    contract = _restricted_gs_02()
+    gate, result = contract["probe"].split("if ($request_method != HEAD)")
+    assert contract["transferLocation"].startswith(gate)
+    assert "/run/luxnix-hub-crl/ready" in gate and "return 503;" in gate
+    assert "$ssl_client_verify != SUCCESS" in gate and "return 403;" in gate
+    assert result.strip() == "{ return 405; }\nreturn 204;"
 
 
 def test_remote_access_is_inactive_by_default() -> None:

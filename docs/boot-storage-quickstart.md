@@ -266,6 +266,19 @@ use `sudo luxnix-install --guide`. With a transferred bundle use
 Do not add `--apply` or `--resume` to `--guide`. After success follow the
 [first boot checks](getting-started.md#first-boot-and-registration).
 
+### Enable encrypted study transfers after first boot
+
+Once encrypted storage, recovery and login are verified, administrators of
+participating LX-Annotate sites can [enroll the machine with the hub](vault-hub-machine-enrollment.md#enroll-a-configured-site).
+Use **Hub transfers → Enroll one site** or the same controller command in
+that guide. Keep disk passphrases, recovery material and the application
+master key out of the enrollment bundle. The installer does not need a
+live hub, enrollment token or transfer certificate.
+
+After acceptance, use [Hub Export or the operator CLI](vault-hub-machine-enrollment.md#send-from-an-enrolled-site).
+The site handles mTLS and payload encryption. No media passes through the
+controller.
+
 ### Manual preview and installation
 
 To use explicit paths without the wizard, run the preview in a live root shell.

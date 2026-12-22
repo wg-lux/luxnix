@@ -1,4 +1,4 @@
-"""Loopback site dashboard. Only the controller chooses SSH identities and hosts."""
+"""Open the site dashboard or request one site's eligible Hub Export jobs."""
 
 import argparse
 import hmac
@@ -11,7 +11,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from lx_administration.safe_switch import FRESH, REPO_ROOT, run, tool
+from lx_administration.safe_switch import FRESH, REPO_ROOT, SafeSwitchError, run, tool
 
 PAGE = Path(__file__).with_suffix(".html")
 SSH_REGISTRY = REPO_ROOT / "conf/ssh-host-keys/known_hosts"
@@ -20,14 +20,16 @@ ACTIONS = ("status", "offload")
 
 
 def resolve(host: str, user: str) -> str:
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", host) or not re.fullmatch(
-        r"[a-z_][a-z0-9_-]*", user
+    if (
+        not re.fullmatch(r"[a-z0-9][a-z0-9-]*", host)
+        or not re.fullmatch(r"[a-z_][a-z0-9_-]*", user)
+        or user in {"root", "endoreg-service-user"}
     ):
         raise ValueError("Invalid inventory alias or personal SSH login")
     variables = json.loads(
         run(tool("ansible-inventory"), "-i", INVENTORY, "--host", host)
     )
-    address = variables.get("ansible_host")
+    address = variables.get("ansible_host") if isinstance(variables, dict) else None
     if not isinstance(address, str) or not re.fullmatch(r"[a-zA-Z0-9.:_-]+", address):
         raise ValueError("An addressed inventory host is required")
     return f"{user}@{address}"
@@ -211,18 +213,64 @@ class Dashboard(ThreadingHTTPServer):
         self.server_name_port = f"127.0.0.1:{self.server_port}"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def offload(site: str, target: str) -> None:
+    """Confirm one fresh, unblocked site check and submit exactly once."""
+    try:
+        status = invoke(target, "status")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise SystemExit(reachability_error(exc)) from None
+    if status["blocked"] is not None:
+        raise SystemExit("Offload blocked. Review Hub Export on the site.")
+
+    print(
+        f"Send all eligible videos from {site} ({target}) to its configured hub, "
+        "including eligible retries.\nExisting retention policies stay in force. "
+        "New processed copies may be removed after verified receipt. Originals stay local."
+    )
+    expected = f"offload {site}"
+    try:
+        confirmed = input(f"Type '{expected}' to continue: ") == expected
+    except (EOFError, KeyboardInterrupt):
+        confirmed = False
+    if not confirmed:
+        raise SystemExit("Cancelled. No offload requested.")
+
+    try:
+        counts = invoke(target, "offload")
+    except (KeyboardInterrupt, OSError, ValueError, subprocess.SubprocessError):
+        raise SystemExit(
+            "Offload outcome unknown. Check Hub Export before requesting another transfer."
+        ) from None
+    print(json.dumps(counts, sort_keys=True))
+    print("Queued jobs are pending. Check Hub Export for completion and receipts.")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "--user", required=True, help="Personal SSH and LX-Annotate login"
     )
+    parser.add_argument(
+        "--offload", action="store_true",
+        help="Confirm and queue eligible videos from one site to its configured hub",
+    )
     parser.add_argument("hosts", nargs="+")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.offload and (
+        len(args.hosts) != 1 or not sys.stdin.isatty() or not sys.stdout.isatty()
+    ):
+        parser.error("--offload requires one site and an interactive terminal.")
     if not sys.stdout.isatty():
         parser.error(
             "Use an interactive terminal to protect the dashboard session code."
         )
-    targets = {host: resolve(host, args.user) for host in args.hosts}
+    try:
+        targets = {host: resolve(host, args.user) for host in args.hosts}
+    except (OSError, ValueError, SafeSwitchError, subprocess.SubprocessError):
+        parser.error("Check the inventory, personal SSH login and controller tools.")
+    if args.offload:
+        site = args.hosts[0]
+        return offload(site, targets[site])
     token = secrets.token_urlsafe(32)
     with Dashboard(targets, token) as server:
         print(

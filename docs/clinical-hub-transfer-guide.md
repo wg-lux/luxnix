@@ -269,25 +269,9 @@ should confirm:
 - the Hub Export page names exactly one central destination, gs-02;
 - the clinical user has received no infrastructure secret.
 
-Useful non-secret service checks are:
-
-```bash
-# On gc-02
-systemctl is-active \
-  lx-annotate.service \
-  lx-annotate-celery-hub-transfer-worker.service \
-  lx-annotate-hub-node-provisioning.service \
-  redis-lx-annotate.service
-
-# On gs-02
-systemctl is-active \
-  vault.service \
-  luxnix-vault-publish-hub-client-ca.service \
-  nginx.service \
-  postgresql.service \
-  lx-annotate.service \
-  lx-annotate-hub-node-provisioning.service
-```
+Administrators can [check services on both machines](vault-hub-machine-enrollment.md#check-an-existing-site-before-changing-credentials)
+from the controller and [verify mTLS](vault-hub-machine-enrollment.md#verify)
+without sending a recording.
 
 If Vault is sealed after a restart, an authorized custodian must follow the
 approved recovery ceremony. Never place an unseal share on gs-02 beside Vault's

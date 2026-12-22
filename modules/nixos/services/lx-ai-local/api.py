@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -29,6 +28,7 @@ def kubectl(command, *args, payload=b""):
 
 
 def state(job, expected, digest):
+    """Verify approval and ownership on every Kubernetes response, including retries."""
     metadata = job["metadata"]
     annotations = metadata["annotations"]
     if (
@@ -38,7 +38,7 @@ def state(job, expected, digest):
         or metadata.get("deletionTimestamp")
         or "ttlSecondsAfterFinished" in job["spec"]
         or annotations[APPROVAL] != digest
-        or not re.fullmatch("[1-9][0-9]*", annotations[ACTOR])
+        or annotations[ACTOR] != expected["annotations"][ACTOR]
     ):
         raise ValueError("Unexpected Job")
     status = job.get("status", {})

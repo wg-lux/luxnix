@@ -18,8 +18,17 @@ let
       WORKING_DIR
       ;
   };
+  # flake-checker embeds the list of supported releases. Match CI's locked
+  # Nixpkgs for this tool even when the contributor shell trails a release.
+  lock = (builtins.fromJSON (builtins.readFile ./flake.lock)).nodes;
+  ciPkgs = import (builtins.fetchTree lock.${lock.root.inputs.nixpkgs}.locked) {
+    inherit (pkgs.stdenv.hostPlatform) system;
+  };
   devenvUtils = import ./devenv/default.nix {
-    inherit pkgs uvPackage;
+    inherit uvPackage;
+    pkgs = pkgs // {
+      inherit (ciPkgs) flake-checker;
+    };
   };
   devenvPackages = devenvUtils.packages;
 
@@ -36,7 +45,7 @@ let
       pkgs.deadnix
       pkgs.statix
       pkgs.nixfmt
-      pkgs.flake-checker
+      ciPkgs.flake-checker
     ];
     text = ''
       exec uv run python scripts/nix-quality.py "$@"

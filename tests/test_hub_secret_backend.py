@@ -41,13 +41,20 @@ def hub():
         tools = builtins.filter (lib.hasPrefix "luxnix-vault-")
           (map (p: p.name or "") c.environment.systemPackages);
       };
+      # The backend derives the bind. gs-02 retired the legacy app volume,
+      # so model an explicitly selected encrypted volume in this fixture only.
       bao = extend "gs-02" [ openbao {
-        fileSystems."/var/lib/openbao" = { device = "/dev/mapper/test"; fsType = "ext4"; };
+        luxnix.storage.operatorUnlocked.bindMounts."/var/lib/openbao".volume = lib.mkForce "luxnix-secrets";
       } ];
-      unmounted = extend "gs-02" [ openbao ];
+      binds = bao.luxnix.storage.operatorUnlocked.bindMounts;
+      unmounted = extend "gs-02" [ openbao {
+        luxnix.storage.operatorUnlocked.bindMounts =
+          lib.mkForce (builtins.removeAttrs binds [ "/var/lib/openbao" ]);
+      } ];
     in {
       vault = inspect f.nixosConfigurations.gs-02.config;
       openbao = inspect bao // {
+        stateDevice = bao.fileSystems."/var/lib/openbao".device;
         listener = bao.services.openbao.settings.listener.release;
         api = bao.services.openbao.settings.api_addr;
         vaultApi = bao.luxnix.vault.server.apiAddress;
@@ -76,6 +83,7 @@ def test_openbao_backend_replaces_the_server_and_keeps_its_contract(hub):
     assert (bao["vault"], bao["openbao"]) == (False, True)
     # Separate state: OpenBao never opens the Vault Raft directory.
     assert (bao["unit"], bao["storage"]) == ("openbao.service", "/var/lib/openbao")
+    assert bao["stateDevice"] == "/var/lib/luxnix-vault-pki/openbao-data"
     assert bao["program"] == "luxnix-openbao-vault-cli"
     assert "openbao" in bao["guarded"] and "vault" not in bao["guarded"]
     assert bao["caPublisher"] == ["openbao.service"]

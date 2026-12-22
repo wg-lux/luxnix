@@ -48,7 +48,7 @@ def test_connectivity_and_scope(monkeypatch):
             command("connectivity", "", hosts)
     with pytest.raises(ValueError):
         command("connectivity", "operator", "demo")
-    with pytest.raises(ValueError):
-        command("offload", "operator", "demo")
+    with pytest.raises(ValueError, match="one inventory host"):
+        command("offload", "operator", "demo,demo2")
     with pytest.raises(ValueError, match="local"):
         command("dashboard", "operator", "demo")

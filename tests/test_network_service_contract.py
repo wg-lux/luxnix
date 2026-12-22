@@ -532,12 +532,14 @@ def test_lx_ai_approved_job(monkeypatch, tmp_path):
     assert api["respond"](b'{"x":1,"x":2}\n', *args) == unavailable
     assert not calls
     assert query() == {**identity, "state": "ready"}
-    assert query("submit") == query("submit", actor_id=8) == {**identity, "state": "pending"}
-    assert calls == ["get", "get", "create", "get", "get"]
+    assert query("submit") == {**identity, "state": "pending"}
+    assert calls == ["get", "get", "create", "get"]
     meta = jobs[0]["metadata"]
     assert "generateName" not in meta and meta["annotations"][api["ACTOR"]] == "7"
     jobs[0]["status"] = {"active": 1}
-    assert query()["state"] == "running"
+    for action in ("status", "submit"):
+        assert query(action, actor_id=8) == unavailable
+    assert query("submit") == query() == {**identity, "state": "running"}
     conditions = jobs[0]["status"]["conditions"] = [{"type": "Failed", "status": "True"}]
     assert query()["state"] == "failed"
     conditions[0]["type"] = "Complete"
