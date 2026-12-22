@@ -1,4 +1,5 @@
 import json
+import runpy
 import shutil
 import subprocess
 from pathlib import Path
@@ -6,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from lx_administration.models.ansible.inventory import AnsibleInventory
+from lx_administration.utils.file_operations import atomic_write_file
 from lx_administration.yaml import load_unique_yaml_file
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -395,6 +397,7 @@ def test_lx_ai_manual_gpu_job_submission() -> None:
               options = {
                 luxnix.generic-settings.postgres.enable = lib.mkEnableOption "postgres";
                 systemd.tmpfiles.rules = lib.mkOption { type = lib.types.listOf lib.types.str; default = []; };
+                systemd.sockets = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = {}; };
                 systemd.services = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = {}; };
               };
               config.services.luxnix.lxAiLocal = { inherit enable cluster; };
@@ -422,6 +425,13 @@ def test_lx_ai_manual_gpu_job_submission() -> None:
         };
         cluster = { inherit job; kubeconfigFile = "/run/credentials/training"; };
         active = evaluate true cluster;
+        api = {
+          centerId = 13;
+          jobId = "715fab51-d6ee-41c0-b357-ef047cb023aa";
+          socketGroup = "trainers";
+        };
+        bridge = settings: (evaluate true (lib.recursiveUpdate (cluster // { inherit api; }) settings)).systemd;
+        apiService = settings: (bridge settings).services."lx-ai-api@".serviceConfig;
         local = evaluate true null;
         rejected = override: !(builtins.tryEval
           (builtins.deepSeq (evaluate true (lib.recursiveUpdate cluster override)).systemd.services.lx-ai-boot true)
@@ -433,6 +443,14 @@ def test_lx_ai_manual_gpu_job_submission() -> None:
         clusterPostgres = active.luxnix.generic-settings.postgres.enable;
         tmpfiles = active.systemd.tmpfiles.rules;
         unit = active.systemd.services.lx-ai-boot;
+        noBridge = active.systemd.sockets == {} && !(active.systemd.services ? "lx-ai-api@");
+        socket = (bridge {}).sockets.lx-ai-api;
+        api = apiService {};
+        rejectedApis = map (override: !(builtins.tryEval (builtins.deepSeq (apiService override) true)).success) [
+          { api.centerId = 0; }
+          { api.jobId = "unapproved"; }
+          { job.spec.ttlSecondsAfterFinished = 10; }
+        ];
         invalid = map rejected [
           { job.spec.backoffLimit = 1; }
           { job.spec.template.spec.containers = []; }
@@ -453,7 +471,16 @@ def test_lx_ai_manual_gpu_job_submission() -> None:
     assert result["disabled"] == {}
     assert result["localPostgres"] and "postgres-endoreg-setup.service" in result["localAfter"]
     assert not result["clusterPostgres"] and not result["tmpfiles"]
-    assert all(result["invalid"])
+    assert all(result["invalid"]) and all(result["rejectedApis"])
+    assert result["noBridge"]
+    socket = result["socket"]["socketConfig"]
+    assert socket["Accept"] and socket["ListenStream"] == "/run/lx-ai-api.sock"
+    assert socket["SocketGroup"] == "trainers" and socket["SocketMode"] == "0660"
+    api = result["api"]
+    assert api["DynamicUser"] and api["StandardInput"] == api["StandardOutput"] == "socket"
+    assert api["StandardError"] == "journal"
+    assert api["RuntimeMaxSec"] == "22s" and api["ExecStart"].endswith("715fab51-d6ee-41c0-b357-ef047cb023aa 13")
+    assert api["LoadCredential"] == result["unit"]["serviceConfig"]["LoadCredential"]
     unit = result["unit"]
     assert unit["wantedBy"] == [] and not unit["restartIfChanged"]
     assert unit["after"] == ["network-online.target"]
@@ -464,3 +491,67 @@ def test_lx_ai_manual_gpu_job_submission() -> None:
     assert "kubectl --kubeconfig=%d/kubeconfig" in service["ExecStart"]
     assert "--namespace=training" in service["ExecStart"]
     assert " create --filename=" in service["ExecStart"]
+
+
+def test_lx_ai_approved_job(monkeypatch, tmp_path):
+    api = runpy.run_path(str(REPO_ROOT / "modules/nixos/services/lx-ai-local/api.py"))
+    job_id = "715fab51-d6ee-41c0-b357-ef047cb023aa"
+    source = tmp_path / "job.json"
+    manifest = {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": {"generateName": "lx-ai-training-", "namespace": "training"},
+        "spec": {},
+    }
+    atomic_write_file(destination=source, content=[json.dumps(manifest).encode()])
+    calls = []
+    jobs = []
+
+    def cluster(command, action, *args, payload=b""):
+        calls.append(action)
+        assert "--namespace=training" in command
+        if action == "get":
+            assert args == ("job", "lx-ai-training-" + job_id, "--ignore-not-found")
+            return json.dumps(jobs[0]).encode() if jobs else b""
+        assert action == "create" and args == ("-f", "-")
+        jobs.append(json.loads(payload))
+        raise subprocess.TimeoutExpired("kubectl", 5)
+
+    monkeypatch.setitem(api["handle"].__globals__, "kubectl", cluster)
+    identity = {"job_id": job_id, "center_id": 13}
+    args = ("kubectl", "/run/credential", source, job_id, "13")
+
+    def query(action="status", **kwargs):
+        line = json.dumps({**identity, "action": action, "actor_id": 7, **kwargs}) + "\n"
+        return api["respond"](line.encode(), *args)
+
+    missing = {"error": "not_found"}
+    unavailable = {"error": "unavailable"}
+    assert query("submit", center_id=1) == query(job_id="other") == missing
+    assert query(actor_id=True) == query(actor_id=0) == query(namespace="other") == query("delete") == missing
+    assert api["respond"](b'{"x":1,"x":2}\n', *args) == unavailable
+    assert not calls
+    assert query() == {**identity, "state": "ready"}
+    assert query("submit") == {**identity, "state": "pending"}
+    assert calls == ["get", "get", "create", "get"]
+    meta = jobs[0]["metadata"]
+    assert "generateName" not in meta and meta["annotations"][api["ACTOR"]] == "7"
+    jobs[0]["status"] = {"active": 1}
+    for action in ("status", "submit"):
+        assert query(action, actor_id=8) == unavailable
+    assert query("submit") == query() == {**identity, "state": "running"}
+    conditions = jobs[0]["status"]["conditions"] = [{"type": "Failed", "status": "True"}]
+    assert query()["state"] == "failed"
+    conditions[0]["type"] = "Complete"
+    assert query()["state"] == "succeeded"
+    conditions.append({"type": "Failed", "status": "True"})
+    assert query() == unavailable
+    conditions.clear()
+    meta["annotations"][api["APPROVAL"]] = "other"
+    assert query("submit") == unavailable and calls.count("create") == 1
+
+    def outage(*args):
+        raise subprocess.CalledProcessError(1, "kubectl", stderr=b"cluster diagnostics")
+
+    monkeypatch.setitem(api["handle"].__globals__, "kubectl", outage)
+    assert query("submit") == unavailable
