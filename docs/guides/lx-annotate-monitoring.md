@@ -32,6 +32,24 @@ and the maintenance worker are running. The controller checks schedule
 configuration but cannot prove a worker is alive. Use the reviewed deployment
 workflow before enabling the application on a host.
 
+### Send from the terminal
+
+After [site enrollment](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#enroll-a-configured-site)
+and the connectivity check below, run on the trusted controller:
+
+```bash
+devenv shell lx-annotate-monitor --user <personal-login> --offload gc-09
+```
+
+Use one exact site. The command checks its status, then asks you to type
+`offload gc-09` to queue **all eligible videos**, including eligible retries.
+Review the site, personal login, address and cleanup policy before confirming.
+The LuxNix wizard's **Hub transfers → Send eligible videos** opens this same
+terminal command. Neither path accepts a destination override, credentials or
+a list of files. The site authorizes the operation again. Only aggregate job
+counts return. Check Hub Export for receipts before retrying an uncertain
+request. The retention rules in step 4 below apply.
+
 ### Operation
 
 1. Confirm the inventory targets, addresses and pinned SSH keys. Run

@@ -159,8 +159,9 @@ def test_only_inventory_targets_and_fixed_pinned_ssh_operations(monkeypatch):
     dashboard.run = Mock(return_value="{}")
     with pytest.raises(ValueError):
         dashboard.resolve("unknown", "operator")
-    with pytest.raises(ValueError):
-        dashboard.resolve("-option", "operator")
+    for host, user in (("-option", "operator"), ("gc-09", "root"), ("gc-09", "endoreg-service-user")):
+        with pytest.raises(ValueError, match="personal SSH login"):
+            dashboard.resolve(host, user)
     run = Mock()
     monkeypatch.setattr(dashboard.subprocess, "run", run)
     with pytest.raises(ValueError):
@@ -207,6 +208,82 @@ def test_monitoring_uses_personal_sudo_identity_and_is_opt_in():
     assert "runAs = endoreg-service-user-name;" in config
     assert '"NOSETENV"' in config
     assert "default = [ ];" in options.split("remoteOperators = mkOption")[1]
+
+
+def test_offload_requires_one_explicit_site_and_terminal(monkeypatch, capsys):
+    from unittest.mock import Mock
+
+    import pytest
+
+    monitor = load_dashboard()
+    monitor.resolve = Mock()
+    for hosts, flag, stdin, stdout in (
+        (["gc-02", "gc-06"], "--offload", True, True),
+        (["gc-02"], "--off", True, True),
+        (["gc-02"], "--offload", False, True),
+        (["gc-02"], "--offload", True, False),
+    ):
+        monkeypatch.setattr(monitor.sys.stdin, "isatty", lambda: stdin)
+        monkeypatch.setattr(monitor.sys.stdout, "isatty", lambda: stdout)
+        with pytest.raises(SystemExit) as exc:
+            monitor.main(["--user", "operator", flag, *hosts])
+        assert exc.value.code == 2
+    monitor.resolve.assert_not_called()
+    monitor.resolve.side_effect = monitor.SafeSwitchError("private inventory detail")
+    monkeypatch.setattr(monitor.sys.stdout, "isatty", lambda: True)
+    with pytest.raises(SystemExit):
+        monitor.main(["--user", "operator", "--offload", "gc-02"])
+    assert "private" not in capsys.readouterr().err
+
+
+def test_offload_confirms_scope_and_reports_scheduling_only(monkeypatch, capsys):
+    from unittest.mock import Mock, call
+
+    monitor = load_dashboard()
+    monkeypatch.setattr(monitor.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(monitor.sys.stdout, "isatty", lambda: True)
+    target = "operator@192.0.2.1"
+    monitor.resolve = Mock(return_value=target)
+    monitor.invoke = Mock(side_effect=[{"blocked": None}, {"queued_count": 1}])
+
+    def confirm(prompt):
+        monitor.invoke.assert_called_once_with(target, "status")
+        preview = capsys.readouterr().out
+        assert target in preview and "configured hub" in preview
+        assert "eligible retries" in preview and "verified receipt" in preview
+        assert "Originals stay local" in preview and "offload gc-02" in prompt
+        return "offload gc-02"
+
+    monkeypatch.setattr("builtins.input", confirm)
+    monitor.main(["--user", "operator", "--offload", "gc-02"])
+    monitor.resolve.assert_called_once_with("gc-02", "operator")
+    assert monitor.invoke.call_args_list == [call(target, "status"), call(target, "offload")]
+    output = capsys.readouterr().out
+    assert '"queued_count": 1' in output and "Check Hub Export" in output
+
+
+def test_offload_blocks_cancellation_and_does_not_retry_unknown_outcome(monkeypatch, capsys):
+    from subprocess import TimeoutExpired
+    from unittest.mock import Mock
+
+    import pytest
+
+    monitor = load_dashboard()
+    for status, answer, expected, calls in (
+        (ValueError("private"), None, "invalid site response", 1),
+        ({"blocked": "private"}, None, "blocked", 1),
+        ({"blocked": None}, "offload gc-06", "Cancelled", 1),
+        ({"blocked": None}, EOFError(), "Cancelled", 1),
+        ({"blocked": None}, "offload gc-02", "outcome unknown", 2),
+    ):
+        monitor.invoke = Mock(side_effect=[status, TimeoutExpired("private", 900)])
+        confirm = Mock(side_effect=[answer])
+        monkeypatch.setattr("builtins.input", confirm)
+        with pytest.raises(SystemExit, match=expected) as exc:
+            monitor.offload("gc-02", "operator@192.0.2.1")
+        assert "private" not in str(exc.value) + capsys.readouterr().out
+        assert confirm.call_count == int(answer is not None)
+        assert monitor.invoke.call_count == calls
 
 
 def test_reachability_distinguishes_transport_access_and_site_errors():

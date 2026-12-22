@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -47,6 +48,7 @@ group_luxnix:
   vault.client.auth.method: '"approle"'
 """,
         "conf/ssh-host-keys/known_hosts": (
+            "gs-02,gs-02.intern,172.16.255.22 ssh-ed25519 hub-public-key\n"
             "gc-10,gc-10.intern,172.16.255.110 ssh-ed25519 synthetic-public-key\n"
         ),
         "systems/x86_64-linux/gc-10/default.nix": "{ ... }: {}\n",
@@ -94,7 +96,23 @@ def successful_runner(
                 "/etc/secrets/vault/hub-pki/hub-recipient-current.pub.pem"
             ),
         },
+        "ingress": {
+            "enable": True,
+            "requireMtls": True,
+            "requireSecureTransport": True,
+            "mtlsMetaKey": "HTTP_X_CLIENT_CERT_VERIFIED",
+            "mtlsMetaValue": "SUCCESS",
+            "provision": True,
+            "vaultCA": True,
+            "recipient": True,
+        },
         "transfer": {
+            "provision": True,
+            "hubs": [{"nodeKey": "gs-02", "baseUrl": "https://gs-02.intern"}],
+            "clientCertificateFile": "/var/lib/lx-annotate/hub-pki/client.crt",
+            "clientKeyFile": "/var/lib/lx-annotate/hub-pki/client.key",
+            "sourceNodeSecretFile": "/etc/secrets/vault/hub-pki/source-node-secret",
+            "recipientPublicKeyFile": "/etc/secrets/vault/hub-pki/hub-recipient-current.pub.pem",
             "enable": True,
             "requireMtls": True,
             "caFile": "/etc/secrets/vault/hub-pki/vault-server-ca.pem",
@@ -270,6 +288,14 @@ def test_conflicting_site_pin_blocks_registration(tmp_path: Path) -> None:
 def test_status_checks_both_pins_before_ssh(tmp_path: Path) -> None:
     module = load_script()
     repo = prepare_repository(tmp_path)
+    registry = repo / "conf/ssh-host-keys/known_hosts"
+    registry.write_text(registry.read_text().splitlines()[1] + "\n")
+    report = module.inspect_repository(repo, "gc-10", successful_runner(repo))
+    assert not report["ready"]
+    checks = checks_by_id(report)
+    assert checks["ssh.hub_identity"]["status"] == "fail"
+    assert checks["inventory.address"]["status"] == checks["ssh.identity"]["status"] == "pass"
+    assert "inventory.parse" not in checks
     with pytest.raises(ValueError, match="gs-02"):
         module.live_checks(repo, "gc-10", successful_runner(repo))
 
@@ -278,9 +304,6 @@ def test_status_checks_both_pins_before_ssh(tmp_path: Path) -> None:
 def test_status_separates_migration_from_services(tmp_path: Path, report: str) -> None:
     module = load_script()
     repo = prepare_repository(tmp_path)
-    registry = repo / "conf/ssh-host-keys/known_hosts"
-    with registry.open("a") as pins:
-        pins.write("gs-02,gs-02.intern,172.16.255.22 ssh-ed25519 hub-public-key\n")
 
     def inspect(command: list[str], cwd: Path) -> str:
         assert cwd == repo
@@ -292,11 +315,100 @@ def test_status_separates_migration_from_services(tmp_path: Path, report: str) -
         if command[-2] == "admin@172.16.255.22":
             raise RuntimeError("untrusted remote diagnostic")
         assert command[-2] == "admin@172.16.255.110"
-        return "active\n" * 4 + "success\n" + report
+        assert "lx-annotate-celery-hub-transfer-worker.service" in command[-1]
+        assert "luxnix-vault-issue-hub-client-certificate.timer" in command[-1]
+        return "active\n" * 9 + "success\n" + report
 
     results = module.live_checks(repo, "gc-10", inspect)
-    assert all(c.status == "pass" for c in results[:4])
-    assert results[4].id == "gc-10.identity_migration"
-    assert (results[4].status == "pass") == (report == "0 0 0")
-    assert results[5].id == "gs-02" and results[5].status == "fail"
+    assert all(c.status == "pass" for c in results[:-2])
+    assert results[-2].id == "gc-10.identity_migration"
+    assert (results[-2].status == "pass") == (report == "0 0 0")
+    assert results[-1].id == "gs-02" and results[-1].status == "fail"
     assert "untrusted remote diagnostic" not in str(results)
+
+
+@pytest.mark.parametrize("section, key, value", [
+    ("transfer", "hubs", [{"nodeKey": "gs-02", "baseUrl": "http://gs-02.intern"}]),
+    ("transfer", "clientKeyFile", "/tmp/other"),
+    ("transfer", "recipientPublicKeyFile", None),
+    ("ingress", "requireMtls", False),
+    ("ingress", "vaultCA", False),
+    ("ingress", "recipient", False),
+])
+def test_preflight_rejects_mismatched_transfer_paths_and_trust(tmp_path, section, key, value):
+    module = load_script()
+    repo = prepare_repository(tmp_path)
+    run = successful_runner(repo)
+
+    def drift(command, cwd):
+        output = run(command, cwd)
+        if command[0] != "nix":
+            return output
+        config = json.loads(output)
+        config[section][key] = value
+        return json.dumps(config)
+
+    report = module.inspect_repository(repo, "gc-10", drift)
+    assert not report["ready"]
+    failed = [check["id"] for check in report["checks"] if check["status"] == "fail"]
+    assert failed == ["nix.hub_ingress" if section == "ingress" else "nix.transfer_contract"]
+
+
+@pytest.mark.parametrize("failure", [None, "worker", "crl"])
+def test_status_checks_renewal_worker_and_crl(tmp_path, monkeypatch, capsys, failure):
+    module = load_script()
+    repo = prepare_repository(tmp_path)
+
+    def inspect(command, cwd):
+        probe = command[-1]
+        units = probe.split("for unit in ")[1].split("; do")[0].split()
+        states = ["active"] * len(units)
+        if command[-2] == "admin@172.16.255.22":
+            assert "luxnix-hub-crl.timer" in units and "/run/luxnix-hub-crl/ready" in probe
+            states.append("closed" if failure == "crl" else "ready")
+        elif failure == "worker":
+            states[units.index("lx-annotate-celery-hub-transfer-worker.service")] = "failed"
+        return "\n".join([*states, "success", "0 0 0"])
+
+    live = module.live_checks
+    monkeypatch.setattr(module, "live_checks", lambda path, site: live(path, site, inspect))
+    assert module.main(["gc-10", "--repository", str(repo), "--status", "--json"]) == int(bool(failure))
+    data = json.loads(capsys.readouterr().out)
+    assert data["passed"] == (failure is None)
+    failed = [check["id"] for check in data["checks"] if check["status"] == "fail"]
+    assert failed == {
+        None: [], "crl": ["gs-02.crl_gate"], "worker": ["gc-10.lx-annotate-celery-hub-transfer-worker"],
+    }[failure]
+
+
+@pytest.mark.parametrize("required, healthy", [
+    ("vault.service", True), ("openbao.service", True), ("", False), ("vault.service openbao.service", False),
+])
+def test_probe_uses_exactly_the_configured_backend(tmp_path, required, healthy):
+    module = load_script()
+    repo = prepare_repository(tmp_path)
+
+    def inspect(command, cwd):
+        if command[-2] != "admin@172.16.255.22":
+            raise RuntimeError("site outside this probe")
+        # Run the actual remote shell logic without reading systemd or journals.
+        stubs = f"""
+hostname() {{ echo gs-02; }}
+systemctl() {{
+  case "$*" in
+    *Requires) echo 'sysinit.target {required}' ;;
+    *InvocationID) echo '' ;;
+    *Result) echo success ;;
+    'show {required} --value -p ActiveState') echo active ;;
+    'show vault.service '*|'show openbao.service '*) echo failed ;;
+    *) echo active ;;
+  esac
+}}
+"""
+        result = subprocess.run(["sh", "-c", stubs + command[-1]], capture_output=True, text=True)
+        if result.returncode:
+            raise RuntimeError("ambiguous dependency")
+        return result.stdout
+
+    checks = module.live_checks(repo, "gc-10", inspect)
+    assert any(c.id == "gs-02.vault" and c.status == "pass" for c in checks) == healthy

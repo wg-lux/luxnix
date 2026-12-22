@@ -82,6 +82,7 @@ TASKS = (
 
 GROUPS = {
     "Setup": TASKS,
+    "Hub transfers": admin.TRANSFERS,
     "Host monitoring": admin.HOSTS,
     "AI models": admin.MODELS,
     "Virtualization shares": admin.SHARES,
@@ -125,7 +126,7 @@ def review(
         if isinstance(built, admin.Share):
             return Review([], "", built.instructions, "Save shortcut", built)
         checkout = checkout if task.checkout else ""
-        args = transport(built, checkout, remote, task.checkout, task.action == "dashboard")
+        args = transport(built, checkout, remote, task.checkout, task.action in {"dashboard", "offload"})
     label = "Apply all deployed assets" if task.action == "apply" else "Open terminal"
     summary = preview(args, checkout)
     if task.action == "encrypt":

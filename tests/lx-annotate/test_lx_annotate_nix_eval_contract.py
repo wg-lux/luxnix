@@ -2008,6 +2008,28 @@ def test_lx_annotate_transfer_endpoints_reject_disabled_mtls() -> None:
         assert f"{option_path} = true" in result.stderr
 
 
+def test_transfer_security_cannot_be_overridden_in_extra_environment() -> None:
+    result = _nix_eval_expr_json("""
+      let
+        flake = builtins.getFlake "__LUXNIX_FLAKE_URI__";
+        lib = flake.inputs.nixpkgs.lib;
+        accepted = host: key: let
+          cfg = (flake.nixosConfigurations.${host}.extendModules {
+            modules = [ { services.luxnix.lxAnnotateLocal.runtime.extraEnvironment.${key} = "0"; } ];
+          }).config;
+        in !(lib.any (a: !a.assertion && lib.hasPrefix "Configure transfer identities" a.message)
+          cfg.assertions);
+      in [
+        (accepted "gc-09" "LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS")
+        (accepted "gc-09" "LX_ANNOTATE_HUB_EXPORT_RECIPIENT_PUBLIC_KEY_FILE")
+        (accepted "gs-02" "ENDOREG_HUB_TRANSFER_MTLS_META_KEY")
+        (accepted "gs-02" "ENDOREG_HUB_TRANSFER_RECIPIENT_PRIVATE_KEY_FILES")
+        (accepted "gc-09" "TEST_CUSTOM_ENV")
+      ]
+    """)
+    assert result == [False, False, False, False, True]
+
+
 def test_lx_annotate_rejects_partial_external_tls_identity() -> None:
     result = _nix_eval_expr_result(
         '''

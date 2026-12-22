@@ -4,6 +4,7 @@ Run with LX_ANNOTATE_PARITY_WHEEL and Django available. Lightweight domain model
 exercise the application's model API contract, not the backend's own model suite.
 """
 
+import base64
 import hashlib
 import importlib
 import io
@@ -17,15 +18,25 @@ from types import ModuleType
 
 import pytest
 
+from nix_eval_helpers import eval_json
+
 
 @pytest.fixture
 def installed(tmp_path, monkeypatch):
     wheel = os.environ.get("LX_ANNOTATE_PARITY_WHEEL")
     if not wheel:
         pytest.skip("explicit installed-wheel parity lane")
-    assert hashlib.sha256(Path(wheel).read_bytes()).hexdigest() == (
-        "4cf2f7fd22fe68539a312ea709433601fd663338f97459cf1991e4d5c237152a"
-    )
+    # Match the default site artifact, including when its Nix store path has a hash prefix.
+    pin = eval_json("""
+      let f = builtins.getFlake "__LUXNIX_FLAKE_URI__";
+          app = f.nixosConfigurations.gc-02.config.services.luxnix.lxAnnotateLocal;
+      in { inherit (app.runtime.wheelPath) name outputHash; }
+    """)
+    staged = tmp_path / pin["name"]
+    shutil.copyfile(wheel, staged)
+    digest = hashlib.sha256(staged.read_bytes()).digest()
+    assert "sha256-" + base64.b64encode(digest).decode() == pin["outputHash"]
+
     import django
     from django.conf import settings
     from django.contrib.auth.hashers import check_password, make_password
@@ -71,8 +82,6 @@ def installed(tmp_path, monkeypatch):
     backend = ModuleType("endoreg_db.models")
     backend.Center, backend.NetworkNode = Center, NetworkNode
     monkeypatch.setitem(sys.modules, "endoreg_db.models", backend)
-    staged = tmp_path / "lx_annotate-1.7.2-py3-none-any.whl"
-    shutil.copyfile(wheel, staged)
     target = tmp_path / "installed"
     subprocess.run(
         [

@@ -3,6 +3,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -22,6 +23,15 @@ CREDENTIALS = {
     "approle_secret_id": "synthetic-secret",
     "source-node-secret": "synthetic-node",
 }
+
+
+@pytest.fixture(scope="module")
+def ansible():
+    """Use the active development shell, including from separate worktrees."""
+    executable = shutil.which("ansible-playbook")
+    if not executable:
+        pytest.skip("Ansible development environment unavailable")
+    return executable
 
 
 @pytest.fixture(scope="module")
@@ -351,12 +361,9 @@ def test_fleet_scope_transport_and_secret_blocks():
 )
 @pytest.mark.parametrize("scoped", [False, True])
 def test_real_ansible_summary_reports_failures_and_skips_offline(
-    tmp_path, status, expected, scoped
+    tmp_path, ansible, status, expected, scoped
 ):
     """Execute the real reporting play locally; no SSH or production inventory."""
-    ansible = ROOT / ".devenv/state/venv/bin/ansible-playbook"
-    if not ansible.exists():
-        pytest.skip("Ansible development environment unavailable")
     plays = yaml.safe_load(
         (ROOT / "ansible/playbooks/enroll_reachable_hub_sites.yml").read_text()
     )
@@ -409,7 +416,7 @@ def test_real_ansible_summary_reports_failures_and_skips_offline(
     )
     env.pop("ANSIBLE_LOG_PATH", None)
     result = subprocess.run(
-        [str(ansible), "-i", str(inventory), str(summary)],
+        [ansible, "-i", str(inventory), str(summary)],
         env=env,
         capture_output=True,
         text=True,
@@ -424,7 +431,7 @@ def test_real_ansible_summary_reports_failures_and_skips_offline(
 
 
 @pytest.mark.parametrize("credential", ["token", "sudo"])
-def test_real_hidden_credential_prompt_does_not_log_input(tmp_path, credential):
+def test_real_hidden_credential_prompt_does_not_log_input(tmp_path, ansible, credential):
     import fcntl
     import termios
     import os
@@ -432,9 +439,6 @@ def test_real_hidden_credential_prompt_does_not_log_input(tmp_path, credential):
     import select
     import time
 
-    ansible = ROOT / ".devenv/state/venv/bin/ansible-playbook"
-    if not ansible.exists():
-        pytest.skip("Ansible development environment unavailable")
     plays = yaml.safe_load(
         (ROOT / "ansible/playbooks/enroll_reachable_hub_sites.yml").read_text()
     )
@@ -495,7 +499,7 @@ def test_real_hidden_credential_prompt_does_not_log_input(tmp_path, credential):
         fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 
     process = subprocess.Popen(
-        [str(ansible), "-i", hosts + ",", "-c", "local", str(playbook)],
+        [ansible, "-i", hosts + ",", "-c", "local", str(playbook)],
         stdin=slave,
         stdout=slave,
         stderr=slave,
@@ -534,14 +538,11 @@ def test_real_hidden_credential_prompt_does_not_log_input(tmp_path, credential):
     "change", [None, "checksum", "mode", "group", "symlink", "missing"]
 )
 def test_real_ansible_installer_runs_only_for_content_or_permission_changes(
-    tmp_path, change
+    tmp_path, ansible, change
 ):
     import copy
     import os
 
-    ansible = ROOT / ".devenv/state/venv/bin/ansible-playbook"
-    if not ansible.exists():
-        pytest.skip("Ansible development environment unavailable")
     block = yaml.safe_load(
         (ROOT / "ansible/playbooks/tasks/hub_enrollment_delivery.yml").read_text()
     )[0]["block"]
@@ -613,7 +614,7 @@ def test_real_ansible_installer_runs_only_for_content_or_permission_changes(
     path = tmp_path / "comparison.yml"
     path.write_text(yaml.safe_dump([play]))
     result = subprocess.run(
-        [str(ansible), "-i", "localhost,", "-c", "local", str(path)],
+        [ansible, "-i", "localhost,", "-c", "local", str(path)],
         capture_output=True,
         text=True,
         env=dict(
@@ -626,40 +627,51 @@ def test_real_ansible_installer_runs_only_for_content_or_permission_changes(
 @pytest.mark.parametrize(
     "status,fail,expected",
     [
-        ("reachable", False, "enrolled"),
-        ("reachable", True, "failed-enrollment"),
-        ("unreachable", False, "unreachable"),
-        ("failed-preflight", False, "failed-preflight"),
+        ("reachable", None, "enrolled"),
+        ("reachable", "delivery", "failed-enrollment"),
+        ("reachable", "probe", "failed-enrollment"),
+        ("reachable", "refresh", "failed-enrollment"),
+        ("reachable", "worker", "failed-enrollment"),
+        ("unreachable", None, "unreachable"),
+        ("failed-preflight", None, "failed-preflight"),
     ],
 )
 def test_real_ansible_enrollment_block_survives_status_transition(
-    tmp_path, status, fail, expected
+    tmp_path, ansible, status, fail, expected
 ):
     """Execute production selection/state control with harmless delivery substitutes."""
     import os
 
-    ansible = ROOT / ".devenv/state/venv/bin/ansible-playbook"
-    if not ansible.exists():
-        pytest.skip("Ansible development environment unavailable")
     play = yaml.safe_load(
         (ROOT / "ansible/playbooks/enroll_reachable_hub_sites.yml").read_text()
     )[2]
     block = next(task for task in play["tasks"] if "block" in task)
+    # Exercise the production block and per-unit loop with local commands only.
+    tasks = block["block"]
+    refresh = next(task for task in tasks if task["name"].startswith("Refresh managed"))
+    refresh["ansible.builtin.command"] = {"argv": ["false" if fail == "refresh" else "true"]}
+    verify = tasks[-2]
+    inactive = "lx-annotate-celery-hub-transfer-worker.service" if fail == "worker" else ""
+    verify["ansible.builtin.command"] = {"argv": ["test", "{{ item }}", "!=", inactive]}
     block["block"] = [
-        block["block"][0],
+        tasks[0],
         {
             "name": "Observe delivery execution",
             "ansible.builtin.set_fact": {"delivery_attempted": True},
         },
         {
             "name": "Simulate delivery outcome",
-            "ansible.builtin.assert": {"that": [not fail]},
+            "ansible.builtin.assert": {"that": [fail != "delivery"]},
         },
-        block["block"][-1],
+        {"ansible.builtin.assert": {"that": [fail != "probe"]}},
+        refresh,
+        {"ansible.builtin.set_fact": {"consumers_attempted": True}},
+        verify,
+        tasks[-1],
     ]
-    play.update(
-        hosts="localhost", become=False, vars={"fleet_enrollment_status": status}
-    )
+    play.update(hosts="localhost", become=False)
+    play["vars"]["fleet_enrollment_status"] = status
+    expect_consumers = status == "reachable" and fail not in ("delivery", "probe", "refresh")
     play["tasks"].append(
         {
             "name": "Verify result and whether delivery actually ran",
@@ -668,6 +680,8 @@ def test_real_ansible_enrollment_block_survives_status_transition(
                     f"fleet_enrollment_status == '{expected}'",
                     "(delivery_attempted | default(false) | bool) == "
                     + ("true" if status == "reachable" else "false"),
+                    "(consumers_attempted | default(false) | bool) == "
+                    + ("true" if expect_consumers else "false"),
                 ]
             },
         }
@@ -676,12 +690,13 @@ def test_real_ansible_enrollment_block_survives_status_transition(
     path.write_text(yaml.safe_dump([play]))
     env = dict(
         os.environ,
+        ANSIBLE_REMOTE_TMP=str(tmp_path / "ansible-remote"),
         ANSIBLE_CONFIG=str(ROOT / "conf/connectivity-ansible.cfg"),
         ANSIBLE_LOCAL_TEMP=str(tmp_path / "ansible-tmp"),
     )
     env.pop("ANSIBLE_LOG_PATH", None)
     result = subprocess.run(
-        [str(ansible), "-i", "localhost,", "-c", "local", str(path)],
+        [ansible, "-i", "localhost,", "-c", "local", str(path)],
         capture_output=True,
         text=True,
         env=env,
@@ -694,13 +709,10 @@ def test_real_ansible_enrollment_block_survives_status_transition(
 
 @pytest.mark.parametrize("site,expected", [("gc-09", 0), ("gc-99", 2)])
 def test_real_ansible_rejects_unknown_site_before_hub_preparation(
-    tmp_path, site, expected
+    tmp_path, ansible, site, expected
 ):
     import os
 
-    ansible = ROOT / ".devenv/state/venv/bin/ansible-playbook"
-    if not ansible.exists():
-        pytest.skip("Ansible development environment unavailable")
     play = yaml.safe_load(
         (ROOT / "ansible/playbooks/enroll_reachable_hub_sites.yml").read_text()
     )[1]
@@ -723,7 +735,7 @@ def test_real_ansible_rejects_unknown_site_before_hub_preparation(
         )
     )
     result = subprocess.run(
-        [str(ansible), "-i", str(inventory), str(path)],
+        [ansible, "-i", str(inventory), str(path)],
         capture_output=True,
         text=True,
         env=dict(
@@ -740,23 +752,50 @@ def test_enrollment_provisions_both_databases_before_starting_consumers():
     block = next(task for task in play["tasks"] if "block" in task)
     tasks = block["block"]
     services = [task for task in tasks if "ansible.builtin.systemd_service" in task]
-    receiver, sender, consumers = services[-3:]
-    for task in (receiver, sender):
-        assert task["ansible.builtin.systemd_service"] == {
-            "name": "lx-annotate-hub-node-provisioning.service",
-            "state": "restarted",
-        }
+    issuer, timer, receiver, consumers = services[-4:]
+    assert receiver["ansible.builtin.systemd_service"] == {
+        "name": "lx-annotate-hub-node-provisioning.service",
+        "state": "restarted",
+    }
     assert receiver["delegate_to"] == "{{ enrollment_hub }}"
-    assert "delegate_to" not in sender
-    assert consumers["loop"] == [
+    ready = next(task for task in tasks if task.get("register") == "fleet_auth")
+    refresh = next(task for task in tasks if task["name"].startswith("Refresh managed"))
+    assert refresh["ansible.builtin.command"]["argv"] == [
+        "systemctl", "restart", "managed-secrets-setup.service", "lx-annotate-runtime-env.service",
+        "lx-annotate-hub-envelope-key-preflight.service", "lx-annotate-hub-node-provisioning.service",
+    ]
+    assert "delegate_to" not in refresh
+    probe = next(task for task in tasks if "ansible.builtin.uri" in task)
+    ordered = [ready, issuer, timer, probe, receiver, refresh, consumers]
+    assert sorted(ordered, key=tasks.index) == ordered
+    uri = probe["ansible.builtin.uri"]
+    assert uri["url"] == "https://gs-02.intern/endoreg-api/media/hub/transfers/mtls-check/"
+    assert uri["method"] == "HEAD" and uri["follow_redirects"] == "none"
+    assert uri["validate_certs"] and not uri["use_proxy"] and not uri["use_netrc"]
+    assert uri["ca_path"] == "/etc/secrets/vault/hub-pki/vault-server-ca.pem"
+    assert probe["no_log"] and probe["loop"] == [
+        {"expected": 403},
+        {"expected": 204, "cert": "/var/lib/lx-annotate/hub-pki/client.crt",
+         "key": "/var/lib/lx-annotate/hub-pki/client.key"},
+    ]
+    assert consumers["loop"] == "{{ fleet_consumers }}"
+    assert play["vars"]["fleet_consumers"] == [
         "lx-annotate.service",
         "lx-annotate-celery-hub-transfer-worker.service",
     ]
-    assert tasks.index(consumers) < len(tasks) - 1
+    verify = tasks[-2]
+    assert tasks.index(consumers) < tasks.index(verify)
+    assert verify["ansible.builtin.command"]["argv"] == [
+        "systemctl", "is-active", "--quiet", "{{ item }}",
+    ]
+    assert verify["loop"] == "{{ fleet_required_units + fleet_consumers }}"
+    required = play["vars"]["fleet_required_units"]
+    assert "luxnix-vault-issue-hub-client-certificate.timer" in required
+    assert "luxnix-vault-issue-hub-client-certificate.service" not in required
     assert (
         tasks[-1]["ansible.builtin.set_fact"]["fleet_enrollment_status"] == "enrolled"
     )
-    assert all(not task.get("ignore_errors") for task in (receiver, sender, consumers))
+    assert all(not task.get("ignore_errors") for task in tasks)
 
 
 def test_enrollment_help_without_terminal_or_connections():

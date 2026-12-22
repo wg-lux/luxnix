@@ -2213,13 +2213,18 @@ in
                   "LX_DTYPES_STUDY_PUBLICATION_TARGETS"
                   "LX_STUDY_VOCABULARY_PUBLISHERS"
                 ]
-                ++ lib.optionals receiveVocabulary [
+                # The web app and workers must use the same managed transfer identity.
+                ++ lib.optionals (receiveVocabulary || cfg.hub.transferApi.enable) [
+                  "ENDOREG_ENABLE_INCOMING_HUB_TRANSFERS"
+                  "ENDOREG_HUB_TRANSFER_RECIPIENT_PRIVATE_KEY_FILES"
                   "ENDOREG_HUB_TRANSFER_REQUIRE_MTLS"
                   "ENDOREG_HUB_TRANSFER_MTLS_META_KEY"
                   "ENDOREG_HUB_TRANSFER_MTLS_META_VALUE"
                   "ENDOREG_HUB_TRANSFER_REQUIRE_SECURE_TRANSPORT"
                 ]
-                ++ lib.optionals publishVocabulary [
+                ++ lib.optionals (publishVocabulary || cfg.hub.outboundTransfer.enable) [
+                  "LX_ANNOTATE_HUB_EXPORT_AUTO_QUEUE"
+                  "LX_ANNOTATE_HUB_EXPORT_RECIPIENT_PUBLIC_KEY_FILE"
                   "LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS"
                   "LX_ANNOTATE_HUB_EXPORT_CLIENT_CERT_FILE"
                   "LX_ANNOTATE_HUB_EXPORT_CLIENT_KEY_FILE"
@@ -2227,7 +2232,7 @@ in
                   "LX_ANNOTATE_HUB_SOURCE_NODE_SECRET_FILE"
                 ]
               );
-              message = "Configure vocabulary peers through runtime.assets and provisioned NetworkNode keys.";
+              message = "Configure transfer identities through hub settings and vocabulary peers through runtime.assets, outside runtime.extraEnvironment.";
             }
             {
               assertion = !(receiveVocabulary || publishVocabulary) || cfg.hub.nodeProvisioning.enable;
@@ -2585,6 +2590,14 @@ in
                   proxyPass = "http://127.0.0.1:${toString cfg.django.port}";
                   proxyWebsockets = true;
                   extraConfig = videoStreamProxyExtraConfig;
+                };
+                # Exercise the real certificate and CRL gate without sending media
+                # or forwarding an enrollment request to Django.
+                "= /endoreg-api/media/hub/transfers/mtls-check/" = mkIf cfg.hub.transferApi.enable {
+                  extraConfig = verifiedClientGate + ''
+                    if ($request_method != HEAD) { return 405; }
+                    return 204;
+                  '';
                 };
                 "/api/media/hub/transfers/" = mkIf cfg.hub.transferApi.enable {
                   proxyPass = "http://127.0.0.1:${toString cfg.django.port}";

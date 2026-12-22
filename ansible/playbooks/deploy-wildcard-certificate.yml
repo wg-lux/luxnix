@@ -14,6 +14,8 @@
   hosts: all
   gather_facts: false
   become: false
+  # Validate each selected host’s source before any host starts the swap.
+  strategy: linear
   any_errors_fatal: true
   vars:
     wildcard_certificate_src: "{{ luxnix_dev_repo }}/secrets/ssl/ssl_cert"
@@ -33,7 +35,6 @@
           scripts/check-wildcard-certificate.py> and -e wildcard_certificate_mode=deploy
           to change hosts. The default mode only checks. Ansible --check is not used;
           the check mode reads the hosts without changing them.
-      run_once: true
 
     - name: Check the certificate chain, key and validity on the controller
       ansible.builtin.command:
@@ -48,7 +49,6 @@
           - "{{ wildcard_min_days | string }}"
         chdir: "{{ playbook_dir }}/../.."
       delegate_to: localhost
-      run_once: true
       register: wildcard_check
       changed_when: false
       failed_when: false
@@ -56,7 +56,6 @@
     - name: Report the certificate check
       ansible.builtin.debug:
         msg: "{{ wildcard_check.stdout | from_json }}"
-      run_once: true
 
     - name: Require a passing check of the reviewed certificate
       ansible.builtin.assert:
@@ -67,7 +66,6 @@
         fail_msg: >-
           The certificate check failed or the files in secrets/ssl/ are not the certificate
           you reviewed. Fix the findings above and compare the fingerprint again.
-      run_once: true
 
 - name: Replace the wildcard certificate one host at a time
   hosts: all
@@ -137,11 +135,17 @@
       register: wildcard_current_stat
 
     - name: Record the OpenVPN units and their start times
-      ansible.builtin.shell: |
-        set -eu
-        for unit in $(systemctl list-units --plain --no-legend --type=service 'openvpn-*' | awk '{print $1}'); do
-          printf '%s %s\n' "$unit" "$(systemctl show -p ActiveEnterTimestampMonotonic --value "$unit")"
-        done
+      # Keep each query as a standalone assignment so failures stop the play.
+      ansible.builtin.shell: &openvpn_snapshot
+        executable: /run/current-system/sw/bin/bash
+        cmd: |
+          set -euo pipefail
+          units=$(systemctl list-units --plain --no-legend --type=service 'openvpn-*')
+          while read -r unit _; do
+            [ -n "$unit" ] || continue
+            started=$(systemctl show -p ActiveEnterTimestampMonotonic --value "$unit")
+            printf '%s %s\n' "$unit" "$started"
+          done <<< "$units"
       register: wildcard_openvpn_before
       changed_when: false
 
@@ -274,11 +278,7 @@
           when: item.enabled | bool
 
     - name: Read the OpenVPN start times again
-      ansible.builtin.shell: |
-        set -eu
-        for unit in $(systemctl list-units --plain --no-legend --type=service 'openvpn-*' | awk '{print $1}'); do
-          printf '%s %s\n' "$unit" "$(systemctl show -p ActiveEnterTimestampMonotonic --value "$unit")"
-        done
+      ansible.builtin.shell: *openvpn_snapshot
       register: wildcard_openvpn_after
       changed_when: false
 

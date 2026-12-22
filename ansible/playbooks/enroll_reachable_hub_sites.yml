@@ -190,6 +190,13 @@
           Vault health could not be verified. Check gs-02 storage, TLS trust,
           seal state and leader election in docs/vault-maintainer-operations.md.
 
+    - name: Explain the effect on running services before authorization
+      ansible.builtin.debug:
+        msg: >-
+          Enrollment refreshes Vault credentials and the runtime environment.
+          Dependent services can restart or stay down if a required secret fails.
+          Starting the transfer worker can resume queued work.
+
     - name: Enter the Vault enrollment token to authorize the listed sites
       ansible.builtin.pause:
         prompt: 'Vault enrollment token (hidden; not a Linux sudo password or unseal share; authorizes the listed sites)'
@@ -240,6 +247,16 @@
     ansible_become_user: root
     enrollment_hub: gs-02
     enrollment_source: '/root/vault-enrollment/{{ inventory_hostname }}'
+    fleet_required_units:
+      - vault-auth-setup.service
+      - managed-secrets-setup.service
+      - lx-annotate-runtime-env.service
+      - luxnix-vault-issue-hub-client-certificate.timer
+      - lx-annotate-hub-envelope-key-preflight.service
+      - lx-annotate-hub-node-provisioning.service
+    fleet_consumers:
+      - lx-annotate.service
+      - lx-annotate-celery-hub-transfer-worker.service
     enrollment_files: [approle_role_id, approle_secret_id, vault-server-ca.pem, source-node-secret]
     enrollment_expected_ca_sha256: '{{ hostvars[enrollment_hub].fleet_ca_fingerprint.stdout.split("=")[-1] | trim }}'
   tasks:
@@ -292,10 +309,27 @@
             name: luxnix-vault-issue-hub-client-certificate.timer
             state: started
 
-        - name: Validate the installed envelope key
-          ansible.builtin.systemd_service:
-            name: lx-annotate-hub-envelope-key-preflight.service
-            state: restarted
+        # A redirect, open endpoint or missing CRL must never count as mTLS.
+        - name: Verify the hub rejects anonymous access and accepts this site certificate
+          ansible.builtin.uri:
+            url: https://gs-02.intern/endoreg-api/media/hub/transfers/mtls-check/
+            method: HEAD
+            ca_path: /etc/secrets/vault/hub-pki/vault-server-ca.pem
+            client_cert: '{{ item.cert | default(omit) }}'
+            client_key: '{{ item.key | default(omit) }}'
+            status_code: '{{ item.expected }}'
+            validate_certs: true
+            follow_redirects: none
+            use_proxy: false
+            use_netrc: false
+            timeout: 10
+          loop:
+            - expected: 403
+            - expected: 204
+              cert: /var/lib/lx-annotate/hub-pki/client.crt
+              key: /var/lib/lx-annotate/hub-pki/client.key
+          no_log: true
+          changed_when: false
 
         - name: Refresh receiver identities after installing node secrets
           ansible.builtin.systemd_service:
@@ -303,18 +337,32 @@
             state: restarted
           delegate_to: '{{ enrollment_hub }}'
 
-        - name: Refresh sender identities after installing node secrets
-          ansible.builtin.systemd_service:
-            name: lx-annotate-hub-node-provisioning.service
-            state: restarted
+        # These units have ordered Requires= dependents, including live workers.
+        # Refresh them together only after TLS and the receiver are ready.
+        - name: Refresh managed secrets, runtime, envelope key and sender identity
+          ansible.builtin.command:
+            argv:
+              - systemctl
+              - restart
+              - managed-secrets-setup.service
+              - lx-annotate-runtime-env.service
+              - lx-annotate-hub-envelope-key-preflight.service
+              - lx-annotate-hub-node-provisioning.service
+          changed_when: true
 
         - name: Start the enrolled application and transfer worker
           ansible.builtin.systemd_service:
             name: '{{ item }}'
             state: started
-          loop:
-            - lx-annotate.service
-            - lx-annotate-celery-hub-transfer-worker.service
+          loop: '{{ fleet_consumers }}'
+
+        # The certificate oneshot exits after issuance. Only its timer stays
+        # active. Check one unit at a time because is-active accepts any match.
+        - name: Require each persistent site unit before reporting enrollment
+          ansible.builtin.command:
+            argv: [systemctl, is-active, --quiet, '{{ item }}']
+          loop: '{{ fleet_required_units + fleet_consumers }}'
+          changed_when: false
 
         - name: Record credential deployment and authentication success
           ansible.builtin.set_fact:
