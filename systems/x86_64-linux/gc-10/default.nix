@@ -129,6 +129,13 @@ lib.foldl' lib.recursiveUpdate
             requireVideoTimelineBackfill = false;
           };
         };
+
+        memoryBalancer = {
+          enable =
+            config.services.luxnix.lxAnnotateLocal.enable
+            && config.services.luxnix.lxAnnotateLocal.runtime.frontendRequestThrottle.enable;
+          target = "lx-annotate-background";
+        };
       };
 
       ssh.authorizedKeys = [

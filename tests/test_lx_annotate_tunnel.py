@@ -2,13 +2,20 @@ from __future__ import annotations
 
 import importlib.util
 import socket
+import ssl
 import sys
 import threading
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts/lx-annotate-tunnel.py"
@@ -37,7 +44,7 @@ def test_browser_environment_exit_status_and_tunnel_cleanup(
         monkeypatch.setenv("LD_LIBRARY_PATH", library_path)
     monkeypatch.setenv("DISPLAY", ":99")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setattr(tunnel, "ssh_destination", lambda host: [host])
+    monkeypatch.setattr(tunnel, "ssh_destination", lambda target: [target.host])
     ssh = Mock()
     ssh.poll.return_value = None
     browser = Mock(returncode=browser_status)
@@ -140,7 +147,7 @@ def test_unsafe_configured_name_is_rejected(tmp_path: Path) -> None:
 
 
 def test_tunnel_binds_loopback_and_fails_on_refused_forward() -> None:
-    command = tunnel.ssh_tunnel_command("gc-06", 4000)
+    command = tunnel.ssh_tunnel_command(tunnel.resolve_target("gc-06"), 4000)
 
     assert command[:5] == ["ssh", "-N", "-T", "-D", "127.0.0.1:4000"]
     assert "ExitOnForwardFailure=yes" in command
@@ -170,7 +177,7 @@ def test_fingerprint_is_absent_without_a_certificate() -> None:
     assert tunnel.certificate_fingerprint("") is None
 
 
-def _socks_server(reply: bytes) -> tuple[int, list[bytes]]:
+def _socks_server(reply: bytes, tls: ssl.SSLContext | None = None) -> tuple[int, list[bytes]]:
     server = socket.socket()
     server.bind(("127.0.0.1", 0))
     server.listen(1)
@@ -183,6 +190,10 @@ def _socks_server(reply: bytes) -> tuple[int, list[bytes]]:
             connection.sendall(b"\x05\x00")
             requests.append(connection.recv(64))
             connection.sendall(reply)
+            if tls is not None:
+                # The client aborts the handshake for expired or mismatched certificates.
+                with suppress(ssl.SSLError):
+                    tls.wrap_socket(connection, server_side=True).close()
 
     threading.Thread(target=serve, daemon=True).start()
     return server.getsockname()[1], requests
@@ -198,11 +209,59 @@ def test_tunnel_check_requests_the_name_not_a_local_address() -> None:
 
 
 @pytest.mark.parametrize("reply", [b"\x05\x02\x00\x01" + bytes(6), b""])
-def test_refused_forward_names_the_missing_host_option(reply: bytes) -> None:
+def test_refused_forward_points_to_account_enrollment(reply: bytes) -> None:
     port, _ = _socks_server(reply)
 
-    with pytest.raises(tunnel.TunnelError, match="sshTunnel.enable"):
+    with pytest.raises(tunnel.TunnelError, match="docs/lx-annotate-remote-tunnel.md"):
         tunnel.socks_connect_check(port, "lx-annotate.local", "")
+
+
+@pytest.mark.parametrize("case", ["private-ca", "self-signed", "wrong-host", "expired", "issuer-instead-of-leaf"])
+def test_tunnel_requires_exact_valid_leaf(case: str) -> None:
+    now = datetime.now(UTC)
+    issuer = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Test CA")])
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    leaf_key = ec.generate_private_key(ec.SECP256R1())
+
+    def issue(key: ec.EllipticCurvePrivateKey, ca: bool) -> bytes:
+        expiry = -1 if not ca and case == "expired" else 10
+        self_signed = not ca and case == "self-signed"
+        subject = issuer if ca else x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "ui.test")])
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(subject if self_signed else issuer)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=5))
+            .not_valid_after(now + timedelta(minutes=expiry))
+            .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+        )
+        if not ca:
+            cert = cert.add_extension(x509.SubjectAlternativeName([x509.DNSName("ui.test")]), critical=True)
+        return cert.sign(key if self_signed else ca_key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM)
+
+    ca, leaf = issue(ca_key, True), issue(leaf_key, False)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    with NamedTemporaryFile() as chain:
+        chain.write(leaf)
+        chain.write(
+            leaf_key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+            )
+        )
+        chain.flush()
+        context.load_cert_chain(chain.name)
+    port, _ = _socks_server(b"\x05\x00\x00\x01" + bytes(6), context)
+    if case in {"private-ca", "self-signed"}:
+        tunnel.socks_connect_check(port, "ui.test", leaf.decode())
+    elif case == "issuer-instead-of-leaf":
+        # A trusted issuer allows the TLS handshake, but is not the pinned leaf.
+        with pytest.raises(tunnel.TunnelError, match="certificate differs"):
+            tunnel.socks_connect_check(port, "ui.test", ca.decode())
+    else:
+        with pytest.raises(ssl.SSLCertVerificationError):
+            tunnel.socks_connect_check(port, "other.test" if case == "wrong-host" else "ui.test", leaf.decode())
 
 
 def test_stopped_application_aborts_and_hub_outage_warns(capsys) -> None:
@@ -224,3 +283,74 @@ def test_dry_run_resolves_a_real_client_without_connecting(capsys) -> None:
 
     assert "URL: https://lx-annotate.local/hub-export" in output
     assert "172.16.255." not in SCRIPT.read_text(encoding="utf-8")
+
+
+def test_personal_dry_run_uses_separate_gpu_server_profile(capsys) -> None:
+    assert tunnel.main(["gs-02", "--user", "casey-2", "--dry-run"]) == 0
+    output = capsys.readouterr().out
+    assert "URL: https://gs-02.intern/" in output
+    assert "lxui-casey-2@" in output and "admin@" not in output
+    assert "/lx-annotate-tunnel/lxui-casey-2@gs-02" in output
+    assert tunnel.profile_directory(tunnel.resolve_target("gs-02")).name == "gs-02"
+
+
+@pytest.mark.parametrize("user", ["", "A", "1a", "a@b", "a/../b", "a" * 25])
+def test_invalid_personal_account_is_rejected(user: str) -> None:
+    with pytest.raises(tunnel.TunnelError, match="--user"):
+        tunnel.resolve_target("gs-02", user=user)
+
+
+def test_personal_access_requires_gpu_server_and_pin(monkeypatch, capsys) -> None:
+    with pytest.raises(tunnel.TunnelError, match="gpu_server"):
+        tunnel.resolve_target("gc-06", user="casey")
+    monkeypatch.setattr(
+        "scripts.vault.site_enrollment_preflight.ssh_identity_is_pinned",
+        lambda *_: False,
+    )
+    assert tunnel.main(["gs-01", "--user", "casey", "--dry-run"]) == 1
+    assert "Verify the SSH pin for gs-01" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("personal", [True, False])
+def test_pinned_check_uses_same_account_and_restricts_service_probe(monkeypatch, capsys, personal) -> None:
+    pem = tunnel.ssl.DER_cert_to_PEM_cert(b"test certificate").strip()
+    units = tunnel.REQUIRED_UNITS + tunnel.HUB_UNITS
+    states = "active\n" * len(units) + tunnel.CERTIFICATE_MARKER + "\n"
+    run = Mock(return_value=Mock(returncode=0, stdout=pem if personal else states + pem))
+    forward, verify = Mock(), Mock()
+    monkeypatch.setattr(tunnel.subprocess, "run", run)
+    monkeypatch.setattr(tunnel.subprocess, "Popen", forward)
+    monkeypatch.setattr(tunnel, "wait_for_tunnel", Mock())
+    monkeypatch.setattr(tunnel, "socks_connect_check", verify)
+    user = ["--user", "casey"] if personal else []
+    assert tunnel.main(["gs-02", *user, "--check", "--port", "4011"]) == 0
+    run.assert_called_once()
+    forward.assert_called_once()
+    preflight = run.call_args.args[0]
+    command = forward.call_args.args[0]
+    if personal:
+        assert preflight[-1] == "cat /run/lx-annotate-tunnel/public.crt"
+    else:
+        assert preflight[-1].startswith(f"systemctl is-active {' '.join(units)};")
+        assert "cat /run/lx-annotate-ssl/lx-annotate-selfsigned.crt" in preflight[-1]
+    assert preflight[-2] == command[-1]
+    assert command[-1].startswith("lxui-casey@" if personal else "admin@")
+    for args in (preflight, command):
+        assert "-oStrictHostKeyChecking=yes" in args
+        assert "-oBatchMode=yes" in args
+    verify.assert_called_once_with(4011, "gs-02.intern", pem)
+    output = capsys.readouterr().out
+    assert tunnel.certificate_fingerprint(pem) in output
+    assert ("lx-annotate.service: active" in output) is (not personal)
+
+
+@pytest.mark.parametrize("returncode", [0, 255])
+def test_personal_preflight_failure_never_retries_as_admin(monkeypatch, returncode) -> None:
+    run = Mock(return_value=Mock(returncode=returncode, stdout="", stderr=""))
+    forward = Mock()
+    monkeypatch.setattr(tunnel.subprocess, "run", run)
+    monkeypatch.setattr(tunnel.subprocess, "Popen", forward)
+    assert tunnel.main(["gs-02", "--user", "casey", "--check"]) == 1
+    run.assert_called_once()
+    assert run.call_args.args[0][-2].startswith("lxui-casey@")
+    forward.assert_not_called()

@@ -26,6 +26,7 @@ DEFAULT_VHOST = "lx-annotate.local"
 VHOST_KEY = "luxnix.lxAnnotateLocal.django.hostname"
 KEYCLOAK_KEY = "generic_settings.network.keycloak.domain"
 PUBLIC_CERTIFICATE = "/run/lx-annotate-ssl/lx-annotate-selfsigned.crt"
+TUNNEL_CERTIFICATE = "/run/lx-annotate-tunnel/public.crt"
 HUB_EXPORT_PAGE = "/hub-export"
 REQUIRED_UNITS = ("lx-annotate.service", "nginx.service")
 HUB_UNITS = (
@@ -55,15 +56,20 @@ class Target:
     host: str
     vhost: str
     keycloak: str
+    user: str | None = None
+
+    @property
+    def ssh_user(self) -> str:
+        return "admin" if self.user is None else f"lxui-{self.user}"
 
     def url(self, page: str) -> str:
         return f"https://{self.vhost}{page}"
 
 
-def ssh_destination(host: str) -> list[str]:
+def ssh_destination(target: Target) -> list[str]:
     from scripts.vault.site_enrollment_preflight import pinned_ssh_destination
 
-    return pinned_ssh_destination(REPO_ROOT, host)
+    return pinned_ssh_destination(REPO_ROOT, target.host, user=target.ssh_user)
 
 
 def _unquote(value: object, label: str) -> str:
@@ -84,11 +90,17 @@ def _find_key(node: Any, key: str) -> object | None:
     return None
 
 
-def resolve_target(host: str, inventory_root: Path = INVENTORY_ROOT) -> Target:
+def resolve_target(host: str, inventory_root: Path = INVENTORY_ROOT, *, user: str | None = None) -> Target:
     from scripts.vault.site_enrollment_preflight import HOST_PATTERN, parse_inventory
 
-    if not HOST_PATTERN.fullmatch(host) or host not in parse_inventory(inventory_root / "hosts.ini")[0]:
+    addresses, groups = parse_inventory(inventory_root / "hosts.ini")
+    if not HOST_PATTERN.fullmatch(host) or host not in addresses:
         raise TunnelError(f"{host!r} is not a host in ansible/inventory/hosts.ini")
+    if user is not None:
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,23}", user):
+            raise TunnelError("--user must be a personal name matching [a-z][a-z0-9-]{0,23}")
+        if host not in groups.get("gpu_server", set()):
+            raise TunnelError("--user requires a host in the gpu_server inventory group")
 
     vhost = DEFAULT_VHOST
     host_vars = inventory_root / "host_vars" / f"{host}.yml"
@@ -101,7 +113,7 @@ def resolve_target(host: str, inventory_root: Path = INVENTORY_ROOT) -> Target:
     keycloak = _find_key(load_unique_yaml_file(shared), KEYCLOAK_KEY)
     if keycloak is None:
         raise TunnelError(f"{KEYCLOAK_KEY} is missing from {shared}")
-    return Target(host, vhost, _unquote(keycloak, KEYCLOAK_KEY))
+    return Target(host, vhost, _unquote(keycloak, KEYCLOAK_KEY), user)
 
 
 def certificate_fingerprint(pem: str) -> str | None:
@@ -113,29 +125,38 @@ def certificate_fingerprint(pem: str) -> str | None:
 
 
 def remote_preflight(target: Target) -> tuple[dict[str, str], str]:
-    """Read service states and the public certificate; changes nothing."""
+    """Fetch the public certificate. Only administrators can query service states."""
     units = REQUIRED_UNITS + HUB_UNITS
-    remote = (
-        f"systemctl is-active {' '.join(units)}; "
-        f"echo {CERTIFICATE_MARKER}; cat {PUBLIC_CERTIFICATE} 2>/dev/null"
-    )
+    if target.user is None:
+        remote = (
+            f"systemctl is-active {' '.join(units)}; "
+            f"echo {CERTIFICATE_MARKER}; cat {PUBLIC_CERTIFICATE} 2>/dev/null"
+        )
+    else:
+        remote = f"cat {TUNNEL_CERTIFICATE}"
     result = subprocess.run(
-        ["ssh", "-T", *ssh_destination(target.host), remote],
+        ["ssh", "-T", *ssh_destination(target), remote],
         check=False,
         capture_output=True,
         text=True,
     )
-    states_text, marker, certificate = result.stdout.partition(CERTIFICATE_MARKER)
-    states = states_text.split()
-    if not marker or len(states) != len(units):
-        detail = result.stderr.strip().splitlines()[-1:] or ["no output"]
-        raise TunnelError(
-            f"SSH to {target.host} failed ({detail[0]}). "
-            f"Run: devenv shell check-connectivity {target.host}"
-        )
+    states: dict[str, str] = {}
+    certificate = result.stdout
+    if target.user is None:
+        text, marker, certificate = result.stdout.partition(CERTIFICATE_MARKER)
+        values = text.split()
+        if not marker or len(values) != len(units):
+            detail = result.stderr.strip().splitlines()[-1:] or ["no output"]
+            raise TunnelError(
+                f"SSH to {target.host} failed ({detail[0]}). "
+                f"Run: devenv shell check-connectivity {target.host}"
+            )
+        states = dict(zip(units, values, strict=True))
+    elif result.returncode:
+        raise TunnelError(f"Could not retrieve the certificate as {target.ssh_user}@{target.host} over SSH")
     if result.returncode or not certificate_fingerprint(certificate):
         raise TunnelError(f"Unable to read the public TLS certificate on {target.host}")
-    return dict(zip(units, states, strict=True)), certificate.strip()
+    return states, certificate.strip()
 
 
 def free_local_port() -> int:
@@ -144,7 +165,7 @@ def free_local_port() -> int:
         return int(probe.getsockname()[1])
 
 
-def ssh_tunnel_command(host: str, port: int) -> list[str]:
+def ssh_tunnel_command(target: Target, port: int) -> list[str]:
     return [
         "ssh",
         "-N",
@@ -157,7 +178,7 @@ def ssh_tunnel_command(host: str, port: int) -> list[str]:
         "ServerAliveInterval=30",
         "-o",
         "ServerAliveCountMax=3",
-        *ssh_destination(host),
+        *ssh_destination(target),
     ]
 
 
@@ -190,6 +211,8 @@ def socks_connect_check(port: int, vhost: str, certificate: str, timeout: float 
             if length is None or len(_receive(connection, length + 2)) != length + 2:
                 raise TunnelError("unexpected SOCKS bind reply")
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            # The leaf pinned over SSH may be signed by a private CA.
+            context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
             context.load_verify_locations(cadata=certificate)
             with context.wrap_socket(connection, server_hostname=vhost) as tls:
                 if tls.getpeercert(binary_form=True) != ssl.PEM_cert_to_DER_cert(certificate):
@@ -202,9 +225,8 @@ def socks_connect_check(port: int, vhost: str, certificate: str, timeout: float 
             else ("forwarding rejected by the SSH server")
         )
         raise TunnelError(
-            f"the tunnel cannot reach {vhost}:443 ({reason}). The host must run a "
-            "configuration with services.luxnix.lxAnnotateLocal.remoteAccess."
-            "sshTunnel.enable = true; see docs/lx-annotate-remote-tunnel.md."
+            f"the tunnel cannot reach {vhost}:443 ({reason}). Check SSH account "
+            "enrollment and forwarding permissions in docs/lx-annotate-remote-tunnel.md."
         )
 
 
@@ -263,9 +285,10 @@ def firefox_preferences(port: int, keycloak: str) -> str:
     )
 
 
-def profile_directory(host: str) -> Path:
+def profile_directory(target: Target) -> Path:
     state_home = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return state_home / "luxnix/lx-annotate-tunnel" / host
+    name = target.host if target.user is None else f"{target.ssh_user}@{target.host}"
+    return state_home / "luxnix/lx-annotate-tunnel" / name
 
 
 def prepare_profile(directory: Path, port: int, keycloak: str) -> None:
@@ -281,14 +304,14 @@ def report_preflight(
 ) -> None:
     for unit, state in states.items():
         print(f"  {unit}: {state}")
-    stopped = [unit for unit in REQUIRED_UNITS if states[unit] != "active"]
+    stopped = [unit for unit in REQUIRED_UNITS if target.user is None and states[unit] != "active"]
     if stopped:
         raise TunnelError(
             f"{', '.join(stopped)} not active on {target.host}; nothing to open. "
             "If its data volume is locked, run 'sudo luxnix-operator-storage start' "
             "there."
         )
-    if any(states[unit] != "active" for unit in HUB_UNITS):
+    if target.user is None and any(states[unit] != "active" for unit in HUB_UNITS):
         print(
             "WARNING: hub transfer services are not active; marked resources will not "
             "be sent until an administrator restores them.",
@@ -296,7 +319,7 @@ def report_preflight(
         )
     if fingerprint:
         print(
-            "Self-signed TLS certificate SHA-256, read over SSH. Accept the browser "
+            "TLS certificate SHA-256, read over SSH. Accept the browser "
             f"warning only if it shows this fingerprint:\n  {fingerprint}"
         )
 
@@ -345,7 +368,7 @@ def reload_browser_window(pid: int, environment: dict[str, str]) -> None:
 
 def run_session(target: Target, page: str, port: int, browser: bool, certificate: str, check: bool = False) -> int:
     tunnel = subprocess.Popen(
-        ssh_tunnel_command(target.host, port), stdin=subprocess.DEVNULL
+        ssh_tunnel_command(target, port), stdin=subprocess.DEVNULL
     )
     try:
         wait_for_tunnel(tunnel, port)
@@ -355,7 +378,7 @@ def run_session(target: Target, page: str, port: int, browser: bool, certificate
             return 0
         url = target.url(page)
         if browser:
-            profile = profile_directory(target.host)
+            profile = profile_directory(target)
             prepare_profile(profile, port, target.keycloak)
             print(
                 f"Opening {url} on {target.host}; close the browser to end the tunnel."
@@ -412,6 +435,7 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
         ),
     )
     parser.add_argument("host", help="inventory host, for example gc-05")
+    parser.add_argument("--user", help="personal GPU server tunnel account, without the lxui- prefix")
     pages = parser.add_mutually_exclusive_group()
     pages.add_argument("--page", default="/", help="start path (default: /)")
     pages.add_argument(
@@ -447,14 +471,14 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     arguments = parse_arguments(argv)
     try:
-        target = resolve_target(arguments.host)
+        target = resolve_target(arguments.host, user=arguments.user)
         port = arguments.port or free_local_port()
         if arguments.dry_run:
             print(f"Host: {target.host}")
             print(f"URL: {target.url(arguments.page)}")
             print(f"Direct (not tunnelled): {target.keycloak}")
-            print(f"Tunnel: {shlex.join(ssh_tunnel_command(target.host, port))}")
-            print(f"Browser profile: {profile_directory(target.host)}")
+            print(f"Tunnel: {shlex.join(ssh_tunnel_command(target, port))}")
+            print(f"Browser profile: {profile_directory(target)}")
             return 0
         if not arguments.no_browser and not arguments.check and shutil.which("firefox") is None:
             raise TunnelError("firefox is not on PATH; install it or use --no-browser")

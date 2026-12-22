@@ -10,9 +10,12 @@ boundaries:
 - Shared defaults can affect the entire fleet
 - Shared contributor tools belong in roles/custom-packages
 entrypoints:
+- name: gpu-server
+  file: roles/gpu-server/default.nix
+  purpose: Select LX-Annotate training or local inference and restrict enrolled personal SSH tunnels to the HTTPS virtual host.
 - name: memory-balancer
   file: services/memory-balancer/default.nix
-  purpose: Give selected system services a shared soft RAM limit adjusted by the adjacent unprivileged daemon.
+  purpose: Adapt the shared soft RAM limit of selected services or the existing LX-Annotate background slice.
 - name: lx-ai-training
   file: services/lx-ai-local/default.nix
   purpose: Keep local training manual or submit a dedicated GPU Job with a systemd credential.

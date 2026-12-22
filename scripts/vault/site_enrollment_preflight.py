@@ -477,9 +477,11 @@ COUNTS = ("blocked_groups", "pending_examiners", "examiner_failures")
 
 
 def pinned_ssh_destination(
-    repository: Path, host: str, addresses: dict[str, str] | None = None
+    repository: Path, host: str, addresses: dict[str, str] | None = None, *, user: str = "admin"
 ) -> list[str]:
     """Bind the requested inventory alias and unique address to one reviewed key."""
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", user):
+        raise ValueError("Invalid SSH user")
     if addresses is None:
         addresses, _ = parse_inventory(repository / "ansible/inventory/hosts.ini")
     if not HOST_PATTERN.fullmatch(host) or host not in addresses:
@@ -494,7 +496,7 @@ def pinned_ssh_destination(
     return [
         "-F", "/dev/null", "-oBatchMode=yes", "-oConnectTimeout=5",
         "-oStrictHostKeyChecking=yes", "-oUpdateHostKeys=no", "-oHostKeyAlgorithms=ssh-ed25519",
-        f'-oUserKnownHostsFile="{registry}"', "-oGlobalKnownHostsFile=/dev/null", f"admin@{address}",
+        f'-oUserKnownHostsFile="{registry}"', "-oGlobalKnownHostsFile=/dev/null", f"{user}@{address}",
     ]
 
 

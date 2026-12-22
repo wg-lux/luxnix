@@ -56,7 +56,10 @@ lib.foldl' lib.recursiveUpdate
         lxAi = true;
       };
 
-      gpu-server.enable = true;
+      gpu-server = {
+        enable = true;
+        mode = "inference";
+      };
 
       nginxHost = {
         enable = true;
@@ -241,14 +244,9 @@ lib.foldl' lib.recursiveUpdate
             externalServices.redisUrl = null;
             ffmpegWorker.cudaVisibleDevices = "0";
             hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";
-            llmInferenceWorker.mode = "always";
             monitoring.enable = true;
             requireVideoTimelineBackfill = false;
-
-            trainingWorker = {
-              cudaVisibleDevices = "0";
-              mode = "manual";
-            };
+            trainingWorker.cudaVisibleDevices = "0";
           };
         };
 
@@ -264,7 +262,7 @@ lib.foldl' lib.recursiveUpdate
         ollama = {
           acceleration = "cuda";
           enable = true;
-          enableModelBootstrap = false;
+          enableModelBootstrap = config.roles.gpu-server.mode == "inference";
           models = [ "gemma4:e2b" ];
         };
       };

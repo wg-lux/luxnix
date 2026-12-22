@@ -84,15 +84,14 @@ def test_common_and_worker_environment_agree(enabled, provider, url):
     result = eval_json(PRELUDE + '''
       let
         system = lib.evalModules {
-          modules = [optionModule { services.luxnix.lxAnnotateLocal.runtime.llm =
-            builtins.fromJSON VALUES;
+          modules = [optionModule (root + "/modules/nixos/services/lx-annotate-local/options/monitoring.nix") {
+            services.luxnix.lxAnnotateLocal.runtime.llm = builtins.fromJSON VALUES;
           }];
         };
         cfg = {
           django = { centerIdentitySalt = false; identitySaltKeyringFile = null; identitySaltFile = null; };
           remoteAccess.machines = [];
           runtime = system.config.services.luxnix.lxAnnotateLocal.runtime // {
-            monitoring.enable = false;
             extraEnvironment = { LLM_ENABLED = "conflicting-legacy-value"; };
           };
           hub = {

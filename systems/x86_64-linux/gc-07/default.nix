@@ -31,43 +31,52 @@
   };
 
   services = {
-    luxnix.lxAnnotateLocal = {
-      django.centerIdentitySalt = false;
+    luxnix = {
+      lxAnnotateLocal = {
+        django.centerIdentitySalt = false;
 
-      hub = {
-        nodeProvisioning = {
-          enable = true;
-          nodes = [
-            {
-              nodeKey = config.networking.hostName;
-              displayName = "${config.networking.hostName} site node";
-              role = "site_node";
-              centerKey = config.roles.endoreg-client.defaultCenterKey;
-              sharedSecretFile = "/etc/secrets/vault/hub-pki/source-node-secret";
-            }
-            {
-              nodeKey = "gs-02";
-              displayName = "gs-02 central hub";
-              role = "central_hub";
-              baseUrl = "https://gs-02.intern";
-            }
-          ];
+        hub = {
+          nodeProvisioning = {
+            enable = true;
+            nodes = [
+              {
+                nodeKey = config.networking.hostName;
+                displayName = "${config.networking.hostName} site node";
+                role = "site_node";
+                centerKey = config.roles.endoreg-client.defaultCenterKey;
+                sharedSecretFile = "/etc/secrets/vault/hub-pki/source-node-secret";
+              }
+              {
+                nodeKey = "gs-02";
+                displayName = "gs-02 central hub";
+                role = "central_hub";
+                baseUrl = "https://gs-02.intern";
+              }
+            ];
+          };
+
+          outboundTransfer = {
+            caFile = "/etc/secrets/vault/hub-pki/vault-server-ca.pem";
+            enable = true;
+            requireMtls = true;
+          };
         };
 
-        outboundTransfer = {
-          caFile = "/etc/secrets/vault/hub-pki/vault-server-ca.pem";
-          enable = true;
-          requireMtls = true;
+        remoteAccess.sshTunnel.enable = true;
+
+        runtime = {
+          ffmpegWorker.cudaVisibleDevices = "0";
+          hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";
+          mode = "wheel";
+          monitoring.enable = true;
         };
       };
 
-      remoteAccess.sshTunnel.enable = true;
-
-      runtime = {
-        ffmpegWorker.cudaVisibleDevices = "0";
-        hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";
-        mode = "wheel";
-        monitoring.enable = true;
+      memoryBalancer = {
+        enable =
+          config.services.luxnix.lxAnnotateLocal.enable
+          && config.services.luxnix.lxAnnotateLocal.runtime.frontendRequestThrottle.enable;
+        target = "lx-annotate-background";
       };
     };
 

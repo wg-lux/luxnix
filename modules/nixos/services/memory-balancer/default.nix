@@ -8,16 +8,26 @@ let
   inherit (lib) mkIf mkOption types;
   cfg = config.services.luxnix.memoryBalancer;
   daemon = "luxnix-memory-balancer";
-  slice = "system-luxwork";
+  media = cfg.target == "lx-annotate-background";
+  slice = if media then cfg.target else "system-luxwork";
   unit = "${slice}.slice";
-  group = "/sys/fs/cgroup/system.slice/${unit}";
+  parent = if media then "lx.slice/lx-annotate.slice" else "system.slice";
+  group = "/sys/fs/cgroup/${parent}/${unit}";
 in
 {
   options.services.luxnix.memoryBalancer = {
     enable = lib.mkEnableOption "adaptive RAM sharing between background services";
+    target = mkOption {
+      type = types.enum [
+        "services"
+        "lx-annotate-background"
+      ];
+      default = "services";
+      description = "Manage selected services or reuse the LX-Annotate background slice in place.";
+    };
     services = mkOption {
-      type = types.nonEmptyListOf (types.strMatching "[a-zA-Z0-9][a-zA-Z0-9_.@-]*");
-      default = [ "nix-daemon" ];
+      type = types.listOf (types.strMatching "[a-zA-Z0-9][a-zA-Z0-9_.@-]*");
+      default = lib.optional (!media) "nix-daemon";
       description = "Existing systemd.services names to group under a common soft memory limit.";
     };
     reservePercent = mkOption {
@@ -33,7 +43,7 @@ in
       types.submodule (
         { name, ... }:
         {
-          config = mkIf (cfg.enable && name != daemon && builtins.elem name cfg.services) {
+          config = mkIf (cfg.enable && !media && name != daemon && builtins.elem name cfg.services) {
             serviceConfig.Slice = lib.mkDefault unit;
           };
         }
@@ -42,7 +52,18 @@ in
   };
 
   config = mkIf cfg.enable {
-    assertions = map (
+    assertions = [
+      {
+        assertion =
+          if media then
+            cfg.services == [ ]
+            && (config.systemd.services.lx-annotate-celery-ffmpeg-worker.serviceConfig.Slice or null) == unit
+          else
+            cfg.services != [ ];
+        message = "memoryBalancer needs selected services or the existing LX-Annotate FFmpeg slice without additional services.";
+      }
+    ]
+    ++ map (
       name:
       let
         service = config.systemd.services.${name} or { };
@@ -55,7 +76,7 @@ in
     ) cfg.services;
 
     systemd.slices.${slice} = {
-      description = "Shared RAM budget for LuxNix background services";
+      description = mkIf (!media) "Shared RAM budget for LuxNix background services";
       sliceConfig = {
         MemoryAccounting = true;
         MemoryHigh = "${toString (100 - cfg.reservePercent)}%";

@@ -4,6 +4,8 @@ group_roles:
   # Preserve the existing desktop deployment independently of the server role.
   desktop.enable: "true"
   gpu_server.enable: "true"
+  # Override gpu_server.mode in host_roles to dedicate a server to training.
+  gpu_server.mode: '"inference"'
 group_services:
   # Every GPU server receives the immutable application monitoring contract.
   luxnix.lxAnnotateLocal.runtime.monitoring.enable: "true"
@@ -28,12 +30,10 @@ group_services:
   'redis.servers."lx-annotate".appendOnly': "lib.mkForce false"
   'redis.servers."lx-annotate".save': "lib.mkForce [ ]"
   'redis.servers."lx-annotate".settings.dir': 'lib.mkForce "/run/redis-lx-annotate"'
-  luxnix.lxAnnotateLocal.runtime.llmInferenceWorker.mode: '"always"'
   luxnix.lxAnnotateLocal.runtime.trainingWorker.cudaVisibleDevices: '"0"'
-  luxnix.lxAnnotateLocal.runtime.trainingWorker.mode: '"manual"'
   luxnix.ollama.acceleration: '"cuda"'
   luxnix.ollama.enable: "true"
-  luxnix.ollama.enableModelBootstrap: "false"
+  luxnix.ollama.enableModelBootstrap: 'config.roles.gpu-server.mode == "inference"'
   luxnix.ollama.models: '[ "gemma4:e2b" ]'
   ollama.host: '"0.0.0.0"'
 group_luxnix:

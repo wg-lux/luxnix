@@ -1,7 +1,53 @@
 # Remote annotation tunnel
 
-This workflow is for **operators who already have authorized SSH access**.
-The current LuxNix SSH module allows the configured administrator account.
+## Personal GPU server access
+
+Each person needs a separate SSH key and their own LX-Annotate application
+login. On a controller with VPN and Keycloak access, use your enrolled name.
+
+```bash
+devenv shell lx-annotate-tunnel gs-02 --user casey --check
+devenv shell lx-annotate-tunnel gs-02 --user casey
+```
+
+Both SSH sessions use `lxui-casey` and the verified host pin. Load the key
+into your SSH agent or use a default SSH identity file. The wrapper ignores
+SSH aliases. Sign in through the existing HTTPS UI. Each user and host gets
+its own Firefox profile, for example `lxui-casey@gs-02`. Application roles
+govern which data and actions each person can access.
+
+### Enroll or revoke a tunnel
+
+No personal accounts are enabled by default. An operator must check the
+server's verified Ed25519 pin in `conf/ssh-host-keys/known_hosts` first.
+Merge the following into `ansible/inventory/host_vars/gs-02.yml` for the
+approved names. Use lowercase letters, digits and hyphens, beginning with
+a letter, up to 24 characters.
+
+```yaml
+host_roles:
+  gpu_server.tunnelUsers: '[ "casey" "sam" ]'
+```
+
+Regenerate with [Autoconf](autoconf.md), review and follow the
+[deployment guide](deployment-guide.md). Install each person's verified
+public key in its own root-owned file, for example
+`/etc/ssh/lx-annotate/lxui-casey` with mode `0644`. Keep keys out of Git.
+Remove that file to deny new connections. End active sessions separately,
+remove the name from inventory, and review application access independently.
+
+The [OpenSSH match rules](https://man.openbsd.org/sshd_config#Match)
+allow only local TCP forwarding to the server's LX-Annotate hostname on
+port 443. They do not grant an interactive shell, agent forwarding or access
+to the Ollama port. SSH commands return only the public TLS leaf.
+`lx-annotate-tunnel-cert.service` exports it from the configured certificate
+and its path unit watches for renewals. The client verifies the hostname,
+validity and exact leaf before starting Firefox. A failed check stops the
+session. Leave the separate admin forwarding option unchanged.
+
+## Operator access on GPU clients
+
+Omitting `--user` selects the configured administrator account.
 Restricting forwarding destinations does not restrict that account's shell.
 Never distribute an administrator key to reviewers. For routine access,
 see [Windows and macOS deployment choices](virtualization-guide.md#using-lx-annotate-from-windows-or-macos).
@@ -133,7 +179,7 @@ login page is loaded directly from the controller.
 
 ## One-time enablement per host
 
-SSH forwarding is disabled by default. A host accepts the tunnel only after it
+Admin TCP forwarding is disabled by default. A GPU client accepts this tunnel after it
 runs a configuration with
 
 ```nix
@@ -163,14 +209,13 @@ lx-annotate.local:443`.
 
 1. Checks that the host is in `ansible/inventory/hosts.ini` and reads its
    lx-annotate name from the host variables (default `lx-annotate.local`).
-2. Reads over SSH whether `lx-annotate`, `nginx` and the hub transfer units are
-   active, and the SHA-256 fingerprint of the host's public TLS certificate.
-   It stops when the application is not running and warns when hub transfer is
-   not ready.
+2. Reads the public certificate over SSH and displays its SHA-256 fingerprint.
+   The admin workflow also checks the application, nginx and hub transfer
+   units. It stops for an inactive application and warns if transfer is down.
 3. Opens the tunnel on a free loopback port and confirms that the host accepts
    the forward.
 4. Starts Firefox with a private profile under
-   `~/.local/state/luxnix/lx-annotate-tunnel/<host>/`, one per host.
+   `~/.local/state/luxnix/lx-annotate-tunnel/`, one per account and host.
    Firefox runs without the inherited `LD_LIBRARY_PATH`, so Devenv libraries
    cannot override its packaged runtime. A nonzero browser exit is reported as
    an error and the tunnel is closed.
@@ -216,6 +261,7 @@ works but nothing is sent until an administrator restores them.
 
 | Option | Effect |
 | --- | --- |
+| `--user <name>` | Use a personal tunnel account on a GPU server. |
 | `--hub-export` | Start on `/hub-export`. |
 | `--page <path>` | Start on another absolute path. |
 | `--port <port>` | Use a fixed loopback port instead of a free one. |

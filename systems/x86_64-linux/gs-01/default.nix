@@ -48,7 +48,10 @@
       enable = true;
     };
 
-    gpu-server.enable = true;
+    gpu-server = {
+      enable = true;
+      mode = "inference";
+    };
 
     ssh-access = {
       dev-01 = {
@@ -117,20 +120,15 @@
           externalServices.redisUrl = null;
           ffmpegWorker.cudaVisibleDevices = "0";
           hlsEncodingProfile = "clinical_h264_nvenc_cq_v1";
-          llmInferenceWorker.mode = "always";
           monitoring.enable = true;
-
-          trainingWorker = {
-            cudaVisibleDevices = "0";
-            mode = "manual";
-          };
+          trainingWorker.cudaVisibleDevices = "0";
         };
       };
 
       ollama = {
         acceleration = "cuda";
         enable = true;
-        enableModelBootstrap = false;
+        enableModelBootstrap = config.roles.gpu-server.mode == "inference";
         models = [ "gemma4:e2b" ];
       };
     };

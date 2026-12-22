@@ -99,6 +99,9 @@ def test_enrollment_defaults_and_conflicts():
           enable = true;
           services = [ "nix-daemon" "nix-gc" "typo" "off" "other" "luxnix-memory-balancer" ];
         };
+        media = eval { enable = true; target = "lx-annotate-background"; };
+        conflicts = c: builtins.length (builtins.filter
+          (a: !a.assertion && lib.hasPrefix "memoryBalancer" a.message) c.assertions);
       in {
         dormant = !(disabled.services ? luxnix-memory-balancer)
           && !(disabled.slices ? system-luxwork)
@@ -107,8 +110,9 @@ def test_enrollment_defaults_and_conflicts():
         baseline = enabled.slices.system-luxwork.sliceConfig.MemoryHigh;
         assignments = map (name: invalid.systemd.services.${name}.serviceConfig.Slice)
           [ "nix-daemon" "nix-gc" "other" ];
-        conflicts = builtins.length (builtins.filter
-          (a: !a.assertion && lib.hasPrefix "memoryBalancer" a.message) invalid.assertions);
+        conflicts = conflicts invalid;
+        missingMedia = conflicts media;
+        unrelated = media.systemd.services.nix-daemon.serviceConfig ? Slice;
         phantom = invalid.systemd.services ? typo;
       }
     """
@@ -125,6 +129,8 @@ def test_enrollment_defaults_and_conflicts():
         "slice": "system-luxwork.slice",
         "baseline": "85%",
         "conflicts": 4,
+        "missingMedia": 1,
+        "unrelated": False,
         "phantom": False,
         "assignments": ["system-luxwork.slice", "system-luxwork.slice", "another.slice"],
     }

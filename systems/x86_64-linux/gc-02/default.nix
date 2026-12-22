@@ -110,6 +110,13 @@
         };
       };
 
+      memoryBalancer = {
+        enable =
+          config.services.luxnix.lxAnnotateLocal.enable
+          && config.services.luxnix.lxAnnotateLocal.runtime.frontendRequestThrottle.enable;
+        target = "lx-annotate-background";
+      };
+
       ollama = {
         acceleration = "cuda";
         enable = true;

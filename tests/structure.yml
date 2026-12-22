@@ -11,6 +11,9 @@ boundaries:
   - Source checks do not prove deployment readiness
   - Nix evaluation and VM tests are separate from the fast Python lane
 entrypoints:
+  - name: gpu-workloads
+    file: test_gpu_workloads.py
+    purpose: Evaluate server queues, local model readiness, personal SSH restrictions and client media budgets.
   - name: memory-balancer
     file: test_memory_balancer.py
     purpose: Check detection, RAM budgeting, pressure response and opt-in enrollment.

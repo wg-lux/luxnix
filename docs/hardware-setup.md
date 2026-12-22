@@ -74,9 +74,30 @@ resume device in its own `disks.nix`.
 
 ## Adaptive RAM limits for background services
 
-To protect interactive work during builds, merge these settings into
-`host_services` in the selected host's inventory. The balancer is off by
-default. Enabling it alone selects `nix-daemon` and targets 15% available RAM.
+The `gpu_client` inventory enables the balancer when LX-Annotate and its
+frontend request throttle are enabled. FFmpeg, HLS and the other background
+workers share the existing `lx-annotate-background.slice`. The daemon targets
+15% available host RAM. The web service and PostgreSQL stay outside this
+budget. The request throttle still controls CPU and I/O, and FFmpeg retains
+its own memory limits. This controls host RAM only. For GPU servers see
+[training and inference modes](guides/llm-configuration.md#gpu-server-modes).
+
+On a client, check the effective limit during a transcode and again after
+the machine becomes idle. Inspect the kernel value because the daemon adjusts
+it independently of the initial systemd percentage.
+
+```bash
+group=$(systemctl show -P ControlGroup lx-annotate-background.slice)
+cat "/sys/fs/cgroup$group"/memory.{current,high,events}
+journalctl -u luxnix-memory-balancer.service -n 20
+```
+
+Override `luxnix.memoryBalancer.reservePercent` in `host_services` to change
+the reserve. Leave `services` unset for this target. Disabling the frontend
+throttle also removes its shared slice and the automatic RAM controller.
+
+On hosts outside the client group, the balancer is off by default. To protect
+interactive work during builds, merge these settings into `host_services`.
 
 ```yaml
 host_services:
@@ -118,8 +139,9 @@ journalctl -u luxnix-memory-balancer.service -n 20
 
 Invalid readings stop the daemon without raising the last limit. Systemd
 retries after five seconds. A normal stop restores the static limit of RAM minus
-the configured reserve. Set `enable: false`, regenerate and redeploy to
-remove the slice assignment.
+the configured reserve. Set `luxnix.memoryBalancer.enable: false`, regenerate
+and redeploy to remove the adaptive limit. The client's existing worker
+slice remains in place while the frontend throttle is enabled.
 
 ## Hardware-configuration workflow
 

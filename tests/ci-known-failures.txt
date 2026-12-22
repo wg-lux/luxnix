@@ -13,9 +13,6 @@ tests/lx-annotate/test_identity_salt_enrollment.py::test_enrollment_publishes_on
 tests/lx-annotate/test_identity_salt_enrollment.py::test_enrollment_publishes_only_allowlisted_center_salts[True]
 tests/lx-annotate/test_keycloak_vault_secret.py::test_keycloak_secret_is_fetched_from_the_shared_vault_path_when_enabled
 tests/lx-annotate/test_lx_annotate_encryption_defaults.py::test_lx_annotate_scripts_export_protected_storage_contract
-tests/lx-annotate/test_lx_annotate_llm_configuration.py::test_common_and_worker_environment_agree[False-ollama-http://127.0.0.1:11434]
-tests/lx-annotate/test_lx_annotate_llm_configuration.py::test_common_and_worker_environment_agree[True-ollama-http://127.0.0.1:11434]
-tests/lx-annotate/test_lx_annotate_llm_configuration.py::test_common_and_worker_environment_agree[True-vllm-https://llm.example]
 tests/lx-annotate/test_lx_annotate_master_key_defaults.py::test_lx_annotate_vault_master_key_refuses_accidental_rotation
 tests/lx-annotate/test_lx_annotate_master_key_defaults.py::test_managed_application_keys_are_service_private
 tests/lx-annotate/test_lx_annotate_module_layout.py::test_each_subservice_leaf_owns_one_documented_service

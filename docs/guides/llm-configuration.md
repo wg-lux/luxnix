@@ -52,7 +52,57 @@ host_services:
 - TLS paths must be readable by the service identity; the private key must remain owner-private.
 - Changes require regeneration through Autoconf and the normal deployment workflow, then consumer restarts.
 - Inference configuration does not enable training or active learning.
-- No host inventories or running services were changed by introducing these options.
+
+## GPU server modes
+
+The `gpu_server` inventory defaults to inference. To assign a server to
+training, merge the following into its `ansible/inventory/host_vars/<host>.yml`.
+Remove the override to restore inference.
+
+```yaml
+host_roles:
+  gpu_server.mode: '"training"'
+```
+
+| Policy | Inference | Training |
+| --- | --- | --- |
+| Automatic LX-Annotate queues | Model prediction and LLM inference | One training job at a time on the configured CUDA device |
+| Manual queues | Training | Prediction and LLM inference |
+| Training CPU quota | 100% | Up to 400%, subject to the foreground throttle |
+| Local Ollama | Two requests, one model, ten-minute keep-alive | One request, unload after use |
+| Model preparation | Pull `gemma4:e2b` and create `lx-gemma4-e2b-json` | Skip automatic Ollama model bootstrap and GLM server startup |
+
+Drain active jobs before switching and check pending jobs on the host's local
+broker. Starting a worker can consume queued work. The modes do not migrate
+jobs between servers or reserve the GPU against manual launches.
+Regenerate with Autoconf and follow the deployment guide.
+Check for previously running workers and models with `systemctl` and
+`nvidia-smi` after switching. For personal HTTPS access see
+`docs/lx-annotate-remote-tunnel.md`.
+
+In inference mode the LLM worker waits for the structured extraction alias.
+First activation needs model storage and network access. The application uses
+CUDA-backed Ollama at `http://127.0.0.1:11434` with cloud features disabled.
+The existing server listener and firewall policies still apply. The model
+alias is for structured extraction. Evaluate report generation separately.
+More simultaneous contexts use more memory. Set
+`gpu_server.inferenceParallelism: 1` under `host_roles` if VRAM is tight
+and measure before raising it. See [Ollama concurrency](https://docs.ollama.com/faq).
+
+After activation run this synthetic [chat request](https://docs.ollama.com/api/chat)
+on the server. It checks for a completed JSON response and prints timings only.
+
+```bash
+curl -fsS --max-time 120 http://127.0.0.1:11434/api/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"lx-gemma4-e2b-json","stream":false,"format":"json","messages":[{"role":"user","content":"Empty document. All values are unknown."}]}' |
+  jq -e 'select(.done and (.message.content | fromjson | type == "object")) |
+    {load_duration, prompt_eval_count, eval_count, eval_duration}'
+```
+
+Compare cold and warm runs with the same input. Track request latency,
+queue depth, GPU memory, training throughput and UI latency under concurrent
+load. Check actual prediction and LLM jobs separately.
 
 ## Verification
 
