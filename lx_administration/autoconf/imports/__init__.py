@@ -2,7 +2,8 @@
 
 from typing import TYPE_CHECKING
 
-from ..._lazy_exports import public_names, resolve_lazy_export
+from ..._lazy_exports import package_hooks as _package_hooks
+from ..._lazy_exports import public_names as public_names, resolve_lazy_export as resolve_lazy_export
 
 if TYPE_CHECKING:
     from ..errors import AnsibleFactFormatError
@@ -23,33 +24,12 @@ __all__ = [
     "load_inventory_hostfile",
 ]
 
-_EXPORTS = {
-    "AnsibleFactFormatError": ("..errors", "AnsibleFactFormatError"),
-    "import_source_data": (".main", "import_source_data"),
-    "build_system_merged_variables": (
-        ".main",
-        "build_system_merged_variables",
-    ),
-    "build_home_merged_variables": (
-        ".main",
-        "build_home_merged_variables",
-    ),
-    "load_all_host_facts": (".ansible_facts", "load_all_host_facts"),
-    "load_inventory_hostfile": (
-        ".ansible_inventory",
-        "load_inventory_hostfile",
-    ),
-}
-
-
-def __getattr__(name: str) -> object:
-    return resolve_lazy_export(
-        name,
-        package_name=__name__,
-        exports=_EXPORTS,
-        namespace=globals(),
-    )
-
-
-def __dir__() -> list[str]:
-    return public_names(globals(), _EXPORTS)
+__getattr__, __dir__ = _package_hooks(
+    globals(),
+    AnsibleFactFormatError="..errors",
+    import_source_data=".main",
+    build_system_merged_variables=".main",
+    build_home_merged_variables=".main",
+    load_all_host_facts=".ansible_facts",
+    load_inventory_hostfile=".ansible_inventory",
+)

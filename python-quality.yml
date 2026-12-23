@@ -42,8 +42,6 @@ baseline:
     E501: {"de4d15b7746714deacdd36b6d6841414": 1}
   "tests/lx-annotate/test_lx_annotate_nix_eval_contract.py":
     E501: {"10e152952a64779d232efb76c1c5f70a": 1, "18722b5d57cc08e2eac5c697c93d66af": 1, "1ed124fe2525bd6c24df35f437357ad2": 1, "1f7992d537120aa680aeedaa2fae06ad": 1, "2109c872638f65628bcf443305384bde": 1, "34b796f51dc68e13e2b661f1f6793e70": 1, "382e2d1e09d347f12db59d81db346819": 1, "64b7727b368ca717cb2fa05e93269d17": 1, "7558e46487cb629ecb2f1769d29caeac": 1, "79d59ae4a54a58dd01f51d60570b1c31": 1, "9a0079a6a1bd084de3ddce70cd513c26": 1, "a9a382de9e7df7f27a2a8d27d27dd758": 1, "ad3ca7e8d1853bf6ae86ae31ee5dbb60": 1, "b41e1b54dacf57749d1af0a7a69d5dec": 1, "fca8bb09cd2f9f969968a06e489a17e0": 1, "fd68fe81e0c24b74d2be41327638058d": 1}
-  "tests/lx-annotate/test_lx_annotate_wheel_runtime_install.py":
-    E501: {"4c840bc28b91939714aaa16a98cded9b": 1, "70d6198a9eb25f34068e044a2afe7636": 1, "77980030bd640c8c2f2c853cebf22598": 1, "7826d5a9ac4925cb1d0ca1043491375d": 1, "788fa6e8bbbfeec98c58520f185a04b9": 1}
   "tests/lx-annotate/test_persisting_storage_contract.py":
     E501: {"4883f716a388250ea7702c403966c38e": 1, "6a2adac1e230afa0659b744963623c00": 1}
   "tests/lx-annotate/test_postgresql_collation_repair.py":

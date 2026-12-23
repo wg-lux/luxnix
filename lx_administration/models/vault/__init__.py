@@ -2,7 +2,8 @@
 
 from typing import TYPE_CHECKING
 
-from ..._lazy_exports import public_names, resolve_lazy_export
+from ..._lazy_exports import package_hooks as _package_hooks
+from ..._lazy_exports import public_names as public_names, resolve_lazy_export as resolve_lazy_export
 
 if TYPE_CHECKING:
     from .admin_passwords import import_admin_passwords, load_admin_passwords
@@ -22,26 +23,13 @@ __all__ = [
     "import_admin_passwords",
 ]
 
-_EXPORTS = {
-    "Vault": (".manager", "Vault"),
-    "PreSharedKey": (".psk", "PreSharedKey"),
-    "Secret": (".secret", "Secret"),
-    "SecretTemplate": (".secret_template", "SecretTemplate"),
-    "AnsibleCfg": (".ansible_cfg", "AnsibleCfg"),
-    "load_admin_passwords": (".admin_passwords", "load_admin_passwords"),
-    "import_admin_passwords": (".admin_passwords", "import_admin_passwords"),
-}
-
-
-def __getattr__(name: str) -> object:
-    """Resolve Vault models only when callers request them."""
-    return resolve_lazy_export(
-        name,
-        package_name=__name__,
-        exports=_EXPORTS,
-        namespace=globals(),
-    )
-
-
-def __dir__() -> list[str]:
-    return public_names(globals(), _EXPORTS)
+__getattr__, __dir__ = _package_hooks(
+    globals(),
+    Vault=".manager",
+    PreSharedKey=".psk",
+    Secret=".secret",
+    SecretTemplate=".secret_template",
+    AnsibleCfg=".ansible_cfg",
+    load_admin_passwords=".admin_passwords",
+    import_admin_passwords=".admin_passwords",
+)

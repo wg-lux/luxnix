@@ -15,9 +15,6 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS_NIX = (
-    REPO_ROOT / "modules" / "nixos" / "services" / "lx-annotate-local" / "scripts.nix"
-)
 CONFIG_NIX = (
     REPO_ROOT / "modules" / "nixos" / "services" / "lx-annotate-local" / "config.nix"
 )
@@ -26,8 +23,7 @@ CANONICAL_WHEEL_FILENAME = "lx_annotate-0.0.3-py3-none-any.whl"
 PIP_INSTALL_PREFIX = "pip:install --upgrade"
 
 
-@pytest.mark.parametrize("broken", [False, True])
-def test_python_repair_preserves_downgrade_evidence(tmp_path: Path, broken: bool):
+def _installed_venv(tmp_path: Path) -> tuple[Path, Path, Path]:
     root = tmp_path / "venv"
     venv.EnvBuilder(with_pip=True, symlinks=True).create(root)
     python = root / "bin/python"
@@ -35,6 +31,12 @@ def test_python_repair_preserves_downgrade_evidence(tmp_path: Path, broken: bool
     metadata = site / "lx_annotate-1.5.5.dist-info/METADATA"
     metadata.parent.mkdir()
     metadata.write_text("Name: lx-annotate\nVersion: 1.5.5\n")
+    return root, python, metadata
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_python_repair_preserves_downgrade_evidence(tmp_path: Path, broken: bool):
+    root, python, metadata = _installed_venv(tmp_path)
     old = tmp_path / "old-python"
     old.symlink_to(sys.executable)
     python.unlink()
@@ -95,14 +97,14 @@ def test_ca_repair_recovers_collected_store_links_without_rebinding_python(tmp_p
         assert os.readlink(link) == (str(bundle) if valid_bundle else "/nix/store/collected-ca/cacert.pem")
 
 
-def _extract_function(function_name: str, *, source_path: Path = SCRIPTS_NIX) -> str:
-    source = source_path.read_text(encoding="utf-8")
+def _extract_function(function_name: str) -> str:
+    source = CONFIG_NIX.read_text(encoding="utf-8")
     match = re.search(
         rf"^(?P<indent>[ \t]*){function_name}\(\) \{{\n",
         source,
         flags=re.MULTILINE,
     )
-    assert match is not None, f"Could not locate {function_name} in {source_path}"
+    assert match is not None, f"Could not locate {function_name} in {CONFIG_NIX}"
     indent = match.group("indent")
     lines = source[match.end() :].splitlines()
     body_lines: list[str] = []
@@ -112,7 +114,7 @@ def _extract_function(function_name: str, *, source_path: Path = SCRIPTS_NIX) ->
         body_lines.append(line)
     else:
         raise AssertionError(
-            f"Could not locate end of {function_name} in {source_path}"
+            f"Could not locate end of {function_name} in {CONFIG_NIX}"
         )
 
     body = textwrap.dedent("\n".join(body_lines))
@@ -123,103 +125,33 @@ def _extract_function(function_name: str, *, source_path: Path = SCRIPTS_NIX) ->
         'true',
     )
     body = re.sub(r"\$\{pkgs\.[^}]+\}/bin/([A-Za-z0-9_.+-]+)", r"\1", body)
+    # Convert the runtime paths quoted by Nix to the test shell's variables.
+    for variable in (
+        "runtimeRootPath", "runtimeWheelRootPath", "runtimeWheelVenvPath",
+        "runtimeStaticRootPath", "envConfDir", "envDataDir",
+    ):
+        body = body.replace("${lib.escapeShellArg " + variable + "}", '"${' + variable + '}"')
     body = re.sub(
-        r'local wheelhouse_path="\$\{\s*optionalString '
-        r"\(cfg\.runtime\.wheelhousePath != null\) "
-        r'\(toString cfg\.runtime\.wheelhousePath\)\s*\}"',
-        'local wheelhouse_path="${WHEELHOUSE_PATH:-}"',
+        r'\$\{lib\.escapeShellArg ("\$\{runtime\w+Path\}/[^"]+")\}',
+        r"\1",
         body,
-        flags=re.DOTALL,
     )
+    replacements = {
+        "config.security.pki.caBundle": '"${SYSTEM_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}"',
+        "(builtins.toJSON wheelDependencyOverrides)": "'[]'",
+        "wheelFilePath": '"${wheelFilePath}"',
+        "wheelhousePath": '"${WHEELHOUSE_PATH:-}"',
+        "pythonInterpreter": '"${pythonInterpreter}"',
+        "packageVersion": '"${EXPECTED_PACKAGE_VERSION:-0.0.3}"',
+        "wheelDependencyOverrideArgs": '"${WHEEL_DEPENDENCY_OVERRIDES:-endoreg-db==1.0.1.8}"',
+        "wheelDependencyOverrideHash": '"${WHEEL_DEPENDENCY_OVERRIDES_HASH:-test-overrides-hash}"',
+    }
+    for expression, replacement in replacements.items():
+        body = body.replace("${lib.escapeShellArg " + expression + "}", replacement)
+    body = body.replace("${wheelDowngradeGuard}", "/test-wheel-downgrade-guard")
     body = body.replace(
-        'local wheel_dependency_overrides=${lib.escapeShellArg (lib.concatStringsSep " " cfg.runtime.wheelDependencyOverrides)}',
-        'local wheel_dependency_overrides="${WHEEL_DEPENDENCY_OVERRIDES:-endoreg-db==1.0.1.8}"',
+        "${./scripts/wheel-python-repair.py}", str(CONFIG_NIX.parent / "scripts/wheel-python-repair.py")
     )
-    body = body.replace(
-        'local wheel_dependency_overrides_hash=${lib.escapeShellArg (builtins.hashString "sha256" (lib.concatStringsSep "\\n" cfg.runtime.wheelDependencyOverrides))}',
-        'local wheel_dependency_overrides_hash="${WHEEL_DEPENDENCY_OVERRIDES_HASH:-test-overrides-hash}"',
-    )
-    config_replacements = [
-        (
-            '${lib.escapeShellArg config.security.pki.caBundle}',
-            '"${SYSTEM_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}"',
-        ),
-        ("${wheelDowngradeGuard}", "/test-wheel-downgrade-guard"),
-        ("${lib.escapeShellArg (builtins.toJSON wheelDependencyOverrides)}", "'[]'"),
-        (
-            '${lib.escapeShellArg "${runtimeRootPath}/.wheel-application.constraints"}',
-            '"${runtimeRootPath}/.wheel-application.constraints"',
-        ),
-        (
-            '${lib.escapeShellArg "${runtimeRootPath}/.wheel-overrides.constraints"}',
-            '"${runtimeRootPath}/.wheel-overrides.constraints"',
-        ),
-        (
-            "local wheel_path=${lib.escapeShellArg wheelFilePath}",
-            'local wheel_path="${wheelFilePath}"',
-        ),
-        (
-            "local wheelhouse_path=${lib.escapeShellArg wheelhousePath}",
-            'local wheelhouse_path="${WHEELHOUSE_PATH:-}"',
-        ),
-        (
-            "local python_bin=${lib.escapeShellArg pythonInterpreter}",
-            'local python_bin="${pythonInterpreter}"',
-        ),
-        (
-            "local expected_package_version=${lib.escapeShellArg packageVersion}",
-            'local expected_package_version="${EXPECTED_PACKAGE_VERSION:-0.0.3}"',
-        ),
-        (
-            "local wheel_dependency_overrides=${lib.escapeShellArg wheelDependencyOverrideArgs}",
-            'local wheel_dependency_overrides="${WHEEL_DEPENDENCY_OVERRIDES:-endoreg-db==1.0.1.8}"',
-        ),
-        (
-            "local wheel_dependency_overrides_hash=${lib.escapeShellArg wheelDependencyOverrideHash}",
-            'local wheel_dependency_overrides_hash="${WHEEL_DEPENDENCY_OVERRIDES_HASH:-test-overrides-hash}"',
-        ),
-        (
-            '${lib.escapeShellArg "${runtimeRootPath}/.wheel-install.sha256"}',
-            '"${runtimeRootPath}/.wheel-install.sha256"',
-        ),
-        (
-            '${lib.escapeShellArg "${runtimeRootPath}/.wheel-install.lock"}',
-            '"${runtimeRootPath}/.wheel-install.lock"',
-        ),
-        (
-            '${lib.escapeShellArg "${runtimeRootPath}/pip-cache"}',
-            '"${runtimeRootPath}/pip-cache"',
-        ),
-        (
-            '${lib.escapeShellArg "${runtimeStaticRootPath}/.vite"}',
-            '"${runtimeStaticRootPath}/.vite"',
-        ),
-        (
-            '${lib.escapeShellArg "${runtimeWheelVenvPath}/bin/python"}',
-            '"${runtimeWheelVenvPath}/bin/python"',
-        ),
-        (
-            '${lib.escapeShellArg "${runtimeWheelVenvPath}/bin/pip"}',
-            '"${runtimeWheelVenvPath}/bin/pip"',
-        ),
-        (
-            '${lib.escapeShellArg "${runtimeWheelVenvPath}/bin"}',
-            '"${runtimeWheelVenvPath}/bin"',
-        ),
-        ("${lib.escapeShellArg runtimeRootPath}", '"${runtimeRootPath}"'),
-        ("${lib.escapeShellArg runtimeWheelRootPath}", '"${runtimeWheelRootPath}"'),
-        ("${lib.escapeShellArg runtimeWheelVenvPath}", '"${runtimeWheelVenvPath}"'),
-        ("${lib.escapeShellArg envConfDir}", '"${envConfDir}"'),
-        ("${lib.escapeShellArg envDataDir}", '"${envDataDir}"'),
-        ("${lib.escapeShellArg runtimeStaticRootPath}", '"${runtimeStaticRootPath}"'),
-        ("${helperPythonPath}", "${HELPER_PYTHON_PATH}"),
-        # tests/test_ca_trust.py covers the certifi repair command itself.
-        ("${caTrustRepair}", "true"),
-    ]
-    for nix_expression, shell_expression in config_replacements:
-        body = body.replace(nix_expression, shell_expression)
-    body = body.replace("${./scripts/wheel-python-repair.py}", str(CONFIG_NIX.parent / "scripts/wheel-python-repair.py"))
-    body = body.replace('${lib.escapeShellArg "${runtimeWheelVenvPath}/pyvenv.cfg"}', '"${runtimeWheelVenvPath}/pyvenv.cfg"')
     body = body.replace("''${", "${")
     return f"{function_name}() {{\n{body}\n}}"
 
@@ -263,7 +195,7 @@ def test_operational_wrappers_use_prepared_wheel(
     env = dict(os.environ, out=str(out), runtimeWheelVenvPath=str(runtime),
                CALLS_LOG=str(log), RUNTIME_STATE=runtime_state)
     subprocess.run(["bash", "-eu", "-c",
-                    _extract_function("make_entrypoint", source_path=CONFIG_NIX)
+                    _extract_function("make_entrypoint")
                     + "\n" + call.group()], env=env, check=True)
     result = subprocess.run(
         ["bash", str(out / "bin" / command), "--config", "path with spaces", "*"],
@@ -283,456 +215,167 @@ def test_operational_wrappers_use_prepared_wheel(
         assert log.read_text().splitlines() == ["ensure", "env"]
 
 
-def test_ensure_wheel_runtime_installed_mocks_venv_creation(tmp_path: Path):
-    runtime_root = tmp_path / "runtime-root"
-    runtime_wheel_root = runtime_root / "wheel-app"
-    runtime_venv = runtime_wheel_root / ".venv"
-    env_conf_dir = tmp_path / "conf"
-    env_data_dir = tmp_path / "data"
-    runtime_static_root = tmp_path / "static"
-    wheel_file = tmp_path / WHEEL_FILENAME
-    wheel_file.write_bytes(b"fake-wheel")
-    calls_log = tmp_path / "calls.log"
-    fake_python = tmp_path / "fake-python"
+class WheelRuntime:
+    """One isolated installation, with the paths used by the Nix wrapper."""
 
-    _make_executable(
-        fake_python,
-        textwrap.dedent(
-            f"""\
-            #!/usr/bin/env bash
-            set -euo pipefail
-            printf 'python:%s\\n' "$*" >> "{calls_log}"
-            if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then
-              target="$3"
-              mkdir -p "$target/bin"
-              cat > "$target/bin/python" <<'EOF'
-            #!/usr/bin/env bash
-            if [ "${{1:-}}" = "-c" ]; then
-              printf '0.0.3\\n'
-            fi
-            exit 0
-            EOF
-              chmod +x "$target/bin/python"
-              cat > "$target/bin/pip" <<'EOF'
-            #!/usr/bin/env bash
-            printf 'pip:%s\\n' "$*" >> "{calls_log}"
-            exit 0
-            EOF
-              chmod +x "$target/bin/pip"
-              exit 0
-            fi
-            exit 1
-            """
-        ),
-    )
-
-    script = textwrap.dedent(
-        f"""\
-        set -euo pipefail
-        log() {{ :; }}
-        warn() {{ :; }}
-        die() {{
-          printf '%s\\n' "$*" >&2
-          exit 1
-        }}
-        {_extract_function("lx_annotate_wheel_ensure", source_path=CONFIG_NIX)}
-        lx_annotate_wheel_ensure
-        printf 'venv=%s\\n' "$LX_ANNOTATE_WHEEL_VENV"
-        printf 'app_root=%s\\n' "$LX_ANNOTATE_WHEEL_APP_ROOT"
-        printf 'hash=%s\\n' "$WHEEL_INSTALL_HASH"
-        """
-    )
-
-    env = os.environ.copy()
-    env.update(
-        {
-            "runtimeRootPath": str(runtime_root),
-            "runtimeWheelRootPath": str(runtime_wheel_root),
-            "runtimeWheelVenvPath": str(runtime_venv),
-            "envConfDir": str(env_conf_dir),
-            "envDataDir": str(env_data_dir),
-            "runtimeStaticRootPath": str(runtime_static_root),
-            "wheelFilePath": str(wheel_file),
-            "pythonInterpreter": str(fake_python),
-            "PATH": os.environ["PATH"],
-        }
-    )
-
-    result = subprocess.run(
-        ["bash", "-c", script],
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert runtime_venv.joinpath("bin", "python").exists()
-    assert runtime_venv.joinpath("bin", "pip").exists()
-    assert runtime_root.joinpath("pip-cache").is_dir()
-    assert calls_log.read_text(encoding="utf-8").splitlines() == [
-        f"python:-m venv {runtime_venv}",
-        f"{PIP_INSTALL_PREFIX} {runtime_root / CANONICAL_WHEEL_FILENAME}"
-        f" --constraint {runtime_root / '.wheel-application.constraints'}",
-        "pip:install --force-reinstall --no-deps "
-        f"{runtime_root / CANONICAL_WHEEL_FILENAME}"
-        f" --constraint {runtime_root / '.wheel-application.constraints'}",
-        f"{PIP_INSTALL_PREFIX} --no-deps endoreg-db==1.0.1.8 --force-reinstall"
-        f" --constraint {runtime_root / '.wheel-overrides.constraints'}",
-    ]
-    assert f"venv={runtime_venv}" in result.stdout
-    assert f"app_root={runtime_wheel_root}" in result.stdout
-    assert "hash=" in result.stdout
-
-
-def test_application_entrypoint_refuses_to_install_unprepared_runtime(tmp_path: Path):
-    runtime_root = tmp_path / "runtime-root"
-    runtime_wheel_root = runtime_root / "wheel-app"
-    runtime_venv = runtime_wheel_root / ".venv"
-    wheel_file = tmp_path / WHEEL_FILENAME
-    wheel_file.write_bytes(b"fake-wheel")
-    calls_log = tmp_path / "calls.log"
-    fake_python = tmp_path / "fake-python"
-    _make_executable(
-        fake_python,
-        f'#!/usr/bin/env bash\nprintf \'python:%s\\n\' "$*" >> "{calls_log}"\n',
-    )
-
-    script = textwrap.dedent(
-        f"""\
-        set -euo pipefail
-        {_extract_function("lx_annotate_wheel_ensure", source_path=CONFIG_NIX)}
-        export LX_ANNOTATE_WHEEL_INSTALL_ALLOWED=false
-        lx_annotate_wheel_ensure
-        """
-    )
-    env = os.environ.copy()
-    env.update(
-        {
-            "runtimeRootPath": str(runtime_root),
-            "runtimeWheelRootPath": str(runtime_wheel_root),
-            "runtimeWheelVenvPath": str(runtime_venv),
+    def __init__(self, tmp_path: Path):
+        self.root = tmp_path / "runtime-root"
+        self.app = self.root / "wheel-app"
+        self.venv = self.app / ".venv"
+        self.calls_log = tmp_path / "calls.log"
+        self.fake_python = tmp_path / "fake-python"
+        self.wheel = tmp_path / WHEEL_FILENAME
+        self.wheel.write_bytes(b"fake-wheel")
+        self.env = {
+            "runtimeRootPath": str(self.root),
+            "runtimeWheelRootPath": str(self.app),
+            "runtimeWheelVenvPath": str(self.venv),
             "envConfDir": str(tmp_path / "conf"),
             "envDataDir": str(tmp_path / "data"),
             "runtimeStaticRootPath": str(tmp_path / "static"),
-            "wheelFilePath": str(wheel_file),
-            "pythonInterpreter": str(fake_python),
-            "PATH": os.environ["PATH"],
+            "wheelFilePath": str(self.wheel),
+            "pythonInterpreter": str(self.fake_python),
         }
-    )
 
-    result = subprocess.run(
-        ["bash", "-c", script],
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
+    def run(self, commands: str = "lx_annotate_wheel_ensure", **env: str) -> subprocess.CompletedProcess[str]:
+        script = _extract_function("lx_annotate_wheel_ensure")
+        return subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", script + "\n" + commands],
+            env=os.environ | self.env | env,
+            capture_output=True,
+            text=True,
+        )
+
+    def expected_pip_calls(self, wheelhouse: Path | None = None) -> list[str]:
+        offline = f"--no-index --find-links {wheelhouse} " if wheelhouse else ""
+        wheel = self.root / CANONICAL_WHEEL_FILENAME
+        application = f"--constraint {self.root / '.wheel-application.constraints'}"
+        overrides = f"--constraint {self.root / '.wheel-overrides.constraints'}"
+        return [
+            f"{PIP_INSTALL_PREFIX} {offline}{wheel} {application}",
+            f"pip:install --force-reinstall --no-deps {wheel} {application}",
+            f"{PIP_INSTALL_PREFIX} --no-deps {offline}endoreg-db==1.0.1.8 --force-reinstall {overrides}",
+        ]
+
+    def prepare_tools(self, directory: Path, *, slow_pip: bool = False) -> None:
+        directory.mkdir(parents=True)
+        _make_executable(
+            directory / "python",
+            "#!/usr/bin/env bash\n"
+            'if [ "${1:-}" = "-c" ]; then printf \'0.0.3\\n\'; fi\n'
+            "exit 0\n",
+        )
+        delay = "sleep 0.2\n" if slow_pip else ""
+        _make_executable(
+            directory / "pip",
+            f'#!/usr/bin/env bash\nprintf \'pip:%s\\n\' "$*" >> "{self.calls_log}"\n{delay}exit 0\n',
+        )
+
+    def prepare_venv_builder(self, *, slow_pip: bool = False) -> None:
+        template = self.fake_python.with_name("venv-tools")
+        self.prepare_tools(template, slow_pip=slow_pip)
+        _make_executable(
+            self.fake_python,
+            textwrap.dedent(
+                f"""\
+                #!/usr/bin/env bash
+                set -euo pipefail
+                printf 'python:%s\\n' "$*" >> "{self.calls_log}"
+                [ "$1" = "-m" ] && [ "$2" = "venv" ] || exit 1
+                mkdir -p "$3/bin"
+                cp "{template}/python" "{template}/pip" "$3/bin/"
+                """
+            ),
+        )
+
+
+@pytest.fixture
+def runtime(tmp_path: Path) -> WheelRuntime:
+    return WheelRuntime(tmp_path)
+
+
+def test_ensure_wheel_runtime_installed_mocks_venv_creation(runtime: WheelRuntime):
+    runtime.prepare_venv_builder()
+    result = runtime.run(r"""
+        lx_annotate_wheel_ensure
+        printf 'venv=%s\n' "$LX_ANNOTATE_WHEEL_VENV"
+        printf 'app_root=%s\n' "$LX_ANNOTATE_WHEEL_APP_ROOT"
+        printf 'hash=%s\n' "$WHEEL_INSTALL_HASH"
+    """)
+
+    assert result.returncode == 0, result.stderr
+    assert (runtime.venv / "bin/python").exists()
+    assert (runtime.venv / "bin/pip").exists()
+    assert (runtime.root / "pip-cache").is_dir()
+    assert runtime.calls_log.read_text().splitlines() == [
+        f"python:-m venv {runtime.venv}",
+        *runtime.expected_pip_calls(),
+    ]
+    assert f"venv={runtime.venv}" in result.stdout
+    assert f"app_root={runtime.app}" in result.stdout
+    assert "hash=" in result.stdout
+
+
+def test_application_entrypoint_refuses_to_install_unprepared_runtime(runtime: WheelRuntime):
+    _make_executable(
+        runtime.fake_python,
+        f'#!/usr/bin/env bash\nprintf \'python:%s\\n\' "$*" >> "{runtime.calls_log}"\n',
     )
+    result = runtime.run(LX_ANNOTATE_WHEEL_INSTALL_ALLOWED="false")
 
     assert result.returncode != 0
     assert "wheel runtime is not prepared" in result.stderr
-    assert not runtime_venv.joinpath("bin", "python").exists()
-    assert not calls_log.exists()
+    assert not (runtime.venv / "bin/python").exists()
+    assert not runtime.calls_log.exists()
 
 
-def test_ensure_wheel_runtime_installed_skips_venv_creation_when_python_exists(
-    tmp_path: Path,
-):
-    runtime_root = tmp_path / "runtime-root"
-    runtime_wheel_root = runtime_root / "wheel-app"
-    runtime_venv = runtime_wheel_root / ".venv"
-    env_conf_dir = tmp_path / "conf"
-    env_data_dir = tmp_path / "data"
-    runtime_static_root = tmp_path / "static"
-    wheel_file = tmp_path / WHEEL_FILENAME
-    wheel_file.write_bytes(b"fake-wheel")
-    calls_log = tmp_path / "calls.log"
-    fake_python = tmp_path / "fake-python"
-    existing_python = runtime_venv / "bin" / "python"
-    existing_pip = runtime_venv / "bin" / "pip"
-    existing_python.parent.mkdir(parents=True, exist_ok=True)
+def test_ensure_wheel_runtime_installed_skips_venv_creation_when_python_exists(runtime: WheelRuntime):
+    runtime.prepare_tools(runtime.venv / "bin")
     _make_executable(
-        existing_python,
-        "#!/usr/bin/env bash\n"
-        'if [ "${1:-}" = "-c" ]; then printf \'0.0.3\\n\'; fi\n'
-        "exit 0\n",
+        runtime.fake_python,
+        f'#!/usr/bin/env bash\nprintf \'python:%s\\n\' "$*" >> "{runtime.calls_log}"\nexit 1\n',
     )
-    _make_executable(
-        existing_pip,
-        f'#!/usr/bin/env bash\nprintf \'pip:%s\\n\' "$*" >> "{calls_log}"\nexit 0\n',
-    )
-    _make_executable(
-        fake_python,
-        (
-            "#!/usr/bin/env bash\n"
-            f'printf \'python:%s\\n\' "$*" >> "{calls_log}"\n'
-            "exit 1\n"
-        ),
-    )
-
-    script = textwrap.dedent(
-        f"""\
-        set -euo pipefail
-        log() {{ :; }}
-        warn() {{ :; }}
-        die() {{
-          printf '%s\\n' "$*" >&2
-          exit 1
-        }}
-        {_extract_function("lx_annotate_wheel_ensure", source_path=CONFIG_NIX)}
-        lx_annotate_wheel_ensure
-        """
-    )
-
-    env = os.environ.copy()
-    env.update(
-        {
-            "runtimeRootPath": str(runtime_root),
-            "runtimeWheelRootPath": str(runtime_wheel_root),
-            "runtimeWheelVenvPath": str(runtime_venv),
-            "envConfDir": str(env_conf_dir),
-            "envDataDir": str(env_data_dir),
-            "runtimeStaticRootPath": str(runtime_static_root),
-            "wheelFilePath": str(wheel_file),
-            "pythonInterpreter": str(fake_python),
-            "PATH": os.environ["PATH"],
-        }
-    )
-
-    result = subprocess.run(
-        ["bash", "-c", script],
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    result = runtime.run()
 
     assert result.returncode == 0, result.stderr
-    assert calls_log.read_text(encoding="utf-8").splitlines() == [
-        f"{PIP_INSTALL_PREFIX} {runtime_root / CANONICAL_WHEEL_FILENAME}"
-        f" --constraint {runtime_root / '.wheel-application.constraints'}",
-        "pip:install --force-reinstall --no-deps "
-        f"{runtime_root / CANONICAL_WHEEL_FILENAME}"
-        f" --constraint {runtime_root / '.wheel-application.constraints'}",
-        f"{PIP_INSTALL_PREFIX} --no-deps endoreg-db==1.0.1.8 --force-reinstall"
-        f" --constraint {runtime_root / '.wheel-overrides.constraints'}",
-    ]
+    assert runtime.calls_log.read_text().splitlines() == runtime.expected_pip_calls()
 
 
-def test_ensure_wheel_runtime_installed_serializes_concurrent_install(tmp_path: Path):
-    runtime_root = tmp_path / "runtime-root"
-    runtime_wheel_root = runtime_root / "wheel-app"
-    runtime_venv = runtime_wheel_root / ".venv"
-    env_conf_dir = tmp_path / "conf"
-    env_data_dir = tmp_path / "data"
-    runtime_static_root = tmp_path / "static"
-    wheel_file = tmp_path / WHEEL_FILENAME
-    wheel_file.write_bytes(b"fake-wheel")
-    calls_log = tmp_path / "calls.log"
-    fake_python = tmp_path / "fake-python"
-
-    _make_executable(
-        fake_python,
-        textwrap.dedent(
-            f"""\
-            #!/usr/bin/env bash
-            set -euo pipefail
-            printf 'python:%s\\n' "$*" >> "{calls_log}"
-            if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then
-              target="$3"
-              mkdir -p "$target/bin"
-              cat > "$target/bin/python" <<'EOF'
-            #!/usr/bin/env bash
-            if [ "${{1:-}}" = "-c" ]; then
-              printf '0.0.3\\n'
-            fi
-            exit 0
-            EOF
-              chmod +x "$target/bin/python"
-              cat > "$target/bin/pip" <<'EOF'
-            #!/usr/bin/env bash
-            printf 'pip:%s\\n' "$*" >> "{calls_log}"
-            sleep 0.2
-            exit 0
-            EOF
-              chmod +x "$target/bin/pip"
-              exit 0
-            fi
-            exit 1
-            """
-        ),
-    )
-
-    script = textwrap.dedent(
-        f"""\
-        set -euo pipefail
-        log() {{ :; }}
-        warn() {{ :; }}
-        die() {{
-          printf '%s\\n' "$*" >&2
-          exit 1
-        }}
-        {_extract_function("lx_annotate_wheel_ensure", source_path=CONFIG_NIX)}
+def test_ensure_wheel_runtime_installed_serializes_concurrent_install(runtime: WheelRuntime):
+    runtime.prepare_venv_builder(slow_pip=True)
+    result = runtime.run("""
         lx_annotate_wheel_ensure &
         pid1=$!
         lx_annotate_wheel_ensure &
         pid2=$!
         wait "$pid1"
         wait "$pid2"
-        """
-    )
-
-    env = os.environ.copy()
-    env.update(
-        {
-            "runtimeRootPath": str(runtime_root),
-            "runtimeWheelRootPath": str(runtime_wheel_root),
-            "runtimeWheelVenvPath": str(runtime_venv),
-            "envConfDir": str(env_conf_dir),
-            "envDataDir": str(env_data_dir),
-            "runtimeStaticRootPath": str(runtime_static_root),
-            "wheelFilePath": str(wheel_file),
-            "pythonInterpreter": str(fake_python),
-            "PATH": os.environ["PATH"],
-        }
-    )
-
-    result = subprocess.run(
-        ["bash", "-c", script],
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    """)
 
     assert result.returncode == 0, result.stderr
-    calls = calls_log.read_text(encoding="utf-8").splitlines()
-    assert calls.count(f"python:-m venv {runtime_venv}") == 1
-    expected_pip_call = (
-        f"{PIP_INSTALL_PREFIX} {runtime_root / CANONICAL_WHEEL_FILENAME}"
-        f" --constraint {runtime_root / '.wheel-application.constraints'}"
-    )
-    assert calls.count(expected_pip_call) == 1
-    expected_reinstall_call = (
-        "pip:install --force-reinstall --no-deps "
-        f"{runtime_root / CANONICAL_WHEEL_FILENAME}"
-        f" --constraint {runtime_root / '.wheel-application.constraints'}"
-    )
-    assert calls.count(expected_reinstall_call) == 1
-    expected_override_call = (
-        f"{PIP_INSTALL_PREFIX} --no-deps endoreg-db==1.0.1.8 --force-reinstall"
-        f" --constraint {runtime_root / '.wheel-overrides.constraints'}"
-    )
-    assert calls.count(expected_override_call) == 1
+    calls = runtime.calls_log.read_text().splitlines()
+    assert calls.count(f"python:-m venv {runtime.venv}") == 1
+    for command in runtime.expected_pip_calls():
+        assert calls.count(command) == 1
 
 
-def test_ensure_wheel_runtime_installed_hashes_and_uses_wheelhouse(tmp_path: Path):
-    runtime_root = tmp_path / "runtime-root"
-    runtime_wheel_root = runtime_root / "wheel-app"
-    runtime_venv = runtime_wheel_root / ".venv"
-    runtime_venv.joinpath("bin").mkdir(parents=True)
-    _make_executable(
-        runtime_venv / "bin" / "python",
-        "#!/usr/bin/env bash\n"
-        'if [ "${1:-}" = "-c" ]; then printf \'0.0.3\\n\'; fi\n'
-        "exit 0\n",
-    )
-
-    calls_log = tmp_path / "calls.log"
-    _make_executable(
-        runtime_venv / "bin" / "pip",
-        f'#!/usr/bin/env bash\nprintf \'pip:%s\\n\' "$*" >> "{calls_log}"\n',
-    )
-
-    wheel_file = tmp_path / WHEEL_FILENAME
-    wheel_file.write_bytes(b"fake-wheel")
+def test_ensure_wheel_runtime_installed_hashes_and_uses_wheelhouse(runtime: WheelRuntime, tmp_path: Path):
+    runtime.prepare_tools(runtime.venv / "bin")
     wheelhouse = tmp_path / "wheelhouse"
     wheelhouse.mkdir()
-    wheelhouse.joinpath("dependency-1.0-py3-none-any.whl").write_bytes(b"dependency")
-
-    script = textwrap.dedent(
-        f"""\
-        set -euo pipefail
-        {_extract_function("lx_annotate_wheel_ensure", source_path=CONFIG_NIX)}
-        lx_annotate_wheel_ensure
-        """
-    )
-    env = {
-        **os.environ,
-        "runtimeRootPath": str(runtime_root),
-        "runtimeWheelRootPath": str(runtime_wheel_root),
-        "runtimeWheelVenvPath": str(runtime_venv),
-        "envConfDir": str(tmp_path / "conf"),
-        "envDataDir": str(tmp_path / "data"),
-        "runtimeStaticRootPath": str(tmp_path / "static"),
-        "wheelFilePath": str(wheel_file),
-        "pythonInterpreter": sys.executable,
-        "WHEELHOUSE_PATH": str(wheelhouse),
-    }
-
-    result = subprocess.run(
-        ["bash", "-c", script],
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    (wheelhouse / "dependency-1.0-py3-none-any.whl").write_bytes(b"dependency")
+    result = runtime.run(pythonInterpreter=sys.executable, WHEELHOUSE_PATH=str(wheelhouse))
 
     assert result.returncode == 0, result.stderr
-    staged_wheel = runtime_root / CANONICAL_WHEEL_FILENAME
-    wheelhouse_args = f"--no-index --find-links {wheelhouse}"
-    assert calls_log.read_text(encoding="utf-8").splitlines() == [
-        f"{PIP_INSTALL_PREFIX} {wheelhouse_args} {staged_wheel}"
-        f" --constraint {runtime_root / '.wheel-application.constraints'}",
-        f"pip:install --force-reinstall --no-deps {staged_wheel}"
-        f" --constraint {runtime_root / '.wheel-application.constraints'}",
-        f"{PIP_INSTALL_PREFIX} --no-deps {wheelhouse_args} "
-        "endoreg-db==1.0.1.8 --force-reinstall"
-        f" --constraint {runtime_root / '.wheel-overrides.constraints'}",
-    ]
+    assert runtime.calls_log.read_text().splitlines() == runtime.expected_pip_calls(wheelhouse)
 
 
-def test_ensure_wheel_runtime_installed_rejects_metadata_version_mismatch(
-    tmp_path: Path,
-) -> None:
-    runtime_root = tmp_path / "runtime-root"
-    runtime_wheel_root = runtime_root / "wheel-app"
-    runtime_venv = runtime_wheel_root / ".venv"
-    runtime_venv.joinpath("bin").mkdir(parents=True)
-    _make_executable(
-        runtime_venv / "bin" / "python",
-        "#!/usr/bin/env bash\nprintf '0.0.4\\n'\n",
-    )
-    _make_executable(runtime_venv / "bin" / "pip", "#!/usr/bin/env bash\nexit 0\n")
-    wheel_file = tmp_path / WHEEL_FILENAME
-    wheel_file.write_bytes(b"fake-wheel")
-
-    script = textwrap.dedent(
-        f"""\
-        set -euo pipefail
-        {_extract_function("lx_annotate_wheel_ensure", source_path=CONFIG_NIX)}
-        lx_annotate_wheel_ensure
-        """
-    )
-    env = {
-        **os.environ,
-        "runtimeRootPath": str(runtime_root),
-        "runtimeWheelRootPath": str(runtime_wheel_root),
-        "runtimeWheelVenvPath": str(runtime_venv),
-        "envConfDir": str(tmp_path / "conf"),
-        "envDataDir": str(tmp_path / "data"),
-        "runtimeStaticRootPath": str(tmp_path / "static"),
-        "wheelFilePath": str(wheel_file),
-        "pythonInterpreter": sys.executable,
-    }
-
-    result = subprocess.run(
-        ["bash", "-c", script],
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+def test_ensure_wheel_runtime_installed_rejects_metadata_version_mismatch(runtime: WheelRuntime):
+    tools = runtime.venv / "bin"
+    tools.mkdir(parents=True)
+    _make_executable(tools / "python", "#!/usr/bin/env bash\nprintf '0.0.4\\n'\n")
+    _make_executable(tools / "pip", "#!/usr/bin/env bash\nexit 0\n")
+    result = runtime.run(pythonInterpreter=sys.executable)
 
     assert result.returncode != 0
     assert (
@@ -741,24 +384,18 @@ def test_ensure_wheel_runtime_installed_rejects_metadata_version_mismatch(
     ) in result.stderr
 
 
-
-
 @pytest.mark.parametrize("install_allowed", ["true", "false"])
 def test_installer_repairs_collected_python_only_in_preparation_unit(tmp_path: Path, install_allowed: str):
-    root = tmp_path / "venv"
-    venv.EnvBuilder(with_pip=True, symlinks=True).create(root)
-    site = root / f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
-    metadata = site / "lx_annotate-1.5.5.dist-info/METADATA"
-    metadata.parent.mkdir()
-    metadata.write_text("Name: lx-annotate\nVersion: 1.5.5\n")
-    python = root / "bin/python"
+    root, python, _ = _installed_venv(tmp_path)
     python.unlink()
     python.symlink_to("/missing/collected-python")
     wheel = tmp_path / CANONICAL_WHEEL_FILENAME
     with ZipFile(wheel, "w") as archive:
         archive.writestr("lx_annotate-0.0.3.dist-info/METADATA", "Name: lx-annotate\nVersion: 0.0.3\n")
-    script = _extract_function("lx_annotate_wheel_ensure", source_path=CONFIG_NIX)
-    script = script.replace("/test-wheel-downgrade-guard/guard.py", str(CONFIG_NIX.parent / "scripts/wheel-downgrade-guard.py"))
+    script = _extract_function("lx_annotate_wheel_ensure")
+    script = script.replace(
+        "/test-wheel-downgrade-guard/guard.py", str(CONFIG_NIX.parent / "scripts/wheel-downgrade-guard.py")
+    )
     result = subprocess.run(
         ["bash", "-c", script + "\nlx_annotate_wheel_ensure"],
         env={**os.environ, "runtimeRootPath": str(tmp_path / "runtime"),

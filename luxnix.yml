@@ -145,7 +145,7 @@ workflows:
     risk: local-state
     documentation: docs/deploying-services-lx-annotate-style.md
     command: nix build --impure --file tests/lx-annotate/service-binaries.nix --argstr host <host> --no-link -L
-    arguments:
+    arguments: &host_argument
       host:
         required: true
         source: discover-hosts
@@ -156,16 +156,14 @@ workflows:
     summary: Run fast, ratcheted source and lockfile quality checks without modifying files.
     risk: read-only
     documentation: docs/nix-quality.md
-    prerequisites:
-      - devenv
+    prerequisites: &requires_devenv [devenv]
     command: devenv tasks run nix-quality:check
 
   - id: check-nix-quality-generators
     summary: Run 61 non-evaluating Autoconf and boot-decryption renderer contracts.
     risk: read-only
     documentation: docs/nix-quality.md
-    prerequisites:
-      - devenv
+    prerequisites: *requires_devenv
     command: devenv tasks run nix-quality:generators
 
   - id: check-nix-quality-full
@@ -181,8 +179,7 @@ workflows:
     summary: List host configurations exported by the flake.
     risk: read-only
     documentation: docs/getting-started.md
-    prerequisites:
-      - nix
+    prerequisites: &requires_nix [nix]
     command: >-
       nix eval --json '.#nixosConfigurations' --apply builtins.attrNames
 
@@ -190,12 +187,8 @@ workflows:
     summary: Read the configured admin account name for a selected host.
     risk: read-only
     documentation: docs/admin-passwords.md
-    prerequisites:
-      - nix
-    arguments:
-      host:
-        required: true
-        source: discover-hosts
+    prerequisites: *requires_nix
+    arguments: *host_argument
     command: >-
       nix eval --raw '.#nixosConfigurations.<host>.config.user.admin.name'
     example: >-
@@ -205,12 +198,8 @@ workflows:
     summary: Read the configured admin hash file path without reading its contents.
     risk: read-only
     documentation: docs/admin-passwords.md
-    prerequisites:
-      - nix
-    arguments:
-      host:
-        required: true
-        source: discover-hosts
+    prerequisites: *requires_nix
+    arguments: *host_argument
     command: >-
       nix eval --raw '.#nixosConfigurations.<host>.config.user.admin.passwordFile'
     example: >-
@@ -220,8 +209,7 @@ workflows:
     summary: Enter the repository development environment.
     risk: local-state
     documentation: docs/development.md
-    prerequisites:
-      - devenv
+    prerequisites: *requires_devenv
     command: devenv shell
     effects:
       - May download dependencies.
@@ -231,10 +219,7 @@ workflows:
     summary: Evaluate a host without building or activating it.
     risk: read-only
     documentation: docs/getting-started.md
-    arguments:
-      host:
-        required: true
-        source: discover-hosts
+    arguments: *host_argument
     command: >-
       nix eval
       '.#nixosConfigurations.<host>.config.system.build.toplevel.drvPath'
@@ -243,10 +228,7 @@ workflows:
     summary: Build a host configuration without creating a result symlink or activating it.
     risk: local-state
     documentation: docs/getting-started.md
-    arguments:
-      host:
-        required: true
-        source: discover-hosts
+    arguments: *host_argument
     command: >-
       nix build
       '.#nixosConfigurations.<host>.config.system.build.toplevel'
@@ -271,16 +253,14 @@ workflows:
     summary: Validate and display centralized Autoconf options without generating files.
     risk: read-only
     documentation: docs/autoconf.md
-    prerequisites:
-      - devenv
+    prerequisites: *requires_devenv
     command: devenv tasks run autoconf:check
 
   - id: generate-autoconf
     summary: Generate NixOS and Home Manager configurations from Ansible inputs.
     risk: local-state
     documentation: docs/autoconf.md
-    prerequisites:
-      - devenv
+    prerequisites: *requires_devenv
     command: devenv tasks run autoconf:generate
     effects:
       - Updates generated inventory, merged variables, system configs, and home configs.
@@ -305,8 +285,7 @@ workflows:
     summary: Generate a private, redacted HTML report from local snapshots.
     risk: local-state
     documentation: docs/autoconf.md
-    prerequisites:
-      - devenv
+    prerequisites: *requires_devenv
     command: devenv tasks run autoconf:generate-report
     effects:
       - Does not contact managed hosts.
@@ -318,8 +297,7 @@ workflows:
     risk: sensitive-local-state
     confirmation_required: true
     documentation: docs/admin-passwords.md
-    prerequisites:
-      - devenv
+    prerequisites: *requires_devenv
     arguments:
       control-host:
         required: true
@@ -347,10 +325,7 @@ workflows:
       - devenv
       - ansible-playbook
       - ssh
-    arguments:
-      host:
-        required: true
-        source: discover-hosts
+    arguments: *host_argument
     command: devenv shell check-connectivity <host>
     effects:
       - Connects to the selected host over SSH.
@@ -361,8 +336,7 @@ workflows:
     risk: read-only
     documentation: docs/boot-storage-quickstart.md
     command: devenv shell luxnix
-    prerequisites:
-      - devenv
+    prerequisites: *requires_devenv
     effects:
       - Fresh installation is the default; preserving an existing host requires explicit migrate.
       - Applying encryption requires a separate explicit invocation and target confirmation.

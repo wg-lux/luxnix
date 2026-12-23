@@ -2,7 +2,8 @@
 
 from typing import TYPE_CHECKING
 
-from .._lazy_exports import public_names, resolve_lazy_export
+from .._lazy_exports import package_hooks as _package_hooks
+from .._lazy_exports import public_names as public_names, resolve_lazy_export as resolve_lazy_export
 
 if TYPE_CHECKING:
     from .envelope import EnvelopeMetadata
@@ -41,42 +42,20 @@ __all__ = [
     "unmount_drive",
 ]
 
-_EXPORTS = {
-    "EnvelopeMetadata": (".envelope", "EnvelopeMetadata"),
-    "HubStorageClientContract": (".manager", "HubStorageClientContract"),
-    "HubStorageNodePeerContract": (".manager", "HubStorageNodePeerContract"),
-    "StorageManager": (".manager", "StorageManager"),
-    "StorageNodeContract": (".manager", "StorageNodeContract"),
-    "conf_filepath": (".manager", "conf_filepath"),
-    "legacy_conf_filepath": (".manager", "legacy_conf_filepath"),
-    "generate_storage_directory_tree": (
-        ".manager",
-        "generate_storage_directory_tree",
-    ),
-    "initialize_storage_manager_from_env": (
-        ".manager",
-        "initialize_storage_manager_from_env",
-    ),
-    "external_drive_requires_mount": (
-        ".mounting",
-        "external_drive_requires_mount",
-    ),
-    "find_device_by_serial": (".mounting", "find_device_by_serial"),
-    "drive_with_serial_available": (".mounting", "drive_with_serial_available"),
-    "mount_drive": (".mounting", "mount_drive"),
-    "unmount_drive": (".mounting", "unmount_drive"),
-}
-
-
-def __getattr__(name: str) -> object:
-    """Resolve storage helpers without eagerly importing Pydantic models."""
-    return resolve_lazy_export(
-        name,
-        package_name=__name__,
-        exports=_EXPORTS,
-        namespace=globals(),
-    )
-
-
-def __dir__() -> list[str]:
-    return public_names(globals(), _EXPORTS)
+__getattr__, __dir__ = _package_hooks(
+    globals(),
+    HubStorageClientContract=".manager",
+    HubStorageNodePeerContract=".manager",
+    StorageManager=".manager",
+    StorageNodeContract=".manager",
+    EnvelopeMetadata=".envelope",
+    conf_filepath=".manager",
+    legacy_conf_filepath=".manager",
+    generate_storage_directory_tree=".manager",
+    initialize_storage_manager_from_env=".manager",
+    external_drive_requires_mount=".mounting",
+    find_device_by_serial=".mounting",
+    drive_with_serial_available=".mounting",
+    mount_drive=".mounting",
+    unmount_drive=".mounting",
+)

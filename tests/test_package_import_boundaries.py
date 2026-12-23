@@ -30,8 +30,8 @@ def test_lux_python_tests_do_not_import_undeclared_lx_annotate_package() -> None
     )
 
 
-def _run_isolated_import(source: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+def _assert_isolated_import(source: str) -> None:
+    result = subprocess.run(
         [sys.executable, "-c", source],
         cwd=REPO_ROOT,
         env=os.environ | {"PYTHONPATH": str(REPO_ROOT)},
@@ -39,10 +39,11 @@ def _run_isolated_import(source: str) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
     )
+    assert result.returncode == 0, result.stderr
 
 
 def test_autoconf_import_does_not_load_password_or_vault_subsystems() -> None:
-    result = _run_isolated_import(
+    _assert_isolated_import(
         """
 import sys
 import lx_administration.autoconf.config
@@ -64,11 +65,9 @@ assert "lx_administration.storage.mounting" not in sys.modules
 """
     )
 
-    assert result.returncode == 0, result.stderr
-
 
 def test_autoconf_package_keeps_pipeline_code_lazy() -> None:
-    result = _run_isolated_import(
+    _assert_isolated_import(
         """
 import sys
 import lx_administration.autoconf
@@ -111,11 +110,9 @@ assert run_from_config is direct_run
 """
     )
 
-    assert result.returncode == 0, result.stderr
-
 
 def test_root_package_keeps_its_lazy_public_api() -> None:
-    result = _run_isolated_import(
+    _assert_isolated_import(
         """
 import sys
 import lx_administration
@@ -130,11 +127,9 @@ assert lx_administration.PasswordGenerator is PasswordGenerator
 """
     )
 
-    assert result.returncode == 0, result.stderr
-
 
 def test_password_package_keeps_heavy_dependencies_lazy() -> None:
-    result = _run_isolated_import(
+    _assert_isolated_import(
         """
 import sys
 import lx_administration.password
@@ -149,11 +144,9 @@ assert "lx_administration.password.generator" in sys.modules
 """
     )
 
-    assert result.returncode == 0, result.stderr
-
 
 def test_models_package_keeps_its_lazy_public_api() -> None:
-    result = _run_isolated_import(
+    _assert_isolated_import(
         """
 import sys
 import lx_administration.models
@@ -165,11 +158,9 @@ assert Vault is DirectVault
 """
     )
 
-    assert result.returncode == 0, result.stderr
-
 
 def test_vault_models_package_keeps_its_public_api_lazy() -> None:
-    result = _run_isolated_import(
+    _assert_isolated_import(
         """
 import sys
 import lx_administration.models.vault
@@ -199,11 +190,9 @@ assert Secret is DirectSecret
 """
     )
 
-    assert result.returncode == 0, result.stderr
-
 
 def test_autoconf_facade_exposes_real_functions_and_signatures() -> None:
-    result = _run_isolated_import(
+    _assert_isolated_import(
         """
 import inspect
 from lx_administration.autoconf.imports import import_source_data, load_all_host_facts
@@ -230,39 +219,30 @@ assert tuple(inspect.signature(render_configurations).parameters) == (
 """
     )
 
-    assert result.returncode == 0, result.stderr
-
 
 def test_every_declared_lazy_export_resolves() -> None:
-    result = _run_isolated_import(
+    _assert_isolated_import(
         """
-import lx_administration
-import lx_administration.autoconf
-import lx_administration.autoconf.imports
-import lx_administration.autoconf.nix
-import lx_administration.models
-import lx_administration.models.ansible
-import lx_administration.models.vault
-import lx_administration.password
-import lx_administration.storage
-import lx_administration.yaml
+from importlib import import_module
 
-packages = (
-    lx_administration,
-    lx_administration.autoconf,
-    lx_administration.autoconf.imports,
-    lx_administration.autoconf.nix,
-    lx_administration.models,
-    lx_administration.models.ansible,
-    lx_administration.models.vault,
-    lx_administration.password,
-    lx_administration.storage,
-    lx_administration.yaml,
-)
+packages = [import_module(name) for name in (
+    "lx_administration",
+    "lx_administration.autoconf",
+    "lx_administration.autoconf.imports",
+    "lx_administration.autoconf.nix",
+    "lx_administration.models",
+    "lx_administration.models.ansible",
+    "lx_administration.models.vault",
+    "lx_administration.password",
+    "lx_administration.storage",
+    "lx_administration.yaml",
+)]
 for package in packages:
+    assert set(package.__all__) <= set(dir(package))
+    assert not hasattr(package, "MissingExport")
     for name in package.__all__:
-        assert getattr(package, name) is not None, f"{package.__name__}.{name}"
+        value = getattr(package, name)
+        assert value is not None, f"{package.__name__}.{name}"
+        assert vars(package)[name] is value
 """
     )
-
-    assert result.returncode == 0, result.stderr
