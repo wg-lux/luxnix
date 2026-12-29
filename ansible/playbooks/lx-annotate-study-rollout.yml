@@ -1,6 +1,6 @@
 ---
 - name: Roll out LX-Annotate to reachable study sites
-  hosts: 'active_clients:&gpu_client:&endoreg_client'
+  hosts: 'active_clients:&lx_annotate_site:&endoreg_client'
   gather_facts: false
   become: false
   tasks:

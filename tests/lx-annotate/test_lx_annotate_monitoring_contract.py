@@ -72,7 +72,7 @@ def test_monitoring_inventory_has_only_fixed_service_and_storage_keys() -> None:
 def test_monitoring_is_enabled_for_every_gpu_role() -> None:
     group_vars = REPO_ROOT / "ansible/inventory/group_vars"
 
-    for group_name in ("gpu_client", "gpu_server"):
+    for group_name in ("lx_annotate_site", "gpu_server"):
         group_config = (group_vars / f"{group_name}.yml").read_text(encoding="utf-8")
         assert (
             'luxnix.lxAnnotateLocal.runtime.monitoring.enable: "true"' in group_config

@@ -140,8 +140,8 @@ runs a configuration with
 services.luxnix.lxAnnotateLocal.remoteAccess.sshTunnel.enable = true;
 ```
 
-The inventory sets this for the `gpu_client` group in
-`ansible/inventory/group_vars/gpu_client.yml`. With it, sshd on that host uses
+The inventory sets this for the `lx_annotate_site` group in
+`ansible/inventory/group_vars/lx_annotate_site.yml`. With it, sshd on that host uses
 `AllowTcpForwarding local` and `PermitOpen <its lx-annotate name>:443`: the
 module adds that destination to the [OpenSSH forwarding allowlist](https://man.openbsd.org/sshd_config#PermitOpen).
 Review the effective list if other services also request forwarding.

@@ -215,6 +215,13 @@ lib.foldl' lib.recursiveUpdate
                   sharedSecretFile = "/etc/secrets/vault/hub-pki/gc-10-source-node-secret";
                 }
                 {
+                  nodeKey = "s-01";
+                  displayName = "s-01 site node";
+                  role = "site_node";
+                  centerKey = "university_hospital_wuerzburg";
+                  sharedSecretFile = "/etc/secrets/vault/hub-pki/s-01-source-node-secret";
+                }
+                {
                   nodeKey = "gs-02";
                   displayName = "gs-02 central hub";
                   role = "central_hub";

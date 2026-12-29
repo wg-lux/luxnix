@@ -309,7 +309,7 @@ def test_fleet_scope_transport_and_secret_blocks():
     assert (
         plays[0]["hosts"]
         == plays[2]["hosts"]
-        == "active_clients:&gpu_client:&endoreg_client"
+        == "active_clients:&lx_annotate_site:&endoreg_client"
     )
     assert plays[0]["serial"] == plays[2]["serial"] == 1
     secret_tasks = yaml.safe_load(
@@ -403,7 +403,7 @@ def test_real_ansible_summary_reports_failures_and_skips_offline(
                                 ),
                             }
                         }
-                        for group in ["active_clients", "gpu_client", "endoreg_client"]
+                        for group in ["active_clients", "lx_annotate_site", "endoreg_client"]
                     },
                 }
             }
@@ -728,7 +728,7 @@ def test_real_ansible_rejects_unknown_site_before_hub_preparation(
                     "hosts": {"gs-02": {"ansible_connection": "local"}},
                     "children": {
                         group: {"hosts": {"gc-09": {}}}
-                        for group in ["active_clients", "gpu_client", "endoreg_client"]
+                        for group in ["active_clients", "lx_annotate_site", "endoreg_client"]
                     },
                 }
             }

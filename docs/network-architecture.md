@@ -56,10 +56,10 @@ inactive, and the GPU servers run a host-local broker.
 
 ### LX-Annotate hub URL
 
-The managed GPU clients offer [gs-02](https://gs-02.intern) in the remote
+The managed hub sites offer [gs-02](https://gs-02.intern) in the remote
 machine selector. With outbound transfer and node provisioning enabled,
 `remoteAccess.machines` defaults to the provisioned `central_hub` entries
-from `ansible/inventory/group_vars/gpu_client.yml`. An explicit list replaces
+from `ansible/inventory/group_vars/lx_annotate_site.yml`. An explicit list replaces
 that default. Set it to `[ ]` to suppress the selector. The browser navigates
 to the hub and authenticates there. Transfer credentials stay on the site node.
 

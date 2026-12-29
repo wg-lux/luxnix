@@ -1,0 +1,44 @@
+# LX-Annotate hub sites, with or without an NVIDIA GPU. Every member sends
+# processed recordings to the central hub gs-02 and is enrolled in its Vault.
+# GPU hardware settings stay in gpu_client.yml.
+group_services:
+  # Center identity enrollment is configured here or overridden in host_services.
+  # Enable after managed enrollment and verified legacy migration. The center
+  # namespace follows roles.endoreg-client.defaultCenterKey, never the hostname.
+  # Existing differing machine salts must not be silently replaced on a rebuild.
+  luxnix.lxAnnotateLocal.django.centerIdentitySalt: "false"
+  # Shared fail-closed transfer contract for every site node. Host identity and
+  # owning Center come from the evaluated host configuration.
+  luxnix.lxAnnotateLocal.runtime.mode: '"wheel"'
+  # Every site receives the immutable application monitoring contract.
+  luxnix.lxAnnotateLocal.runtime.monitoring.enable: "true"
+  # Operators annotate and mark hub exports through lx-annotate-tunnel; sshd
+  # forwards to the host's own lx-annotate virtual host and nowhere else.
+  luxnix.lxAnnotateLocal.remoteAccess.sshTunnel.enable: "true"
+  luxnix.lxAnnotateLocal.hub.outboundTransfer.enable: "true"
+  luxnix.lxAnnotateLocal.hub.outboundTransfer.requireMtls: "true"
+  luxnix.lxAnnotateLocal.hub.outboundTransfer.caFile: '"/etc/secrets/vault/hub-pki/vault-server-ca.pem"'
+  luxnix.lxAnnotateLocal.hub.nodeProvisioning.enable: "true"
+  luxnix.lxAnnotateLocal.hub.nodeProvisioning.nodes: '[ {
+    nodeKey = config.networking.hostName;
+    displayName = "${config.networking.hostName} site node";
+    role = "site_node";
+    centerKey = config.roles.endoreg-client.defaultCenterKey;
+    sharedSecretFile = "/etc/secrets/vault/hub-pki/source-node-secret"; }
+    { nodeKey = "gs-02"; displayName = "gs-02 central hub";
+    role = "central_hub"; baseUrl = "https://gs-02.intern"; } ]'
+group_nixos:
+  # Pin Vault to the authenticated VPN route; TLS still verifies its identity.
+  'networking.hosts."${config.luxnix.generic-settings.network.vault.vpnIp}"':
+    - "vault.endo-reg.net"
+
+group_luxnix:
+  # AppRole enrollment material is delivered out of band and never enters the
+  # generated Nix store. Transfer services remain stopped until it is present.
+  vault.client.allowOffline: "true"
+  vault.client.address: '"https://vault.endo-reg.net:8200"'
+  vault.client.caCertFile: '"/etc/secrets/vault/hub-pki/vault-server-ca.pem"'
+  vault.client.auth.method: '"approle"'
+  vault.client.auth.roleIdFile: '"/etc/secrets/vault/hub-pki/approle_role_id"'
+  vault.client.auth.secretIdFile: '"/etc/secrets/vault/hub-pki/approle_secret_id"'
+  vault.client.hubPki.enable: "true"

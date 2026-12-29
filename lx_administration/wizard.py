@@ -36,7 +36,7 @@ HOME_HOSTS = INVENTORY / "home-hosts.yml"
 SSH_REGISTRY = Path("conf/ssh-host-keys/known_hosts")
 NETWORK = PURPOSES.with_name("wizard-network.yml")
 NODES = "luxnix.lxAnnotateLocal.hub.nodeProvisioning.nodes"
-SITE = {"gpu_client", "endoreg_client"}
+SITE = {"lx_annotate_site", "endoreg_client"}
 ADMIN = "hub_enrollment_admin_access"
 ENGLISH = "language_english"
 CENTER = r"[a-z][a-z0-9_-]*"
@@ -57,7 +57,7 @@ def routes(addresses):
         raise ValueError("Invalid network catalog")
     servers = network["servers"]
     common = optional(INVENTORY / "group_vars/all/30-nix.yml").get("group_luxnix", {})
-    site = optional(INVENTORY / "group_vars/gpu_client.yml")
+    site = optional(INVENTORY / "group_vars/lx_annotate_site.yml")
     client = site.get("group_luxnix", {})
     nodes = site.get("group_services", {}).get(NODES, "")
     primary = common.get("generic_settings.network.serviceHosts.vault", '""').strip('"')

@@ -2,7 +2,7 @@
 # Routine replacement only. The custodian prepares a fresh bundle on gs-02.
 # Breach containment/resume remains the separate site-lifecycle procedure.
 - name: Confirm one routine Vault enrollment rotation
-  hosts: gpu_client
+  hosts: lx_annotate_site
   gather_facts: false
   become: false
   any_errors_fatal: true
@@ -66,7 +66,7 @@
   ansible.builtin.import_playbook: deliver_hub_enrollment.yml
 
 - name: Activate the replacement Vault identity and client certificate
-  hosts: gpu_client
+  hosts: lx_annotate_site
   gather_facts: false
   become: true
   become_user: root

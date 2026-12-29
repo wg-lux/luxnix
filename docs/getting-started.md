@@ -326,9 +326,9 @@ before applying it. Avoid adding a second copy of any entry.
 
 1. Reserve one unused VPN address. In `ansible/inventory/hosts.ini` give the
    hostname a single `ansible_host` under `[all]`. Add the same name to
-   `active_clients`, `operator_unlocked_secrets`, `gpu_client` and
-   `endoreg_client`. Check the GPU and driver requirements before adopting the
-   GPU profile. Include `hub_enrollment_admin_access` if gs-02 is the controller.
+   `active_clients`, `operator_unlocked_secrets`, `lx_annotate_site` and
+   `endoreg_client`, and to `gpu_client` for an NVIDIA machine. Check the GPU and
+   driver requirements before adopting the GPU profile. Include `hub_enrollment_admin_access` if gs-02 is the controller.
 2. In `ansible/inventory/host_vars/<host>.yml` set `luxnix_dev_repo` to the
    durable deployment checkout. Under `host_roles` set
    `endoreg-client.defaultCenterKey` to the approved database key. Under
@@ -753,8 +753,8 @@ web-server:
 Keep reusable service settings in group variables. Optional `roles` lists
 existing role names with a boolean `.enable` option, as in the laptop entry.
 The wizard adds the Autoconf system group and `operator_unlocked_secrets`
-automatically. Pair `gpu_client` and `endoreg_client` to request study
-settings. Keep language and hub administration out of purpose groups.
+automatically. Pair `lx_annotate_site` and `endoreg_client` to request study
+settings; add `gpu_client` for NVIDIA hardware. Keep language and hub administration out of purpose groups.
 Preview the new choice, check its patch and evaluate the generated system
 before deployment.
 

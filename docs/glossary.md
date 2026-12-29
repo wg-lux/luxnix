@@ -147,12 +147,13 @@ playbooks that use them:
 
 | Group | What membership means |
 | --- | --- |
-| `active_clients` | Hosts currently in use; hub enrollment and study rollout target its members that are also in `gpu_client` and `endoreg_client`. |
+| `active_clients` | Hosts currently in use; hub enrollment and study rollout target its members that are also in `lx_annotate_site` and `endoreg_client`. |
 | `managed` | Hosts that receive the Ansible managed-host baseline (`ansible/site.yml`). |
 | `operator_unlocked_secrets` | Hosts with operator-unlocked encrypted storage for secrets and application data; kept aligned with `active_clients`. |
 | `base_server` | Servers: enables the base-server role and the AGLNet VPN client. |
 | `gpu_server` | GPU servers: base-server and GPU-server roles, LX-Annotate monitoring, NVIDIA video encoding, an external database and a host-local, in-memory Celery broker. |
-| `gpu_client` | GPU client machines: EndoReg client role, LX-Annotate in wheel mode, monitoring, remote annotation tunnel and outbound hub transfer. |
+| `gpu_client` | NVIDIA client machines: EndoReg client role, VPN client, NVIDIA driver and NVENC video profile. |
+| `lx_annotate_site` | LX-Annotate hub sites, with or without a GPU: wheel mode, monitoring, remote annotation tunnel, Vault client and outbound hub transfer. |
 | `intel_gpu_laptop` | Shared hardware settings for Intel/NVIDIA laptops. |
 | `endoreg_client` | Enables the EndoReg client role (LX-Annotate and its database) with gs-02 as the central node. |
 | `endoreg_central_hub` | The central LX-Annotate hub (gs-02): hub mode, the mTLS transfer API, node provisioning and the Django central-node flag. |

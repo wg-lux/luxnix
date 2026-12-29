@@ -5,14 +5,12 @@ template_name: "main"
 host_roles:
   custom_packages.protonmail: "true"
   # Local LX-Annotate for the Wuerzburg center (decided 2026-12-17). s-01 has no
-  # NVIDIA GPU, so it keeps the CPU (libx264) HLS profile. Hub transfer needs the
-  # site defaults that currently live in gpu_client; see docs/tasks/todo.md.
+  # NVIDIA GPU, so it is in lx_annotate_site (hub transfer, Vault enrollment) but
+  # not in gpu_client, and keeps the CPU (libx264) HLS profile.
   endoreg_client.defaultCenterKey: '"university_hospital_wuerzburg"'
   ssh_access.dev_01.enable: "true"
 
 host_services:
-  luxnix.lxAnnotateLocal.runtime.mode: '"wheel"'
-  luxnix.lxAnnotateLocal.runtime.monitoring.enable: "true"
   # Self-hosted GitHub Actions runner in an isolated container (docs/ci.md).
   # It starts only after the operator places the one-time registration token.
   luxnix.ciRunner.enable: "true"
@@ -23,6 +21,11 @@ host_services:
   ssh.network.lanSources:
     - "192.168.178.0/24"
 host_luxnix:
+  # TEMPORARY until the hub enrollment bundle from gs-02 is installed
+  # (docs/guides/s-01-ssh-deployment-log.md, step 7). Then set it to "false" and,
+  # in the same change, enable luxnix.lxAnnotateLocal.django.centerIdentitySalt
+  # (shared Wuerzburg salt from Vault) and django.keycloakSecretViaVault.
+  vault.client.auth.deferUntilProvisioned: "true"
   # AMD integrated graphics only; the endoreg-client role would enable NVIDIA PRIME.
   nvidia_prime.enable: "lib.mkForce false"
   packages.machine:
