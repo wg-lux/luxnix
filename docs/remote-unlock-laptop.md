@@ -55,11 +55,11 @@ power, or normal SSH will disappear again. Check the host's logind
 | --- | --- | --- |
 | `<host>` | `gc-09` | Laptop inventory name |
 | `<iface>` | `enp0s31f6`, `enp0s20f0u2` | Wired interface name on the laptop |
-| `<address>` | `192.168.179.40` | Static early-boot address, without prefix |
+| `<address>` | `192.0.2.40` | Static early-boot address, without prefix |
 | `<prefix>` | `24` | LAN prefix length |
-| `<gateway>` | `192.168.179.1` | LAN gateway; leave it out when every client is on the same subnet |
+| `<gateway>` | `192.0.2.1` | LAN gateway; leave it out when every client is on the same subnet |
 | `<trusted host>` | `gc-02` | Running inventory host on the same LAN |
-| `<checkout>` | `/home/admin/luxnix` | Reviewed LuxNix checkout |
+| `<checkout>` | `~/luxnix` | Reviewed LuxNix checkout |
 
 Always use the real values for the selected laptop. Never copy them from another
 host or from an old runbook.

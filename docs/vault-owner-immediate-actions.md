@@ -34,13 +34,13 @@ Use a trusted console or an SSH connection whose host key is already verified:
 
 ```bash
 sudo -i
-export VAULT_ADDR=https://172.16.255.22:8200
+export VAULT_ADDR=https://<gs-02-vpn-ip>:8200
 export VAULT_CACERT=/var/lib/luxnix-vault-pki/ca.crt
 export VAULT_TLS_SERVER_NAME=vault.endo-reg.net
 vault status
 ```
 
-`172.16.255.22` is the Vault listener on the AGLNet VPN. The separate TLS
+`<gs-02-vpn-ip>` is the Vault listener on the AGLNet VPN. The separate TLS
 server name keeps certificate verification bound to `vault.endo-reg.net` and
 avoids public-DNS routing from `gs-02`. Do not use the public address
 `178.104.136.182` for local operator commands.

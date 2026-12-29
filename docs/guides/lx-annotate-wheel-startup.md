@@ -210,7 +210,7 @@ Commands run from the repository root:
 ```bash
 .devenv/state/venv/bin/python -m pytest -q tests/lx-annotate/test_lx_annotate_wheel_runtime_install.py tests/lx-annotate/test_wheel_static_check.py tests/lx-annotate/test_lx_annotate_switch_lifecycle.py --tb=short
 .devenv/state/venv/bin/python -m pytest -q tests/test_documentation_contract.py
-nix build --no-link --impure --expr 'let f = builtins.getFlake "git+file:///home/admin/luxnix"; in f.nixosConfigurations.gc-10.config.services.lx-annotate.package'
+nix build --no-link --impure --expr 'let f = builtins.getFlake "git+file://<checkout>"; in f.nixosConfigurations.gc-10.config.services.lx-annotate.package'
 python scripts/lint_structure.py
 git diff --check
 ```

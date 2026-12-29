@@ -303,7 +303,7 @@ nix eval --impure --json --file /tmp/luxnix-ownership-hosts-20261005.nix
 
 ```nix
 let
-  flake = builtins.getFlake "git+file:///home/admin/luxnix";
+  flake = builtins.getFlake "git+file://<checkout>";
   base = flake.nixosConfigurations.gc-10;
   inspect = system: let c = system.config; s = c.services.luxnix.lxAnnotateLocal; in {
     roleDatabase = { inherit (c.roles.endoreg-client.database) host port name user; };
@@ -397,7 +397,7 @@ externalEndpointOverride:
 
 ```nix
 let
-  flake = builtins.getFlake "git+file:///home/admin/luxnix";
+  flake = builtins.getFlake "git+file://<checkout>";
   inspect = host: let
     c = flake.nixosConfigurations.${host}.config;
     s = c.services.luxnix.lxAnnotateLocal;
@@ -489,11 +489,11 @@ in map inspect [ "gc-02" "gs-02" "s-04" "gs-01" ]
   - redis-lx-annotate.service
   - managed-secrets-setup.service
 - database:
-    host: 172.16.255.22
+    host: <gs-02-vpn-ip>
     name: endoregDbCentral
     port: 5432
     user: endoregDbCentral
-  externalDatabaseHost: 172.16.255.22
+  externalDatabaseHost: <gs-02-vpn-ip>
   host: s-04
   localPostgresEnabled: true
   localProvisionedDatabase: endoregDbLocal
@@ -519,11 +519,11 @@ in map inspect [ "gc-02" "gs-02" "s-04" "gs-01" ]
   - systemd-tmpfiles-setup.service
   - managed-secrets-setup.service
 - database:
-    host: 172.16.255.22
+    host: <gs-02-vpn-ip>
     name: endoregDbLocal
     port: 5432
     user: endoregDbLocal
-  externalDatabaseHost: 172.16.255.22
+  externalDatabaseHost: <gs-02-vpn-ip>
   host: gs-01
   localPostgresEnabled: true
   localProvisionedDatabase: endoregDbLocal
@@ -556,7 +556,7 @@ in map inspect [ "gc-02" "gs-02" "s-04" "gs-01" ]
 
 ```nix
 let
-  flake = builtins.getFlake "git+file:///home/admin/luxnix";
+  flake = builtins.getFlake "git+file://<checkout>";
   renamedHub = flake.nixosConfigurations.gc-10.extendModules {
     modules = [ ({ lib, ... }: {
       networking.hostName = lib.mkForce "ownership-audit-hub";
@@ -574,7 +574,7 @@ in renamedHub.config.services.luxnix.lxAnnotateLocal.hub.enable
 
 ```nix
 let
-  flake = builtins.getFlake "git+file:///home/admin/luxnix";
+  flake = builtins.getFlake "git+file://<checkout>";
   base = flake.nixosConfigurations.gc-02;
   disabled = base.extendModules { modules = [ ({ lib, ... }: {
     services.luxnix.lxAnnotateLocal.runtime.llm.enable = lib.mkForce false;

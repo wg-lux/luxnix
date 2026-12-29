@@ -11,6 +11,23 @@ branch or commit has matching instructions.
 - Align commands, effects, and risk labels with root `luxnix.yml` and
   `devenv/commands.yml`.
 - Edit `mkdocs.yaml` for navigation; `TABLE_OF_CONTENTS.md` is generated.
+- Put dated host records (the fleet deployment log, installation logs, repair
+  notes for one machine) in the private docs vault `wg-lux/docs` under
+  `docs/hosts/luxnix/`, not here. This repository is public; see the hub's
+  decision record 0004 on host details.
+
+## Keep host details out
+
+The shared docs check warns about home-directory paths and private (RFC 1918)
+addresses. Write public pages generically:
+
+- Paths: `~/luxnix` or a placeholder such as `<checkout>`, not `/home/<user>/...`.
+  Nix examples use `/home/${config.user.admin.name}/...`.
+- Host addresses: placeholders such as `<gs-02-vpn-ip>` or `<s-01-lan-ip>`.
+  The values live in `ansible/inventory/hosts.ini` and
+  `ansible/inventory/group_vars/all/20-network.yml`.
+- Example configuration: the documentation ranges `192.0.2.0/24`,
+  `198.51.100.0/24` and `203.0.113.0/24`.
 
 ## Write for the reader
 

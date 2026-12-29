@@ -20,20 +20,20 @@ So this output means `/etc/hosts` is overriding DNS:
 
 ```text
 $ ping -c 4 keycloak.endo-reg.net
-PING s-02 (172.16.255.12) ...
+PING s-02 (<s-02-vpn-ip>) ...
 
 $ dig keycloak.endo-reg.net
 keycloak.endo-reg.net. 60 IN A 178.104.136.182
 ```
 
-In that case, application traffic goes to `172.16.255.12`, not to the public DNS address `178.104.136.182`.
+In that case, application traffic goes to `<s-02-vpn-ip>`, not to the public DNS address `178.104.136.182`.
 
 ## Current Rule
 
 The network module still maps internal hostnames to VPN/private IPs:
 
 ```nix
-networking.hosts."172.16.255.12" = [
+networking.hosts."<s-02-vpn-ip>" = [
   "s-02"
   "s-02.intern"
 ];
@@ -49,7 +49,7 @@ luxnix.generic-settings.network.publicDomainSuffixes = [
 ```
 
 This prevents `keycloak.endo-reg.net`, `cloud.endo-reg.net`, and other names
-under that suffix from being pinned to `172.16.255.12` in generated host files.
+under that suffix from being pinned to `<s-02-vpn-ip>` in generated host files.
 
 ## LAN address selection
 
@@ -114,8 +114,8 @@ nslookup keycloak.endo-reg.net
 Expected result:
 
 - `dig` and `nslookup` return the public DNS record.
-- `getent hosts keycloak.endo-reg.net` should not return `172.16.255.12` from generated `/etc/hosts`.
-- `getent hosts s-02` and `getent hosts s-02.intern` may still return `172.16.255.12`.
+- `getent hosts keycloak.endo-reg.net` should not return `<s-02-vpn-ip>` from generated `/etc/hosts`.
+- `getent hosts s-02` and `getent hosts s-02.intern` may still return `<s-02-vpn-ip>`.
 
 If activation or resolution is wrong, stop dependent services, collect the
 `getent`, `dig`, and journal output, and roll back: select the previous

@@ -113,12 +113,12 @@ systemctl --user stop luxnix-llm-status.service
 
 **Kind:** Transient user systemd service with Restart=on-failure and RestartSec=5.
 
-**Source:** `/home/admin/luxnix`
+**Source:** `~/luxnix`
 
 ### Start command
 
 ```bash
-env -u LD_LIBRARY_PATH -u LD_PRELOAD systemd-run --user --unit=luxnix-llm-status --description='LuxNix LLM endpoint status and availability' --property=Restart=on-failure --property=RestartSec=5 --property=WorkingDirectory=/home/admin/luxnix --property=UMask=0077 /home/admin/luxnix/.devenv/state/venv/bin/python3 /home/admin/luxnix/scripts/llm-status.py --database /home/admin/luxnix/logs/llm-status.sqlite3
+env -u LD_LIBRARY_PATH -u LD_PRELOAD systemd-run --user --unit=luxnix-llm-status --description='LuxNix LLM endpoint status and availability' --property=Restart=on-failure --property=RestartSec=5 --property=WorkingDirectory=~/luxnix --property=UMask=0077 ~/luxnix/.devenv/state/venv/bin/python3 ~/luxnix/scripts/llm-status.py --database ~/luxnix/logs/llm-status.sqlite3
 ```
 
 **Limitation:** Transient service does not install boot-time startup; collection stops when the user manager stops or gc-02 reboots.

@@ -2,9 +2,10 @@
 
 This guide enrolls one machine as an AGLNet OpenVPN client: create its key,
 have the CA sign it, reserve its address on the VPN server, install the
-credentials, and connect. The examples use **s-01** (client, `172.16.255.11`),
-**h-01** (VPN server, `172.16.255.1`) and **gc-06** (the machine the CA drive
-is plugged into). Replace them for another machine. The background and the
+credentials, and connect. The examples use **s-01** (client, `<s-01-vpn-ip>`),
+**h-01** (VPN server, `<h-01-vpn-ip>`) and **gc-06** (the machine the CA drive
+is plugged into). Replace them for another machine. Placeholders such as
+`<s-01-lan-ip>` stand for the addresses in `ansible/inventory/hosts.ini`. The background and the
 rules behind each step are in
 [network architecture](https://github.com/wg-lux/luxnix/blob/main/docs/network-architecture.md#enroll-a-vpn-client).
 
@@ -144,8 +145,8 @@ re-enrolling every client and is a separate, planned change.
 1. Copy the request into the PKI:
 
    ```bash
-   scp admin@192.168.178.41:s-01.req "$PKI/reqs/s-01.req"
-   ssh admin@192.168.178.41 rm s-01.req
+   scp admin@<s-01-lan-ip>:s-01.req "$PKI/reqs/s-01.req"
+   ssh admin@<s-01-lan-ip> rm s-01.req
    ```
 
 2. Sign it with the wizard, from the checkout:
@@ -187,8 +188,8 @@ locally on it.
 1. Copy the certificate and stage it root-owned:
 
    ```bash
-   scp ~/s-01.crt admin@172.16.255.1:s-01.crt            # from gc-06
-   ssh -t admin@172.16.255.1 '
+   scp ~/s-01.crt admin@<h-01-vpn-ip>:s-01.crt            # from gc-06
+   ssh -t admin@<h-01-vpn-ip> '
      sudo install -d -m 0700 -o root -g root /etc/openvpn/incoming &&
      sudo install -m 0600 -o root -g root ~/s-01.crt /etc/openvpn/incoming/s-01.crt &&
      rm ~/s-01.crt'
@@ -203,7 +204,7 @@ locally on it.
    ```
 
    Check that the printed **CA SHA256** is the `agl-root` fingerprint and the
-   proposed `ifconfig-push` address is `172.16.255.11`, then type
+   proposed `ifconfig-push` address is `<s-01-vpn-ip>`, then type
    `reserve s-01`. It creates `/etc/openvpn/ccd/s-01`
    (`sudo cat /etc/openvpn/ccd/s-01`). The reservation takes effect when s-01
    connects; the server is not restarted.
@@ -215,16 +216,16 @@ locally on it.
    temporary copy:
 
    ```bash
-   ssh -t admin@172.16.255.1 'sudo install -m 0600 -o admin /etc/openvpn/tls.pem ~/tls.pem'
-   scp -3 admin@172.16.255.1:tls.pem admin@192.168.178.41:tls.pem
-   ssh admin@172.16.255.1 rm tls.pem
+   ssh -t admin@<h-01-vpn-ip> 'sudo install -m 0600 -o admin /etc/openvpn/tls.pem ~/tls.pem'
+   scp -3 admin@<h-01-vpn-ip>:tls.pem admin@<s-01-lan-ip>:tls.pem
+   ssh admin@<h-01-vpn-ip> rm tls.pem
    ```
 
 2. Copy the certificate and the CA certificate from gc-06:
 
    ```bash
-   scp ~/s-01.crt admin@192.168.178.41:crt.crt
-   scp ~/ca.crt   admin@192.168.178.41:ca.pem
+   scp ~/s-01.crt admin@<s-01-lan-ip>:crt.crt
+   scp ~/ca.crt   admin@<s-01-lan-ip>:ca.pem
    rm ~/s-01.crt ~/ca.crt
    ```
 
@@ -268,12 +269,12 @@ sudo nixos-rebuild switch --flake .#s-01
 devenv shell luxnix wizard network      # 5 → 3  connect, then 7  check
 ```
 
-Option 7 pings `172.16.255.1` through the tunnel.
+Option 7 pings `<h-01-vpn-ip>` through the tunnel.
 
 ## 8. Verify and record
 
 ```bash
-ip -4 addr show tun0                    # on s-01: 172.16.255.11
+ip -4 addr show tun0                    # on s-01: <s-01-vpn-ip>
 sudo journalctl -u openvpn-aglnet -n 50 # on h-01: s-01 connected, no TLS errors
 devenv shell check-connectivity s-01    # on gs-02, over the VPN
 ```

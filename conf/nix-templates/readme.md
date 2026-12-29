@@ -91,7 +91,7 @@ overridden.
 
 Native YAML booleans, numbers, lists, and mappings render as Nix values.
 Strings that are already Nix expressions, such as `pkgs.linuxPackages_6_6` or
-`lib.mkForce "/home/admin/luxnix"`, are preserved as raw expressions. Use raw
+`lib.mkForce "/home/${config.user.admin.name}/luxnix"`, are preserved as raw expressions. Use raw
 expressions only for trusted inventory values because they become executable
 Nix syntax.
 

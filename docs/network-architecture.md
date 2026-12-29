@@ -290,7 +290,7 @@ Derived outputs and their consumers:
   evaluate instead of opening a wider range.
 
 Every list uses one validated CIDR type: IPv4 `/16` to `/32` or IPv6 `/48` to
-`/128`, with no host bits set. `0.0.0.0/0`, `10.0.0.0/8`, `172.16.255.5/24` and
+`/128`, with no host bits set. `0.0.0.0/0`, `100.64.0.0/10`, `192.0.2.5/24` and
 bare addresses are rejected; `lib.luxnix.networkAccess.hostCidr` turns a single
 address into `/32` or `/128`. The Traefik dashboard list and the legacy nginx-host
 configuration do not use this module yet.

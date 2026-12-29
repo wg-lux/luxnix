@@ -360,7 +360,7 @@ fix live:
 8. Run the production acceptance/readiness checks.
 9. Test an authorized and an unauthorized browser session.
 
-Rebuilding only `/home/admin/dev/lx-annotate/frontend` does not change the
+Rebuilding only `~/dev/lx-annotate/frontend` does not change the
 bundle served from a wheel-mode production host.
 
 ## Production runbook

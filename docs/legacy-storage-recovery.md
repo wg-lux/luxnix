@@ -281,8 +281,8 @@ same 90/120-second bounds; after exhausted attempts restart
 Use the shared setup command in an unrecorded private controller terminal:
 
 ```bash
-devenv shell storage-provision setup --host gc-10 --volume luxnix-secrets --sudo-password-file /home/admin/pwd_gc-10.txt --apply
-devenv shell storage-provision setup --host gc-10 --volume luxnix-app-storage --sudo-password-file /home/admin/pwd_gc-10.txt --apply
+devenv shell storage-provision setup --host gc-10 --volume luxnix-secrets --sudo-password-file <sudo-password-file> --apply
+devenv shell storage-provision setup --host gc-10 --volume luxnix-app-storage --sudo-password-file <sudo-password-file> --apply
 ```
 
 Omit `--apply` for a read-only preview. Setup requires the previously configured
@@ -380,7 +380,7 @@ application data and corresponding keys together. The legacy container
 snapshot command cannot perform this backup.
 
 The accepted release is `a69445f43b624f8090d622c9feb023b292c9ec66` in
-`/home/admin/luxnix-releases/gc10-container-retirement-20261125`. Both
+`~/luxnix-releases/gc10-container-retirement-20261125`. Both
 machines built the same closure. Live checks verified the original ownership,
 modes and ACLs on all 11 mount paths. PostgreSQL and the application passed
 the storage and application encryption checks. The former system generation
@@ -403,9 +403,9 @@ Keep application master keys, salts and the database together: a successful
 unlock does not prove application decryption. Recovery custody is the
 encrypted admin vault on gc-02 (`~/.lxv`) and an export on gs-02
 (`~/.luxnix-recovery`). A copy outside both gs-02 and gc-10 is still required
-before reprovisioning. Private controller inputs are `/home/admin/pwd_gc-10.txt`
-(sudo), `/home/admin/Desktop/token-gc-10-enc.txt` (application container) and
-`/home/admin/Desktop/token-gc-10.txt` (secrets container). They are never boot
+before reprovisioning. Private controller inputs are `<sudo-password-file>`
+(sudo), `<application-container-token-file>` (application container) and
+`<secrets-container-token-file>` (secrets container). They are never boot
 or repository inputs. gc-10 has no recovery console. Use
 `ansible/playbooks/storage-legacy-recovery.yml` as described in
 [temporary compatibility](boot-storage-migration.md#temporary-compatibility-and-removal).

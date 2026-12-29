@@ -168,8 +168,8 @@ This enables Podman by default with Docker compatibility.
       enable = true;
       extraConfig = {
         # Additional Podman network settings
-        subnet = "10.89.0.0/24";
-        gateway = "10.89.0.1";
+        subnet = "192.0.2.0/24";   # example range
+        gateway = "192.0.2.1";
       };
     };
   };

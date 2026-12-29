@@ -31,7 +31,7 @@ Vault seals it again. Keep hostname and CA verification enabled.
 
 ```bash
 sudo -i
-export VAULT_ADDR=https://172.16.255.22:8200
+export VAULT_ADDR=https://<gs-02-vpn-ip>:8200
 export VAULT_CACERT=/var/lib/luxnix-vault-pki/ca.crt
 export VAULT_TLS_SERVER_NAME=vault.endo-reg.net
 

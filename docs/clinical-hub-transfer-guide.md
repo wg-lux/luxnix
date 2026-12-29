@@ -300,9 +300,9 @@ sends the bytes.
 ## Viewing received data on gs-02
 
 The hub viewer is the existing **lx-annotate-local** application at
-`https://gs-02.intern/`. Its HTTPS origin address is `172.16.255.22:443`;
+`https://gs-02.intern/`. Its HTTPS origin address is `<gs-02-vpn-ip>:443`;
 there is no separate viewer service. Resolve `gs-02.intern` to
-`172.16.255.22` on the workstation's approved network/VPN and trust the
+`<gs-02-vpn-ip>` on the workstation's approved network/VPN and trust the
 managed Vault CA. Sign in through the existing institutional Keycloak flow
 and use the application's media and annotation views with the assigned roles.
 

@@ -68,7 +68,7 @@ its reinstallation; until then the s-02 inventory is only a reference.
 
 ### Data models
 
-**Source:** `/home/admin/lx-data-models/lx_dtypes/data`
+**Source:** `~/lx-data-models/lx_dtypes/data`
 
 **Tool:** `modules/nixos/services/lx-terminology/publish.py`
 
@@ -79,7 +79,7 @@ its reinstallation; until then the s-02 inventory is only a reference.
 #### Example
 
 ```bash
-python modules/nixos/services/lx-terminology/publish.py /home/admin/lx-data-models/lx_dtypes/data/dgvs_reporting --data-root /home/admin/lx-data-models/lx_dtypes/data --server https://terminology.endo-reg.net --token-file /path/to/operator-token
+python modules/nixos/services/lx-terminology/publish.py ~/lx-data-models/lx_dtypes/data/dgvs_reporting --data-root ~/lx-data-models/lx_dtypes/data --server https://terminology.endo-reg.net --token-file /path/to/operator-token
 ```
 
 #### Python dependencies
@@ -107,4 +107,4 @@ python modules/nixos/services/lx-terminology/publish.py /home/admin/lx-data-mode
 
 **Editor:** npm test
 
-**Local import blocker:** Full domain import against /home/admin/lx-data-models is blocked by the existing ReportTemplate.py NameError for datetime during model import. Structural export passed for all seven catalog entries; this is not evidence of clinical graph validity.
+**Local import blocker:** Full domain import against ~/lx-data-models is blocked by the existing ReportTemplate.py NameError for datetime during model import. Structural export passed for all seven catalog entries; this is not evidence of clinical graph validity.

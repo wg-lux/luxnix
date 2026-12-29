@@ -27,7 +27,7 @@ New here? Read [Getting Started](getting-started.md), then
 | Run LX-Annotate clinically | Verified LUKS2 root encryption is required. Run [`devenv shell luxnix setup`](getting-started.md#choose-a-root-encryption-workflow) before clinical use. |
 | Set up an application | [LX-Annotate, Podman and Nginx setup](deploying-services-lx-annotate-style.md#choose-an-application) |
 | See what changed in a release | [Operator change notes](changelog.md) |
-| See what was deployed where | [Deployment log](deployment-log.md) |
+| See what was deployed where | Deployment log in the private docs vault (`wg-lux/docs`, `docs/hosts/luxnix/deployment-log.md`) |
 
 If you only use a machine while an upgrade is planned, ask your operator for
 the maintenance window; you do not need to run any commands.
@@ -129,11 +129,10 @@ for canonical invocations and risk labels.
 
 ## Logs and history
 
-Dated records of what was done; they are not updated to match later behavior.
-
-- [s-01 reinstallation over SSH (2026-12-16)](guides/s-01-ssh-deployment-log.md): status, action logs and the paused VPN plan.
-- [s-01 first fresh installation (2026-12-16)](guides/s-01-installation-steps.md): superseded first attempt.
-- [gc-10 boot review (2026-11-05)](guides/gc-10-boot-applicability.md) and [gc-02 boot repair (2026-11-04)](guides/gc-02-boot-repair.md).
+Dated records of what was done to individual hosts (the fleet deployment log,
+host installation logs and boot repairs) live in the private docs vault
+`wg-lux/docs` under `docs/hosts/luxnix/`, not in this public repository. They
+are not updated to match later behavior.
 
 ## Implementation plans
 

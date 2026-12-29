@@ -10,7 +10,7 @@ state or resolve recorded blockers.
 
 ## Source
 
-**Repository:** `/home/admin/luxnix`
+**Repository:** `~/luxnix`
 
 **Branch:** `lx-annotate_ollama`
 
