@@ -764,7 +764,7 @@ master key remain inside their respective security boundaries.
 
 ## LX-Annotate rollout to study machines
 
-The playbook targets the intersection of `active_clients`, `gpu_client`, and
+The playbook targets the intersection of `active_clients`, `lx_annotate_site`, and
 `endoreg_client`, the same site selection used for hub enrollment. Review the
 inventory addresses, checkout revision, and locked inputs before a switch.
 Start with a single study machine to verify the release before targeting the
@@ -772,7 +772,7 @@ whole group.
 
 ```bash
 devenv shell lx-annotate-study-rollout --limit endoreg_client -e lx_annotate_rollout_mode=switch --list-hosts
-devenv shell check-connectivity 'active_clients:&gpu_client:&endoreg_client'
+devenv shell check-connectivity 'active_clients:&lx_annotate_site:&endoreg_client'
 devenv shell lx-annotate-study-rollout --limit endoreg_client -e lx_annotate_rollout_mode=switch --check
 ```
 

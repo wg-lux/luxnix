@@ -28,6 +28,7 @@ def machine(tmp_path, monkeypatch):
         Path("autoconf/config.yml"),
         wizard.INVENTORY / "group_vars/all/30-nix.yml",
         wizard.INVENTORY / "group_vars/gpu_client.yml",
+        wizard.INVENTORY / "group_vars/lx_annotate_site.yml",
     ):
         (root / path.parent).mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, root / path)
@@ -63,7 +64,7 @@ def test_apply(machine, purpose, group):
     if group:
         expected.add(group)
     if study:
-        expected.update({"endoreg_client", wizard.ADMIN})
+        expected.update({"lx_annotate_site", "endoreg_client", wizard.ADMIN})
     assert {g for g, v in groups.items() if host in v} == expected
     values = load_unique_yaml_file(wizard.INVENTORY / f"host_vars/{host}.yml")
     assert MergedHostVars(**values).get_host_platform() == "x86_64-linux"
@@ -108,7 +109,7 @@ def test_purpose_extension(machine, tmp_path, monkeypatch):
     monkeypatch.setattr(wizard, "PURPOSES", purposes)
     purposes.write_text("web:\n  label: Web server\n  groups: [base_server, nginx_host]\n")
     assert "[nginx_host]\n+wizard-test" in wizard.plan(machine | {"Purpose": "web"})
-    for group in ("missing", "gpu_client", wizard.ADMIN):
+    for group in ("missing", "lx_annotate_site", wizard.ADMIN):
         purposes.write_text(f"web:\n  label: Web server\n  groups: [{group}]\n")
         with pytest.raises(ValueError):
             wizard.plan(machine | {"Purpose": "web"})

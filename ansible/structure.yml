@@ -41,6 +41,9 @@ entrypoints:
   - name: operator-unlocked-secrets
     file: inventory/group_vars/operator_unlocked_secrets.yml
     purpose: Fleet guarded consumers and temporary legacy-container recovery metadata; final storage uses boot LUKS.
+  - name: lx-annotate-site
+    file: inventory/group_vars/lx_annotate_site.yml
+    purpose: GPU-independent hub-site contract (Vault client, mTLS transfer, node provisioning) selected by the enrollment playbooks and preflight.
   - name: shared-packages
     file: inventory/group_vars/all/70-packages.yml
     purpose: Fleet-wide package additions consumed by the central package module.

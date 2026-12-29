@@ -120,7 +120,7 @@ stat -c '%a %U:%G %n' "$ENROLLMENT_DIR" "$ENROLLMENT_DIR"/*
 
 **Purpose:** Enable the existing declarative Vault and outbound-transfer contract for the consumer.
 
-**Configuration reference:** `ansible/inventory/group_vars/gpu_client.yml`
+**Configuration reference:** `ansible/inventory/group_vars/lx_annotate_site.yml`
 
 #### Required values
 
