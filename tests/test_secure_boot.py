@@ -30,6 +30,9 @@ def hosts():
         in {
           fleetSecureBoot = fleet.config.system.boot.secureBoot;
           unsignedGuard = fleet.config.system.preSwitchChecks.secureBootPolicy;
+          unsupportedFirmwareGuard = (fleet.extendModules {
+            modules = [ { system.boot.firmwareWithoutSecureBoot = true; } ];
+          }).config.system.preSwitchChecks.secureBootPolicy;
           secureBoot = c.system.boot.secureBoot;
           lanzaboote = c.boot.lanzaboote.enable;
           publicKey = c.boot.lanzaboote.publicKeyFile;
@@ -195,5 +198,19 @@ def test_unsigned_install_rejected_when_firmware_enforces_signatures(hosts, tmp_
     if state is not None:
         variable.write_bytes(b"\x07\x00\x00\x00" + state)
     script = hosts["gc-02"]["unsignedGuard"].replace("/sys/firmware/efi", str(efi))
+    result = subprocess.run(["bash", "-eu", "-c", script], capture_output=True, text=True)
+    assert (result.returncode == 0) is accepted
+
+
+@pytest.mark.parametrize("state,accepted", [
+    (b"\x00", True), (b"\x01", False), (b"", False), (b"\x00\x01", False), (None, True),
+])
+def test_firmware_without_secure_boot_accepts_only_an_absent_variable(hosts, tmp_path, state, accepted):
+    efi = tmp_path / "efi"
+    variable = efi / "efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+    variable.parent.mkdir(parents=True)
+    if state is not None:
+        variable.write_bytes(b"\x07\x00\x00\x00" + state)
+    script = hosts["gc-02"]["unsupportedFirmwareGuard"].replace("/sys/firmware/efi", str(efi))
     result = subprocess.run(["bash", "-eu", "-c", script], capture_output=True, text=True)
     assert (result.returncode == 0) is accepted

@@ -74,3 +74,7 @@ host_nixos:
   swapDevices: "lib.mkForce [ ]"
   # Explicit filesystems are configured; prevent GPT discovery from restoring disk swap.
   systemd.generators.systemd-gpt-auto-generator: '"/dev/null"'
+  # Hetzner Cloud firmware (EDK II) has no Secure Boot: bootctl on h-01 reports
+  # "Secure Boot: disabled (unsupported)" and the SecureBoot variable is absent
+  # (checked 2026-12-29). Lets the unsigned-boot guard accept the absent variable.
+  system.boot.firmwareWithoutSecureBoot: "true"

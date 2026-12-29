@@ -191,6 +191,12 @@ in
     enable = mkBoolOpt false "Whether or not to enable booting.";
     secureBoot = mkBoolOpt false "Whether or not to enable lanzaboote secure boot signed by the controller-held fleet key.";
     spaceManagement = mkBoolOpt true "Whether or not to enable boot space management and monitoring.";
+    firmwareWithoutSecureBoot = mkBoolOpt false ''
+      Host fact: the UEFI firmware has no Secure Boot support at all (for example
+      Hetzner Cloud's EDK II; bootctl reports "Secure Boot: disabled (unsupported)").
+      Only then may an unsigned boot installation proceed when the SecureBoot
+      variable is absent. A present variable is still checked and must read 0.
+    '';
     connectivityGuard.enable = mkBoolOpt true ''
       Refuse a live switch or test that restarts SSH, network, VPN or firewall
       units unless it runs under luxnix-safe-activate (rollback watchdog) or an
@@ -266,6 +272,12 @@ in
     system.preSwitchChecks.secureBootPolicy = lib.mkIf (!cfg.secureBoot) ''
       if [ -d /sys/firmware/efi ]; then
         secure_boot_variable=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+        ${lib.optionalString cfg.firmwareWithoutSecureBoot ''
+          if [ ! -e "$secure_boot_variable" ] && [ ! -L "$secure_boot_variable" ]; then
+            echo "Firmware declares no Secure Boot support (system.boot.firmwareWithoutSecureBoot); installing unsigned boot entries." >&2
+            exit 0
+          fi
+        ''}
         if [ ! -r "$secure_boot_variable" ] ||
            [ "$(${pkgs.coreutils}/bin/stat -c %s "$secure_boot_variable")" != 5 ] ||
            [ "$(${pkgs.coreutils}/bin/od -An -tu1 -j4 -N1 "$secure_boot_variable" | ${pkgs.coreutils}/bin/tr -d ' ')" != 0 ]; then

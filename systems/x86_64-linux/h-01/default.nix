@@ -413,6 +413,8 @@
 
   swapDevices = lib.mkForce [ ];
 
+  system.boot.firmwareWithoutSecureBoot = true;
+
   systemd.generators.systemd-gpt-auto-generator = "/dev/null";
 
   xdg.menus.enable = true;
