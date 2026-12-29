@@ -14,7 +14,7 @@
   Enrollment refreshes managed secrets and runtime files and can restart active
   services. Authorized operators can send eligible videos from either interface
   using the same LX-Annotate worker. Check Hub Export for receipts.
-  The default LX-Annotate 1.9.7 wheel includes sign-in recovery and uses
+  The default LX-Annotate 1.9.9 wheel includes sign-in recovery and uses
   EndoReg DB 2.0.2 for media recovery and timeline conflicts. Hub transfers
   use node authentication separately from browser login.
   Review the [wheel rollout checks](guides/lx-annotate-wheel-startup.md)
