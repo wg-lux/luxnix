@@ -411,5 +411,9 @@
     enable = true;
   };
 
+  swapDevices = lib.mkForce [ ];
+
+  systemd.generators.systemd-gpt-auto-generator = "/dev/null";
+
   xdg.menus.enable = true;
 }
