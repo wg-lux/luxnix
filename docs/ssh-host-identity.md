@@ -27,10 +27,10 @@ On the connecting machine, inspect the public-key fingerprints and offered keys:
 ```bash
 ssh-keygen -lf ~/.ssh/id_ed25519.pub
 ssh-add -l
-ssh -v -o ConnectTimeout=10 admin@172.16.255.106
+ssh -v -o ConnectTimeout=10 admin@<gc-06-vpn-ip>
 ```
 
-Here `gc-06` and `172.16.255.106` are examples; confirm the intended target in
+Here `gc-06` and `<gc-06-vpn-ip>` are examples; confirm the intended target in
 the inventory before running them. The client trace's `loaded pubkey` line only
 means a local key was found. Look later for `Offering public key` and
 `Server accepts key` to determine what happened during authentication.
@@ -45,7 +45,7 @@ means a local key was found. Look later for `Offering public key` and
 To select an existing client key explicitly:
 
 ```bash
-ssh -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 admin@172.16.255.106
+ssh -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 admin@<gc-06-vpn-ip>
 ```
 
 Through a trusted console or an existing working administrative connection, the
@@ -72,7 +72,7 @@ before closing it. See [Access Management](access-management.md) for recovery.
 
 ### Recover admin access to s-01
 
-The VPN address `172.16.255.1` belongs to h-01. While `hosts.ini` and the name
+The VPN address `<h-01-vpn-ip>` belongs to h-01. While `hosts.ini` and the name
 resolution still list s-01 there, `ssh admin@s-01` reaches h-01, and a
 `Permission denied` comes from h-01. Give s-01 its own address in the inventory
 first, and confirm which machine answers:
@@ -84,10 +84,10 @@ ssh-keyscan -t ed25519 <s-01-address> | ssh-keygen -lf -
 
 Compare the fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
 on the s-01 console. Never register a key for s-01 that was read from
-`172.16.255.1`: the host-key guard would stop sshd on s-01. For the same reason
+`<h-01-vpn-ip>`: the host-key guard would stop sshd on s-01. For the same reason
 the registry lists h-01 by name and by its public address `178.104.136.182`,
 which Ansible and `safe-switch` use until the VPN cutover, but not by
-`172.16.255.1`. Add `172.16.255.1` to its entry after s-01 has moved to its own
+`<h-01-vpn-ip>`. Add `<h-01-vpn-ip>` to its entry after s-01 has moved to its own
 address.
 
 If s-01 itself refuses the login after its host key matches, registering the
@@ -224,7 +224,7 @@ verified existing connection. VPN reachability alone does not authenticate an
 SSH server.
 
 ```bash
-ssh-keyscan -T 5 -t ed25519,rsa gc-05 gc-05.intern 172.16.255.105
+ssh-keyscan -T 5 -t ed25519,rsa gc-05 gc-05.intern <gc-05-vpn-ip>
 ssh gc-05 'sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
 ssh gc-05 'sudo stat -c "ed25519 mtime=%y birth=%w" /etc/ssh/ssh_host_ed25519_key'
 ```
@@ -244,7 +244,7 @@ changed key.
    and add the matching public host-key lines from the verified registry:
 
 ```bash
-for name in gc-05 gc-05.intern 172.16.255.105; do
+for name in gc-05 gc-05.intern <gc-05-vpn-ip>; do
   ssh-keygen -R "$name"
 done
 ```
@@ -268,7 +268,7 @@ After a trusted install, back up the private host keys to an encrypted operator
 store such as:
 
 ```text
-/home/admin/.lxv/host-ssh-keys/<host>/
+~/.lxv/host-ssh-keys/<host>/
 ```
 
 The minimum files to preserve are:

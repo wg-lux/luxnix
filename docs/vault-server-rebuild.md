@@ -52,10 +52,10 @@ On `gc-06`, preserve the independent Ansible state and verify decryption
 without displaying plaintext:
 
 ```bash
-stat /home/admin/.lxv /home/admin/.lxv.key /home/admin/.lxv/psk/gc-06.psk
+stat ~/.lxv ~/.lxv.key ~/.lxv/psk/gc-06.psk
 ANSIBLE_CONFIG=/nonexistent ansible-vault view \
-  --vault-password-file /home/admin/.lxv.key \
-  /home/admin/.lxv/secrets/system_password/roles/postgres_host_main/postgres_host_main_password \
+  --vault-password-file ~/.lxv.key \
+  ~/.lxv/secrets/system_password/roles/postgres_host_main/postgres_host_main_password \
   >/dev/null
 ```
 
@@ -127,7 +127,7 @@ Start Vault only after an empty, correctly owned storage directory exists:
 
 ```bash
 sudo systemctl start vault.service
-export VAULT_ADDR=https://172.16.255.22:8200
+export VAULT_ADDR=https://<gs-02-vpn-ip>:8200
 export VAULT_CACERT=/var/lib/luxnix-vault-pki/ca.crt
 export VAULT_TLS_SERVER_NAME=vault.endo-reg.net
 vault status
@@ -143,7 +143,7 @@ certificate hostname verification while avoiding the public DNS route from
 
 `connection refused` means nothing is listening there yet; no key or token was
 sent. `vault.service` waits for `openvpn-aglnet.service` and up to two minutes for
-the VPN address, then retries indefinitely. Check `ip -br addr | grep 172.16.255.22`
+the VPN address, then retries indefinitely. Check `ip -br addr | grep <gs-02-vpn-ip>`
 and `journalctl -u vault.service -b`. Every restart leaves Vault sealed, so unseal
 again after each start.
 
@@ -168,7 +168,7 @@ root-only directory on `gc-06`. The project convention is
 identity on separately controlled, LUKS-encrypted removable media. Verify
 decryption through a no-output check, record the ciphertext checksum, and
 securely remove all transfer intermediates.
-Do not store the share as plaintext in `/home/admin/.lxv`, the repository, a
+Do not store the share as plaintext in `~/.lxv`, the repository, a
 shell variable retained in history, or an Ansible Vault deployment bundle.
 Do not pass a share as a command argument or pre-feed an interactive terminal.
 

@@ -373,7 +373,7 @@ drain issued during isolation survives reconnection.
 nix build --no-link --print-build-logs \
   .#checks.x86_64-linux.go-coordinator-race \
   .#checks.x86_64-linux.distributed-lease-model
-cd /home/admin/endoreg-db
+cd ~/endoreg-db
 nix build --no-link --print-build-logs .#checks.x86_64-linux.rust-state-properties
 ```
 
@@ -387,7 +387,7 @@ It never restarts a server. Run this group serially outside pytest-xdist.
 ```bash
 .devenv/state/venv/bin/python scripts/check_state_mutation_owners.py
 .devenv/state/venv/bin/pyright tests/services/test_training_concurrency.py tests/rust_backend/test_lease_safety.py
-PYTHONPATH=/home/admin/lx-ai-core/src:/home/admin/lx-anonymizer RUN_VIDEO_TESTS=true \
+PYTHONPATH=~/lx-ai-core/src:~/lx-anonymizer RUN_VIDEO_TESTS=true \
   .devenv/state/venv/bin/pytest -n 0 tests/services/test_training_concurrency.py \
   tests/services/test_upload_job_import_lease_postgresql.py tests/services/test_import_lease.py \
   tests/services/test_model_training_jobs{,_unit}.py tests/rust_backend/test_lease_safety.py \
@@ -877,7 +877,7 @@ runtime=$(nix build --no-link --print-out-paths --impure --expr '
   let f = builtins.getFlake ("git+file://" + toString ./.);
   in f.inputs.nixpkgs.legacyPackages.x86_64-linux.python3.withPackages
     (ps: [ ps.celery ps.redis ])')
-lx=/home/admin/dev/lx-annotate
+lx=~/dev/lx-annotate
 "$lx/.devenv/state/venv/bin/python" tests/atomic-compute/pool.py "$lx" "$roots" "$runtime/bin/python" "$cluster/bin/lx-cluster"
 ```
 
@@ -887,18 +887,18 @@ installed wheel cannot accidentally satisfy the test. The 0.0.5 release
 of lx-ai-core includes the `model` artifact kind.
 
 ```bash
-cd /home/admin/endoreg-db
+cd ~/endoreg-db
 (
   set -e
-  export PYTHONPATH=/home/admin/lx-ai-core/src:/home/admin/lx-anonymizer
+  export PYTHONPATH=~/lx-ai-core/src:~/lx-anonymizer
   .devenv/state/venv/bin/python - <<'PYTHON'
 from importlib.util import find_spec
 from pathlib import Path
 from lx_ai_core.training import TrainingArtifactKind
 
-for name, root in (("lx_ai_core", "/home/admin/lx-ai-core/src"),
-                   ("lx_anonymizer", "/home/admin/lx-anonymizer"),
-                   ("endoreg_db", "/home/admin/endoreg-db")):
+for name, root in (("lx_ai_core", Path("~/lx-ai-core/src").expanduser()),
+                   ("lx_anonymizer", Path("~/lx-anonymizer").expanduser()),
+                   ("endoreg_db", Path("~/endoreg-db").expanduser())):
     source = Path(find_spec(name).origin).resolve()
     if not source.is_relative_to(root):
         raise SystemExit(f"Unexpected {name} source: {source}")

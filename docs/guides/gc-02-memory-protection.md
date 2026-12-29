@@ -83,9 +83,9 @@
 
 ### Editor settings
 
-**Path:** `/home/admin/.config/Code/User/settings.json`
+**Path:** `~/.config/Code/User/settings.json`
 
-**Backup:** `/home/admin/.config/Code/User/settings.json.before-gc02-memory-20260928`
+**Backup:** `~/.config/Code/User/settings.json.before-gc02-memory-20260928`
 
 #### Values
 

@@ -49,18 +49,21 @@ luxnix.generic-settings = {
 
 ### Network Configuration
 
+Example addresses use the documentation range `192.0.2.0/24`; real host
+addresses come from the Ansible inventory.
+
 ```nix
 luxnix.generic-settings = {
-  vpnIp = "172.16.255.106";                    # This host's VPN IP
-  vpnSubnet = "172.16.255.0/24";               # VPN network subnet
-  adminVpnIp = "172.16.255.106";               # Admin host VPN IP
+  vpnIp = "192.0.2.106";                    # This host's VPN IP
+  vpnSubnet = "192.0.2.0/24";               # VPN network subnet
+  adminVpnIp = "192.0.2.106";               # Admin host VPN IP
   
   traefikHostDomain = "traefik.endoreg.local"; # Traefik dashboard domain
-  traefikHostIp = "172.16.255.106";            # Traefik host IP
+  traefikHostIp = "192.0.2.106";            # Traefik host IP
   
   # SSL Certificate paths
-  sslCertificateKeyPath = "/home/admin/.ssl/endo-reg-net.key";
-  sslCertificatePath = "/home/admin/.ssl/__endo-reg_net.pem";
+  sslCertificateKeyPath = "/home/${config.user.admin.name}/.ssl/endo-reg-net.key";
+  sslCertificatePath = "/home/${config.user.admin.name}/.ssl/__endo-reg_net.pem";
 };
 ```
 
@@ -82,8 +85,8 @@ luxnix.generic-settings = {
 
 ```nix
 luxnix.generic-settings = {
-  configurationPath = "/home/admin/lx-production/"; # Full config path
-  systemConfigurationPath = "/home/admin/lx-production/systems/x86_64-linux/hostname";
+  configurationPath = "/home/${config.user.admin.name}/lx-production/"; # Full config path
+  systemConfigurationPath = "/home/${config.user.admin.name}/lx-production/systems/x86_64-linux/hostname";
   
   rootIdED25519 = "ssh-ed25519 AAAA...";          # Root SSH key
 };
@@ -137,13 +140,13 @@ luxnix.generic-settings.postgres = {
   remote = {
     admin = {
       enable = true;
-      vpnIp = "172.16.255.106";        # Admin connection IP
+      vpnIp = "192.0.2.106";        # Admin connection IP
     };
   };
   
   extraAuthentication = '''
     # Custom authentication rules
-    host all admin 172.16.255.106/32 md5
+    host all admin 192.0.2.106/32 md5
   ''';
   
   extraIdentMap = '''
@@ -200,7 +203,7 @@ warnings = [
     systemStateVersion = "23.11";
     hostPlatform = "x86_64-linux";
     
-    vpnIp = "172.16.255.10";
+    vpnIp = "192.0.2.10";
     postgres.enable = true;
   };
 }

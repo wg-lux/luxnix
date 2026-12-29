@@ -111,9 +111,9 @@ already a task in `docs/tasks/todo.md`; CI was green and reliable until
 
 `7c0aec6e` enables the `dev-01` key slot on s-01 ("grant gc-02 admin access to
 s-01"; `roles.ssh-access.dev-01`, default key from gc-02). Unlike gs-02's key,
-which only works from `172.16.255.22` with `restrict`, this key has **no source
+which only works from `<gs-02-vpn-ip>` with `restrict`, this key has **no source
 address limit and no restrictions**: a full admin login from wherever SSH is
-reachable, today including the whole `192.168.178.0/24` LAN. s-01 will hold
+reachable, today including the whole `<lan-subnet>` LAN. s-01 will hold
 the CI runner and LX-Annotate data. Confirm that this is intended, or limit it
 with `from="<gc-02 address>"`.
 

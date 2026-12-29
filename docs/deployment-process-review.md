@@ -1,8 +1,8 @@
 # Deployment process review: lessons from s-01, plan for s-02
 
 > Status: **proposal, 2026-12-20; D1, D2, D5–D8 decided the same day.** Nothing here is implemented yet. It reviews
-> the [s-01 reinstallation log](guides/s-01-ssh-deployment-log.md) and the
-> [first s-01 attempt](guides/s-01-installation-steps.md), and proposes two
+> the s-01 reinstallation log and the first s-01 attempt (both in the private
+> docs vault `wg-lux/docs`, `docs/hosts/luxnix/`), and proposes two
 > streamlined installation paths plus a simpler AGLNet enrollment. s-02
 > ([issue #183](https://github.com/wg-lux/luxnix/issues/183)) is the first
 > machine meant to use them. Decisions still open are listed at the end.
@@ -59,7 +59,7 @@ proposed below.
 - **s-02:** `host_vars/s-02.yml` still has
   `resumeDevice: "/dev/disk/by-label/nixos"`, the `nginx_host`,
   `keycloak_host`, `postgres_host_main` and `ssl_cert` roles, the stale ingress
-  comment and `ip_local: 192.168.179.2` in the old `L1` network. The evaluated
+  comment and `ip_local: <s-02-l1-ip>` in the old `L1` network. The evaluated
   configuration on `prototype` (`772e09e5`) has
   `resume=/dev/disk/by-label/nixos` on its kernel command line. Its old
   `disks.nix` uses `encrypted-layout.nix`, which does not reset `resumeDevice`
@@ -112,7 +112,7 @@ proposed below.
 ### F6. The installed system has no management path
 
 - **Evidence:** port 22 dropped on the LAN after installation; a console
-  rebuild added `lanSources: ["192.168.178.0/24"]`.
+  rebuild added `lanSources: ["<lan-subnet>"]`.
 - **Cause:** SSH opens only on `tun0`, and the VPN client was disabled until
   enrolment. Every later step (switch to `prototype`, VPN, master key) also
   ran at the console with `nh os switch` or `nixos-rebuild`, because
@@ -254,7 +254,7 @@ For machines on the same network as the controller, as with s-01.
 
   ```bash
   devenv shell luxnix install --profile ~/s-02.yml \
-    --target 192.168.178.43 --installer-fingerprint SHA256:...
+    --target <s-02-lan-ip> --installer-fingerprint SHA256:...
   ```
 
   1. Pin the installer key (compared with the console) in a private
@@ -308,7 +308,7 @@ today), Pointer reads the vault directly.
 
 Without the CA at installation time, the host boots with LAN SSH from the
 controller only (F6). Enrolment then runs from the CA machine in one command
-over that path, for example `luxnix vpn enroll s-02 --via 192.168.178.43`,
+over that path, for example `luxnix vpn enroll s-02 --via <s-02-lan-ip>`,
 reusing the same steps.
 
 This changes one rule from the s-01 log: "the wizard never copies credentials
@@ -329,7 +329,7 @@ Independent of the tooling, these follow from the findings and from #183:
   the measurement; prefer `fresh-layout.nix`.
 - **Host key:** s-02 is not in `conf/ssh-host-keys/known_hosts`; it gets its
   key during installation (F7) or at first boot.
-- **VPN:** `ccd`/inventory reserve `172.16.255.12`. Check the CA's `index.txt`
+- **VPN:** `ccd`/inventory reserve `<s-02-vpn-ip>`. Check the CA's `index.txt`
   for an existing valid `s-02` certificate first; the old s-02 most likely has
   one, which needs the manual revocation in
   [Name already issued](guides/aglnet-vpn-certificates.md#name-already-issued).
@@ -417,9 +417,9 @@ read-only, without printing any value. The rule agreed beforehand: if it is
 not compatible, archive it, record where, and create a new vault, keeping
 everything recoverable for a later merge or rebuild.
 
-**Location:** gc-06, `/home/admin/.lxv` (metadata `vault.yml`, ciphertext under
+**Location:** gc-06, `~/.lxv` (metadata `vault.yml`, ciphertext under
 `secrets/`, host PSKs under `psk/`, host exports under `deploy/`), key
-`/home/admin/.lxv.key`.
+`~/.lxv.key`.
 
 | Check | Result |
 | --- | --- |
@@ -449,5 +449,5 @@ Before the first use for s-02:
    roles before anyone removes them.
 4. The s-01 admin password in the vault predates the reinstallation; s-01's
    real password was typed at installation. Import it as in step 6.3 of the
-   [s-01 log](guides/s-01-ssh-deployment-log.md) before using the vault for s-01.
+   s-01 deployment log (private docs vault) before using the vault for s-01.
 5. Import `tls.pem` and `ca.pem` as stored, never generated, values (D2, D8).

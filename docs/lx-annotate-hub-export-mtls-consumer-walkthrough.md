@@ -41,7 +41,7 @@
 
 ```bash
 sudo -i
-export VAULT_ADDR="https://172.16.255.22:8200"
+export VAULT_ADDR="https://<gs-02-vpn-ip>:8200"
 export VAULT_CACERT="/var/lib/luxnix-vault-pki/ca.crt"
 vault status
 ```
@@ -328,5 +328,5 @@ systemctl is-active \
 - `docs/vault-hub-machine-enrollment.md`
 - `modules/nixos/luxnix/vault/default.nix`
 - `modules/nixos/services/lx-annotate-local/README.md`
-- `/home/admin/dev/lx-annotate/lx_annotate/views/hub_export.py`
-- `/home/admin/dev/lx-annotate/lx_annotate/hub/hub_export_worker.py`
+- `~/dev/lx-annotate/lx_annotate/views/hub_export.py`
+- `~/dev/lx-annotate/lx_annotate/hub/hub_export_worker.py`

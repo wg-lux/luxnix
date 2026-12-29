@@ -136,9 +136,9 @@ restores or treat a backup job's success as restore evidence.
 
 | Host | Recorded risk and required check |
 | --- | --- |
-| gc-02 | [Stale account copy and offline Vault](guides/gc-02-boot-repair.md). Verify local login separately from authenticated application startup. The original lockout cause remains uncertain. |
+| gc-02 | Stale account copy and offline Vault (gc-02 boot repair log in the private docs vault). Verify local login separately from authenticated application startup. The original lockout cause remains uncertain. |
 | gc-09 | [Network outage of uncertain cause](changelog.md). Confirm console access and actual encryption before trusting the boot-luks declaration. Keep the jump host available. |
-| gc-10 | [Legacy two-disk observation](guides/gc-10-boot-applicability.md) predates the boot-luks target. Verify both members and persistent generation. A test-only upgrade previously left a newer wheel behind. |
+| gc-10 | Legacy two-disk observation (gc-10 boot review in the private docs vault) predates the boot-luks target. Verify both members and persistent generation. A test-only upgrade previously left a newer wheel behind. |
 | gs-02 | Inventory still selects legacy containers. A [502 followed failed broker dispatch](operations/gs-02-local-redis-broker.md). Verify loopback Redis, queue recovery, database ownership, web listener and coordinated restore independently. |
 
 These are historical findings and inventory targets. Run the
@@ -189,11 +189,12 @@ remote reachability, actual driver and application evidence separately.
 | Install a new machine | [Add a new host](#add-a-new-host) |
 | A switch failed | [Best practices: find out why a switch failed](best-practices.md#workflow-find-out-why-a-switch-failed) |
 
-Record every activation in the [deployment log](deployment-log.md).
+Record every activation in the deployment log in the
+private docs vault (`wg-lux/docs`, `docs/hosts/luxnix/deployment-log.md`).
 
 ## Upgrading the central server (h-01)
 
-h-01 is the AGLNet OpenVPN server (`172.16.255.1`) since 2026-12-16. Its
+h-01 is the AGLNet OpenVPN server (`<h-01-vpn-ip>`) since 2026-12-16. Its
 inventory also assigns it the public Nginx ingress, Keycloak and the Keycloak
 PostgreSQL database. s-01 is
 now a VPN client and no longer belongs to this procedure. s-02, s-03 and s-04

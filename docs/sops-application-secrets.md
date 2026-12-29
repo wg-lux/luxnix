@@ -88,7 +88,7 @@ Checkpoint: the repository exists, is private, and the operator key works
    nix build '.#nixosConfigurations.<host>.config.system.build.toplevel' --no-link
    devenv shell check-connectivity <host>
    # on the host, from the reviewed checkout (rebuild-host-switch):
-   sudo nixos-rebuild switch --flake '/home/admin/luxnix#<host>'
+   sudo nixos-rebuild switch --flake '~/luxnix#<host>'
    ```
 
 3. On the host, with storage unlocked:

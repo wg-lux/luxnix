@@ -112,15 +112,15 @@ Earlier notes on the runner decision:
   `devenv shell check-connectivity s-01` passes from gs-02 over the VPN:
   remove `ssh.network.lanSources` from `ansible/inventory/host_vars/s-01.yml`,
   regenerate with Autoconf, and activate with `devenv shell safe-switch s-01`.
-  Then confirm from gc-06 that `192.168.178.41:22` no longer answers. The
-  exception (2026-12-16) lets the local wired network `192.168.178.0/24` reach
+  Then confirm from gc-06 that `<s-01-lan-ip>:22` no longer answers. The
+  exception (2026-12-16) lets the local wired network `<lan-subnet>` reach
   SSH outside the VPN; every build of s-01 prints a warning while it is set.
   Keep the `services.ssh.network.lanSources` option for the next bootstrap,
   or remove it if no host uses it.
 
 ## Checkout locations (sweep 2026-12-19)
 
-Hosts default to `/home/admin/luxnix`
+Hosts default to `~/luxnix`
 ([best practices](../best-practices.md#where-the-luxnix-checkout-lives)). The
 reachable hosts that differ:
 

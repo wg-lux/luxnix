@@ -3,7 +3,7 @@
 Status: implemented, not deployed. Scope: `gs-02` only.
 
 This runbook replaces the unreachable external Celery broker at
-`redis://172.16.255.14:6380/1` with the LX-Annotate module's host-local Redis
+`redis://<s-04-vpn-ip>:6380/1` with the LX-Annotate module's host-local Redis
 instance at `redis://localhost:6379/1`. Activation requires explicit operator
 approval and the full preflight below.
 
@@ -27,7 +27,7 @@ completed successfully at 14:00:31 with no migrations to apply.
   persistence.
 - Accept that queued messages do not survive a Redis or host restart.
   Database-backed job records remain authoritative and must be reconciled.
-- Never bind Redis to `0.0.0.0` or `172.16.255.22`, point `gc-*` or `gs-01` at
+- Never bind Redis to `0.0.0.0` or `<gs-02-vpn-ip>`, point `gc-*` or `gs-01` at
   this plaintext endpoint, claim secure node-to-node `redis://` transport, or
   enable persistence outside a verified encrypted mount.
 

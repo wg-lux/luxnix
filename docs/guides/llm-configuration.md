@@ -141,7 +141,7 @@ nix eval --json .#nixosConfigurations --apply builtins.attrNames
 .devenv/state/venv/bin/pyright
 ```
 
-**Directory:** `/home/admin/lx-anonymizer`
+**Directory:** `~/lx-anonymizer`
 
 **Result:** 0 errors and 8 existing warnings.
 
@@ -153,7 +153,7 @@ nix eval --json .#nixosConfigurations --apply builtins.attrNames
 .devenv/state/venv/bin/pytest -q -o log_cli=false tests/test_config.py tests/test_llm_configuration.py tests/test_llm_meta_helpers.py tests/test_llm_service_vision_ocr.py tests/test_report_reader_init.py
 ```
 
-**Directory:** `/home/admin/lx-anonymizer`
+**Directory:** `~/lx-anonymizer`
 
 **Result:** 56 passed.
 
@@ -165,7 +165,7 @@ nix eval --json .#nixosConfigurations --apply builtins.attrNames
 uv sync --extra dev
 ```
 
-**Directory:** `/home/admin/lx-anonymizer`
+**Directory:** `~/lx-anonymizer`
 
 **Result:** Canceled large dependency downloads; repeated with --frozen and canceled. Tests used the existing virtualenv. Original uv.lock preserved.
 
@@ -177,6 +177,6 @@ uv sync --extra dev
 ruff check on existing llm_extractor.py and llm_service.py
 ```
 
-**Directory:** `/home/admin/lx-anonymizer`
+**Directory:** `~/lx-anonymizer`
 
 **Result:** Existing lint debt remains; new connection helper and configuration tests pass Ruff.

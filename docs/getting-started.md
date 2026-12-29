@@ -480,7 +480,7 @@ devenv shell luxnix install
    choose its name or number instead. Press `:q` to cancel the interview.
 2. Select a purpose and an unused hostname. Accept the suggested free VPN
    address or enter your reservation. Confirm the permanent checkout path
-   on the installed host, for example `/home/admin/luxnix`.
+   on the installed host, for example `~/luxnix`.
 3. Choose **0 Keep local** for optional central services you do not use.
    That choice is independent of VPN enrollment. If a server has no VPN
    files yet, answer **y** to **Defer VPN enrollment**. Keeping the client

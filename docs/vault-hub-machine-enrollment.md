@@ -91,7 +91,7 @@ when the target accounts have noninteractive sudo. Never pass passwords with
 
 The inventory group `hub_enrollment_admin_access` supplies the `gs-02`
 administrator public key as `services.ssh.authorizedKeys`. Membership alone
-does not configure a transfer sender. The key only works from `172.16.255.22`, with
+does not configure a transfer sender. The key only works from `<gs-02-vpn-ip>`, with
 forwarding and PTY allocation disabled; Ansible command execution still works.
 
 The key is installed only once the target **runs** a NixOS generation that
@@ -101,7 +101,7 @@ target's active generation predates the key: switch the target to the reviewed
 revision first.
 
 For a target that cannot be switched yet, `ansible/playbooks/deploy_hub_admin_access.yml`
-appends the same restricted key to `/home/admin/.ssh/authorized_keys` from a
+appends the same restricted key to `~admin/.ssh/authorized_keys` from a
 controller that already has access. Preview first, then rerun without
 `--check --diff`:
 
@@ -339,7 +339,7 @@ On a trusted `gs-02` session, first run **only** `sudo -i` and wait for the root
 prompt. Then, inside that root shell:
 
 ```bash
-export VAULT_ADDR="https://172.16.255.22:8200"
+export VAULT_ADDR="https://<gs-02-vpn-ip>:8200"
 export VAULT_CACERT=/var/lib/luxnix-vault-pki/ca.crt
 vault status
 ```

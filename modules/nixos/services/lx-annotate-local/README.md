@@ -817,12 +817,12 @@ In other words:
 ### Vault-backed transfer PKI
 
 `gs-02` is the declared central hub and runs the production HashiCorp Vault
-service on the VPN address `172.16.255.22:8200`. Vault uses integrated Raft
+service on the VPN address `<gs-02-vpn-ip>:8200`. Vault uses integrated Raft
 storage and its cryptographic barrier; it is never configured in development
 mode. Only TCP port 8200 is opened on `tun0`.
 
 The canonical transfer endpoint is `https://gs-02.intern`. Both
-`gs-02.intern` and `vault.endo-reg.net` resolve to `172.16.255.22` inside the
+`gs-02.intern` and `vault.endo-reg.net` resolve to `<gs-02-vpn-ip>` inside the
 LuxNix VPN. The hub generates one pinned server certificate containing both DNS
 names; enrollment distributes only its public certificate to the site node.
 

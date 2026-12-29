@@ -11,8 +11,8 @@ From the LuxNix checkout, validate the three source trees and display one proced
 
 ```bash
 devenv shell check-secret-rotation \
-  --endoreg-db /home/admin/endoreg-db \
-  --lx-annotate /home/admin/dev/lx-annotate \
+  --endoreg-db ~/endoreg-db \
+  --lx-annotate ~/dev/lx-annotate \
   --family django_signing
 ```
 

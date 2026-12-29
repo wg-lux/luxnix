@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Host logs moved to the private docs vault.** The fleet deployment log,
+  the s-01 installation logs and the gc-02/gc-10 boot records now live in
+  `wg-lux/docs` under `docs/hosts/luxnix/`. Record new activations there.
+  Public pages use placeholders such as `<gs-02-vpn-ip>` and `~/luxnix`
+  instead of real addresses and home paths; see
+  [maintaining documentation](documentation.md#keep-host-details-out).
+
 - **Vault-backed hub transfers.** [Enroll a site](vault-hub-machine-enrollment.md)
   from the wizard or terminal. Deploy the receiver first for the new mTLS check.
   Enrollment refreshes managed secrets and runtime files and can restart active
@@ -67,9 +74,9 @@
   start. The build check (`nginx -t`) rejected gs-02's configuration before
   activation. The regex is now quoted.
 - **One checkout path per host.** On gc-06 and gc-02, `nh` and the system
-  `NH_FLAKE` pointed to `/home/admin/luxnix`, which does not exist there; only
+  `NH_FLAKE` pointed to `~/luxnix`, which does not exist there; only
   the Home Manager variables pointed to the real checkout in `~/dev/luxnix`.
-  Both hosts now declare `/home/admin/dev/luxnix` on the NixOS side too, and a
+  Both hosts now declare `~/dev/luxnix` on the NixOS side too, and a
   host fails to evaluate when its NixOS and Home Manager checkout paths
   disagree. On c-01, `client-user`'s `LUXNIX_FLAKE` now points to the admin's
   checkout. See
@@ -77,7 +84,7 @@
 - **s-01 runs LX-Annotate** for the `university_hospital_wuerzburg` center
   (wheel mode, CPU video encoding; NVIDIA PRIME stays off) once it is switched.
   Hub transfer follows later; see the
-  [s-01 plan](guides/s-01-ssh-deployment-log.md#next-steps-updated-2026-12-17).
+  s-01 plan in the s-01 deployment log (private docs vault).
 - **Self-hosted CI runner** (`services.luxnix.ciRunner`): a GitHub Actions
   runner in an isolated NixOS container, enabled on s-01. It starts only after
   a one-time registration token is placed; no workflow uses it yet. See
@@ -103,7 +110,7 @@
   joined the `custom_packages.protonmail` bundle, which also installs Proton
   Mail Bridge and Planify. Obsidian is a system-wide machine package.
 - **Documentation:** a [best practices](best-practices.md) page with everyday
-  workflows and examples, a fleet-wide [deployment log](deployment-log.md),
+  workflows and examples, a fleet-wide deployment log (since moved to the private docs vault),
   navigation grouped by task, and corrected deployment steps now that h-01 is
   the VPN server.
 
@@ -118,7 +125,7 @@
   `operator-storage-migration` VM test fails on this. Decision pending in
   [issue #174](https://github.com/wg-lux/luxnix/issues/174); treat a failed
   `luxnix-storage-check-*` unit as a stop signal until it is resolved.
-- **s-01 accepts SSH from `192.168.178.0/24`** outside the VPN
+- **s-01 accepts SSH from `<lan-subnet>`** outside the VPN
   (`services.ssh.network.lanSources`) until it is enrolled in AGLNet; every
   build warns while it is set. It is removed after enrollment.
 - **Enroll a VPN client step by step** with the CA on a separate drive:
@@ -141,10 +148,10 @@
   host-specific disk swap. Details: [hardware setup](hardware-setup.md).
 - **s-01 was reinstalled** over SSH from gc-06 with the fresh installer and is
   being prepared for new duties. It is no longer the OpenVPN server; see
-  [the deployment log](guides/s-01-ssh-deployment-log.md) for the procedure and
+  the s-01 deployment log in the private docs vault for the procedure and
   the open follow-up tasks.
-- **h-01 is the AGLNet OpenVPN server** at `172.16.255.1`; s-01 is a client at
-  `172.16.255.11`. Do not deploy s-02 yet: it still enables Keycloak and nginx,
+- **h-01 is the AGLNet OpenVPN server** at `<h-01-vpn-ip>`; s-01 is a client at
+  `<s-01-vpn-ip>`. Do not deploy s-02 yet: it still enables Keycloak and nginx,
   but Keycloak binds the VPN service address owned by h-01.
 - **Keycloak (8443) and the shared PostgreSQL (5432) are VPN-only.** The
   `keycloakHost` and `postgres.main` roles open their ports only on the VPN

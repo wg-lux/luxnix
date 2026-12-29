@@ -100,7 +100,7 @@ host_roles:
   endoreg_client.defaultCenterKey: '"university_hospital_wuerzburg"'
 
 host_luxnix:
-  generic_settings.adminVpnIp: '"172.16.255.106"'
+  generic_settings.adminVpnIp: '"192.0.2.106"'   # example address
 ```
 
 Autoconf renders these as `profiles.*`, `roles.*`, and `luxnix.*`
