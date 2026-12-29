@@ -56,14 +56,10 @@ Order matters: make the checks trustworthy first, then require them.
   generates passwords; it cannot store tokens issued by GitHub. Decide whether
   such secrets go to sops-nix (`docs/sops-application-secrets.md`) or to a new
   external secret type in the vault.
-- [ ] **Hub site defaults without NVIDIA.** `group_vars/gpu_client.yml` mixes
-  hub transfer defaults (Vault AppRole, mTLS, node provisioning, tunnel) with
-  NVIDIA settings, and `enroll_reachable_hub_sites.yml`,
-  `deliver_hub_enrollment.yml`, `rotate_hub_enrollment.yml`,
-  `scripts/vault/site_enrollment_preflight.py` and the wizard expect
-  `gpu_client`. Move the transfer defaults into a GPU-independent group and
-  update those consumers, so s-01 (AMD graphics) can send to the gs-02 hub.
-  Generated output of the existing gc-* hosts must stay identical.
+- [x] **Hub site defaults without NVIDIA.** The transfer defaults moved from
+  `group_vars/gpu_client.yml` to the GPU-independent `lx_annotate_site` group,
+  and the enrollment playbooks, preflight and wizard select that group. s-01
+  joined it; generated output of the existing gc-* hosts is unchanged.
 
 Earlier notes on the runner decision:
 

@@ -184,7 +184,8 @@ What changes:
    `active_clients`, `gpu_client` and `endoreg_client`, and the site defaults
    (Vault client, mTLS transfer, node provisioning, `allowOffline`) live in
    `group_vars/gpu_client.yml` next to the NVIDIA and NVENC settings. s-01 has
-   AMD graphics only. Step 6 below resolves this first.
+   AMD graphics only. **Resolved 2026-12-29:** the site defaults moved to the
+   GPU-independent `lx_annotate_site` group, which the tooling now selects.
 5. **The center salt is shared.** `university_hospital_wuerzburg` is in gs-02's
    `vault.server.hubPki.sharedIdentityCenters`, and gc-02, gc-06, gc-09 and
    gc-10 fetch it with `centerIdentitySalt: "true"`. s-01 must fetch the same
@@ -400,21 +401,24 @@ On the VPN server, the address must be reserved before s-01 connects
    checkout moved to `~/luxnix` on `prototype`, `safe-switch gs-02 --action boot`,
    attended reboot with the storage passphrase and Vault unseal holders, then
    the [restart checklist](https://github.com/wg-lux/luxnix/blob/main/docs/vault-maintainer-operations.md#after-a-host-or-service-restart).
-2. **Make s-01 a site without a GPU.** Preferred: split the site settings out of
-   `group_vars/gpu_client.yml` into a GPU-independent group (for example
-   `lx_annotate_site`, with `vault.client.hubSite.enable: "true"`), keep only
-   NVIDIA and NVENC in `gpu_client`, and point the playbooks, preflight and
-   wizard at the new group. Fallback: add s-01 to `gpu_client` and override the
-   NVIDIA, PRIME and NVENC settings in `host_vars/s-01.yml`.
-3. **Inventory for s-01** (one pull request, regenerated with Autoconf):
+2. **Make s-01 a site without a GPU** — done 2026-12-29 (decided by the
+   operator): the site settings moved from `group_vars/gpu_client.yml` into the
+   GPU-independent `lx_annotate_site` group; `gpu_client` keeps only NVIDIA,
+   NVENC and the workstation roles. The playbooks, preflight and wizard select
+   `lx_annotate_site`. The generated configurations of the gc-* hosts did not
+   change.
+3. **Inventory for s-01** — in the same pull request, regenerated with Autoconf:
+   - s-01 is in `lx_annotate_site`, not in `gpu_client`.
    - `host_luxnix`: `vault.client.auth.deferUntilProvisioned: "true"` until the
-     bundle is installed, then `"false"`.
-   - `host_services`: `luxnix.lxAnnotateLocal.django.centerIdentitySalt: "true"`;
+     bundle is installed.
+   - `host_vars/gs-02.yml`: receiver node `s-01`, center
+     `university_hospital_wuerzburg`, secret
+     `/etc/secrets/vault/hub-pki/s-01-source-node-secret`.
+   - After enrollment, one more change sets `deferUntilProvisioned` to `"false"`
+     and enables `luxnix.lxAnnotateLocal.django.centerIdentitySalt: "true"` and
      `luxnix.lxAnnotateLocal.django.keycloakSecretViaVault: "true"` (the secret
-     is in Vault, confirmed 2026-12-21).
-   - `host_vars/gs-02.yml`: add the receiver node
-     `{ nodeKey = "s-01"; role = "site_node"; centerKey = "university_hospital_wuerzburg";
-     sharedSecretFile = "/etc/secrets/vault/hub-pki/s-01-source-node-secret"; }`.
+     is in Vault, confirmed 2026-12-21). They wait so that `managed-secrets-setup`
+     does not fail on s-01 before it can reach Vault.
    - Build both hosts; deploy gs-02 first, then s-01, from the same revision.
 4. **Ansible Vault part (gc-06, not blocking).** Import the s-01 admin password
    typed at installation, then `validate-admin-passwords` must exit 0
@@ -443,7 +447,7 @@ systemctl is-active lx-annotate.service
 sudo systemctl start lx-annotate-acceptance.service
 ```
 
-Set `deferUntilProvisioned` back to `"false"` and switch again. Complete the
+Set `deferUntilProvisioned` back to `"false"`, enable `centerIdentitySalt` and `keycloakSecretViaVault` (step 6.3), and switch again. Complete the
 [verification](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#verify) and
 [readiness record](https://github.com/wg-lux/luxnix/blob/main/docs/vault-hub-machine-enrollment.md#readiness-record).
 Do not import patient data until the master key from step 1a is backed up.

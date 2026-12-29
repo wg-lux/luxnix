@@ -2,7 +2,7 @@
 # Use the cataloged wrapper to confine Ansible plaintext staging to private
 # controller tmpfs. All secret-bearing tasks suppress logs and diffs.
 - name: Deliver one hub enrollment bundle through pinned SSH
-  hosts: gpu_client
+  hosts: lx_annotate_site
   gather_facts: false
   become: true
   become_user: root

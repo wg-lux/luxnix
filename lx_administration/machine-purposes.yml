@@ -6,7 +6,7 @@ gpu-server:
   groups: [gpu_server]
 study-client:
   label: NVIDIA study workstation with enrolled receiver (LX-Annotate requires encrypted root)
-  groups: [gpu_client, endoreg_client]
+  groups: [gpu_client, lx_annotate_site, endoreg_client]
 laptop:
   label: Managed laptop with desktop and hardware selected separately
   groups: []

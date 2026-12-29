@@ -196,7 +196,7 @@ credentials. It creates a new bundle only for a site that has neither; it never
 replaces a credential that Vault rejects.
 
 Without `--site`, the command considers every host in `active_clients`,
-`gpu_client` and `endoreg_client`. A run fails if no site enrolls or any
+`lx_annotate_site` and `endoreg_client`. A run fails if no site enrolls or any
 reachable site fails; unreachable sites are reported and can be retried. Fix the
 first reported blocker and rerun the same command. Do not delete identities to
 force a retry.
@@ -246,7 +246,7 @@ services refused during the outage start without manual restarts. A rejected
 AppRole, an untrusted CA or missing enrollment files wait for an operator, since
 retrying cannot fix them.
 
-Every site in `gpu_client` sets `vault.client.allowOffline = true`. There,
+Every site in `lx_annotate_site` sets `vault.client.allowOffline = true`. There,
 `managed-secrets-setup` reports an outage as a named blocker and reuses the secrets
 already on disk, so applications keep running. A secret that must be created or
 refreshed still needs Vault and fails with its name. The hub client certificate
@@ -265,8 +265,8 @@ Do this once per site, before enrollment. Never put secret values in YAML.
 1. Reserve a unique literal VPN address under `[all]` in
    `ansible/inventory/hosts.ini`. Conflicting addresses for one host, a shared
    site address or conflicting Ed25519 pins for any site alias block preflight.
-   Add the site to `gpu_client`,
-   `endoreg_client` and, for active production sites, `active_clients`. Add it
+   Add the site to `lx_annotate_site`,
+   `endoreg_client` (and `gpu_client` for NVIDIA hardware) and, for active production sites, `active_clients`. Add it
    to `hub_enrollment_admin_access` when `gs-02` acts as controller.
 2. Declare the real center in `ansible/inventory/host_vars/<host>.yml`:
 
@@ -275,7 +275,7 @@ Do this once per site, before enrollment. Never put secret values in YAML.
      endoreg-client.defaultCenterKey: '"<center-key>"'
    ```
 
-   `ansible/inventory/group_vars/gpu_client.yml` owns the transfer defaults
+   `ansible/inventory/group_vars/lx_annotate_site.yml` owns the transfer defaults
    (outbound transfer, mTLS, AppRole, recipient-key delivery, `NetworkNode`
    records, `allowOffline`). Do not copy them into host files. The node key and
    certificate common name derive from the hostname, the owning center from
@@ -299,7 +299,7 @@ Do this once per site, before enrollment. Never put secret values in YAML.
 4. Set `vault.client.auth.deferUntilProvisioned: "false"` explicitly under
    `host_luxnix` for normal operation. To switch before the bundle arrives, set this
    temporary exception in its host file under `host_luxnix`, never in
-   `group_vars/gpu_client.yml`:
+   `group_vars/lx_annotate_site.yml`:
 
    ```yaml
    vault.client.auth.deferUntilProvisioned: "true"

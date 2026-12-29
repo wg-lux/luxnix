@@ -1,6 +1,6 @@
 ---
 - name: Discover reachable configured hub sites without changing remote state
-  hosts: 'active_clients:&gpu_client:&endoreg_client'
+  hosts: 'active_clients:&lx_annotate_site:&endoreg_client'
   gather_facts: false
   become: false
   serial: 1
@@ -91,8 +91,8 @@
       ansible.builtin.assert:
         that: >-
           fleet_enrollment_site is not defined or
-          fleet_enrollment_site in (groups.active_clients | intersect(groups.gpu_client) | intersect(groups.endoreg_client))
-        fail_msg: 'The requested site must belong to active_clients, gpu_client and endoreg_client.'
+          fleet_enrollment_site in (groups.active_clients | intersect(groups.lx_annotate_site) | intersect(groups.endoreg_client))
+        fail_msg: 'The requested site must belong to active_clients, lx_annotate_site and endoreg_client.'
 
     - name: Select only sites that passed connectivity and preflight
       ansible.builtin.set_fact:
@@ -239,7 +239,7 @@
         state: restarted
 
 - name: Reconcile and deploy credentials independently for each reachable site
-  hosts: 'active_clients:&gpu_client:&endoreg_client'
+  hosts: 'active_clients:&lx_annotate_site:&endoreg_client'
   gather_facts: false
   become: true
   serial: 1
@@ -382,7 +382,7 @@
   vars:
     fleet_report_sites: >-
       {{ [fleet_enrollment_site] if fleet_enrollment_site is defined else
-         groups.active_clients | intersect(groups.gpu_client) | intersect(groups.endoreg_client) | sort }}
+         groups.active_clients | intersect(groups.lx_annotate_site) | intersect(groups.endoreg_client) | sort }}
   tasks:
     - name: Clear the token from host facts
       ansible.builtin.set_fact:

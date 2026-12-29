@@ -19,7 +19,7 @@ from lx_administration.yaml import load_unique_yaml_file
 
 
 HOST_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
-REQUIRED_GROUPS = frozenset({"active_clients", "gpu_client", "endoreg_client"})
+REQUIRED_GROUPS = frozenset({"active_clients", "lx_annotate_site", "endoreg_client"})
 RunCommand = Callable[[list[str], Path], str]
 
 
@@ -191,7 +191,7 @@ def inspect_repository(
     repository = repository.resolve()
     inventory_path = repository / "ansible/inventory/hosts.ini"
     host_vars_path = repository / f"ansible/inventory/host_vars/{host}.yml"
-    group_vars_path = repository / "ansible/inventory/group_vars/gpu_client.yml"
+    group_vars_path = repository / "ansible/inventory/group_vars/lx_annotate_site.yml"
     generated_path = repository / f"systems/x86_64-linux/{host}/default.nix"
     ssh_registry = repository / "conf/ssh-host-keys/known_hosts"
 
@@ -333,13 +333,13 @@ def inspect_repository(
                 not shared_defer,
                 "temporary defer state is not fleet-wide"
                 if not shared_defer
-                else "gpu_client group contains the temporary defer state",
+                else "lx_annotate_site group contains the temporary defer state",
             )
         except (OSError, ValueError) as error:
             record(
                 "group_vars.parse",
                 False,
-                f"GPU client variables could not be parsed: {error}",
+                f"Site group variables could not be parsed: {error}",
             )
 
     if ssh_registry.is_file() and address:

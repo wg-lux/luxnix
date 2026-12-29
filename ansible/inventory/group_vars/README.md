@@ -14,6 +14,11 @@ them in filename order.
 | `all/60-authentication.yml` | Public administrator keys |
 | `all/70-packages.yml` | Fleet-wide optional package additions |
 
+`gpu_client.yml` holds NVIDIA hardware and workstation roles only. The
+GPU-independent LX-Annotate hub-site contract (Vault client, mTLS transfer,
+node provisioning, remote tunnel) lives in `lx_annotate_site.yml`, so a site
+without NVIDIA hardware joins `lx_annotate_site` and not `gpu_client`.
+
 Do not create both `<group>.yml` and `<group>/`; Autoconf rejects that ambiguous
 ownership. Host-specific values belong under `../host_vars/` instead.
 Host files should omit values already inherited from their groups. Keep an equal

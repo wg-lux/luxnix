@@ -37,13 +37,13 @@ gc-10 ansible_host=172.16.255.110
 [active_clients]
 gc-10
 
-[gpu_client]
+[lx_annotate_site]
 gc-10
 
 [endoreg_client]
 gc-10
 """,
-        "ansible/inventory/group_vars/gpu_client.yml": """
+        "ansible/inventory/group_vars/lx_annotate_site.yml": """
 group_luxnix:
   vault.client.auth.method: '"approle"'
 """,
@@ -192,7 +192,7 @@ def test_dirty_source_and_receiver_mismatch_fail_closed(tmp_path: Path) -> None:
 def test_fleet_wide_defer_and_unpinned_identity_fail_closed(tmp_path: Path) -> None:
     module = load_script()
     repository = prepare_repository(tmp_path)
-    (repository / "ansible/inventory/group_vars/gpu_client.yml").write_text(
+    (repository / "ansible/inventory/group_vars/lx_annotate_site.yml").write_text(
         'group_luxnix:\n  vault.client.auth.deferUntilProvisioned: "true"\n',
         encoding="utf-8",
     )
