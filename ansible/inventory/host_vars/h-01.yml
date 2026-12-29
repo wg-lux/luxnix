@@ -67,3 +67,10 @@ host_luxnix:
   storage.operatorUnlocked.plaintextRootBridge: "true"
   storage.operatorUnlocked.volumes: "{ }"
   storage.operatorUnlocked.bindMounts: "{ }"
+
+host_nixos:
+  # Until #239 the disk swap partition is plaintext: never page onto it.
+  # RAM-only zram (disks.nix) replaces it, as on gs-02.
+  swapDevices: "lib.mkForce [ ]"
+  # Explicit filesystems are configured; prevent GPT discovery from restoring disk swap.
+  systemd.generators.systemd-gpt-auto-generator: '"/dev/null"'

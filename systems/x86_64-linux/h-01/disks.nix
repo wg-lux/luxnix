@@ -100,4 +100,12 @@
 
   fileSystems."/persist".neededForBoot = true;
   fileSystems."/var/log".neededForBoot = true;
+
+  # RAM-only compressed swap: h-01 has 3.7 GiB and Keycloak's JVM; the disk
+  # swap partition stays unused while it is plaintext (#239).
+  zramSwap = {
+    enable = true;
+    memoryPercent = 50;
+    priority = 100;
+  };
 }
