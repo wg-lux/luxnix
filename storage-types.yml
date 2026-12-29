@@ -1,5 +1,5 @@
 schema_version: 1
-mypy_version: 1.19.1
+mypy_version: 2.5.0
 baseline:
   "lx_administration/storage/boot.py":
     import-not-found: {"6adad9d8093594152907dfc817005700": 1}

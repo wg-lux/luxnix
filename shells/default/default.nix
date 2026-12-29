@@ -9,7 +9,9 @@ pkgs.mkShell {
   packages = with pkgs; [
     nh
     inputs.nixos-anywhere.packages.${pkgs.stdenv.hostPlatform.system}.nixos-anywhere
-    python312Packages.mkdocs-material
+    # An environment, not the bare package: that one exports PYTHONPATH and makes
+    # nixpkgs' older Python libraries win over the versions locked in uv.lock.
+    (python312.withPackages (ps: [ ps.mkdocs-material ]))
     deploy-rs
 
     statix

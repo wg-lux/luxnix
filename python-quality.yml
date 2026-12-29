@@ -1,5 +1,5 @@
 schema_version: 1
-ruff_version: 0.14.14
+ruff_version: 0.17.8
 rules:
 - E
 - F
